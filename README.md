@@ -1,15 +1,15 @@
 # Download statistics
 
-Snapshot: 2026-11-28. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
+Snapshot: 2026-11-29. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
 
-- Total installer downloads: **325**
+- Total installer downloads: **326**
 - Through the website button (`OctopusBeak-arm64.dmg`): **149**
 
 ## By release
 
 | Release | Published | Website DMG | Versioned DMG | ZIP | Total |
 | --- | --- | ---: | ---: | ---: | ---: |
-| v0.11.1 | 2026-11-28 | 1 | 0 | 1 | 2 |
+| v0.11.1 | 2026-11-28 | 1 | 0 | 2 | 3 |
 | v0.11.0 | 2026-11-19 | 2 | 2 | 1 | 5 |
 | v0.10.0 | 2026-10-31 | 22 | 1 | 2 | 25 |
 | v0.9.5 | 2026-10-29 | 9 | 1 | 1 | 11 |
@@ -62,6 +62,7 @@ Snapshot: 2026-11-28. Counts are cumulative GitHub Release installer downloads (
 
 | Since | Until | New downloads |
 | --- | --- | ---: |
+| 2026-11-28 | 2026-11-29 | 1 |
 | 2026-11-27 | 2026-11-28 | 2 |
 | 2026-11-26 | 2026-11-27 | 0 |
 | 2026-11-25 | 2026-11-26 | 2 |
