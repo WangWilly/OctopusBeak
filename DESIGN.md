@@ -28,13 +28,13 @@ colors:
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Display\", \"Inter\", \"Segoe UI\", system-ui, sans-serif"
-    fontSize: "clamp(36px, 5vw, 72px)"
+    fontSize: "clamp(36px, 4vw, 58px)"
     fontWeight: 500
     lineHeight: 1.2
     letterSpacing: "-0.01em"
   headline:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Display\", \"Inter\", \"Segoe UI\", system-ui, sans-serif"
-    fontSize: "clamp(30px, 3.9vw, 56px)"
+    fontSize: "clamp(30px, 3.1vw, 45px)"
     fontWeight: 560
     lineHeight: 1.24
     letterSpacing: "-0.01em"
@@ -68,7 +68,7 @@ rounded:
   popover: "12px"
   lg: "16px"
   pill: "999px"
-  panel: "clamp(24px, 2.8vw, 40px)"
+  panel: "clamp(24px, 2.3vw, 32px)"
 spacing:
   "1": "4px"
   "2": "8px"
@@ -258,10 +258,10 @@ An eight-hue categorical set for charts, matched in lightness (46–56%) and kep
 **Character:** Native macOS sans for everything verbal and a monospace with tabular digits for everything numeric. The contrast between words and figures is itself the ledger metaphor.
 
 ### Hierarchy
-- **Display** (500, `clamp(36px, 5vw, 72px)`, 1.2): site hero only. In English it tightens to `clamp(34px, 4.6vw, 68px)`, line-height 1.06, and -0.03em; zh-TW keeps its looser leading and keeps phrase spans together with `nowrap`.
-- **Headline** (560, `clamp(30px, 3.9vw, 56px)`, 1.24, balanced wrap): site section heads, with an optional muted `.tone` second line.
+- **Display** (500, `clamp(36px, 4vw, 58px)`, 1.2): site hero only. In English it tightens to `clamp(34px, 3.7vw, 54px)`, line-height 1.06, and -0.03em; zh-TW keeps its looser leading and keeps phrase spans together with `nowrap`. Both languages keep the line break before the second sentence. On phones (≤900px) the hero display is `min(7.4vw, 56px)`.
+- **Headline** (560, `clamp(30px, 3.1vw, 45px)`, 1.24, balanced wrap): site section heads, with an optional muted `.tone` second line.
 - **Title** (700, 16px): app panel titles (`.panel-title h2`). Modal heads are 22px.
-- **Body** (400, 15px, 1.5): app default. The site lead is `clamp(17px, ~0.9rem + 0.45vw, 22px)` at 1.6 in muted ink.
+- **Body** (400, 15px, 1.5): app default. The site lead is `clamp(17px, 0.95rem + 0.2vw, 19px)` at 1.6 in muted ink. Site text floors: body copy 15px or more, meta and `small` 13px, chips and footer labels 12px.
 - **Label** (720, 10–11px, 0.075em, uppercase): eyebrows, metric labels, and table headers.
 - **Figure** (750, `clamp(22px, 2.5vw, 32px)`, 1.1, tabular): headline metric values. Inline amounts inherit size and keep the monospace face.
 
@@ -271,6 +271,8 @@ Weights are fine-grained (560, 680, 720, 750) to match SF's variable axis. Don't
 **The Tabular Figures Rule.** Every monetary amount or count carries `.money` or `.num`, which applies the monospace face and `font-variant-numeric: tabular-nums`. Proportional digits in a column are a defect.
 
 **The Bilingual Leading Rule.** Display and headline styles have explicit `:lang(en)` overrides. zh-TW keeps looser line-height (1.2–1.24) and phrase-level `nowrap` spans, while English tightens. Any new display style needs both.
+
+**The CJK Line-Break Rule.** Above 760px, zh-TW prose on the site (leads, card captions, FAQ, proof lists) uses `word-break: keep-all` with `overflow-wrap: anywhere`, so lines break at punctuation and spaces rather than inside a word. Phones keep default CJK breaking, because their columns are too narrow for clause-length runs. English compounds that must not split use a non-breaking hyphen (U+2011), as in "e‑invoices".
 
 ## Layout
 
@@ -282,7 +284,7 @@ Weights are fine-grained (560, 680, 720, 750) to match SF's variable axis. Don't
 
 **Breakpoints (app).** At 1180px the sidebar narrows to 216px, a page total card moves its tiles under the figure, and two-column layouts stack. At 760px the shell becomes a single column, the sidebar becomes a static three-column nav, and the top bar shrinks to 56px.
 
-**Site.** The container is 1232px with a `clamp(16px, 4vw, 64px)` gutter and `clamp(64px, 9vw, 132px)` section padding. Sections are inset rounded panels (`clamp(8px, 1.1vw, 16px)` inset, `clamp(24px, 2.8vw, 40px)` radius) stacked with a gap of one inset. Site breakpoints are 1100, 900, and 760px.
+**Site.** The site renders at 100% (no root `zoom`). The container is 1120px with a `clamp(16px, 4vw, 56px)` gutter and `clamp(56px, 7vw, 104px)` section padding. Sections are inset rounded panels (`clamp(8px, 0.9vw, 12px)` inset, `clamp(24px, 2.3vw, 32px)` radius) stacked with a gap of one inset. The floating nav pill is 56px tall. Site breakpoints are 1100, 900, and 760px.
 
 ## Elevation & Depth
 

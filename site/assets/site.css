@@ -38,20 +38,12 @@
   --engrave-on-light: color-mix(in srgb, var(--deep-blue) 10%, transparent);
   --engrave-rule: color-mix(in srgb, var(--mint) 30%, transparent);
 
-  --container: 1232px;
-  --gutter: clamp(16px, 4vw, 64px);
-  --section-pad: clamp(64px, 9vw, 132px);
-  --panel-inset: clamp(8px, 1.1vw, 16px);
-  --panel-radius: clamp(24px, 2.8vw, 40px);
-  --nav-height: 60px;
-  --page-zoom: 1;
-}
-
-/* The page reads best at 80% of its drawn size. Phones keep full size so body text stays legible. */
-@media (min-width: 761px) {
-  :root {
-    --page-zoom: 0.8;
-  }
+  --container: 1120px;
+  --gutter: clamp(16px, 4vw, 56px);
+  --section-pad: clamp(56px, 7vw, 104px);
+  --panel-inset: clamp(8px, 0.9vw, 12px);
+  --panel-radius: clamp(24px, 2.3vw, 32px);
+  --nav-height: 56px;
 }
 
 *,
@@ -61,7 +53,6 @@
 }
 
 html {
-  zoom: var(--page-zoom);
   scroll-behavior: smooth;
   scroll-padding-top: 96px;
   -webkit-text-size-adjust: 100%;
@@ -141,7 +132,7 @@ ol {
 
 .display {
   font-family: var(--font-display);
-  font-size: clamp(36px, 5vw, 72px);
+  font-size: clamp(36px, 4vw, 58px);
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -152,7 +143,7 @@ ol {
 }
 
 :lang(en) .display {
-  font-size: clamp(34px, 4.6vw, 68px);
+  font-size: clamp(34px, 3.7vw, 54px);
   line-height: 1.06;
   letter-spacing: -0.03em;
 }
@@ -161,17 +152,13 @@ ol {
   white-space: normal;
 }
 
-:lang(en) .display br {
-  display: none;
-}
-
 :lang(en) .hero .display {
   max-width: 14em;
 }
 
 .headline {
   font-family: var(--font-display);
-  font-size: clamp(30px, 3.9vw, 56px);
+  font-size: clamp(30px, 3.1vw, 45px);
   font-weight: 560;
   line-height: 1.24;
   letter-spacing: -0.01em;
@@ -193,9 +180,22 @@ ol {
 
 .lead {
   color: var(--muted);
-  font-size: clamp(17px, 0.9rem + 0.45vw, 22px);
+  font-size: clamp(17px, 0.95rem + 0.2vw, 19px);
   line-height: 1.6;
   text-wrap: pretty;
+}
+
+/* CJK breaks between any two characters, which splits words like 財務｜全貌. Where columns are wide enough,
+   keep runs whole and break at punctuation and spaces; phone columns are too narrow and would leave ragged short lines. */
+@media (min-width: 761px) {
+  :lang(zh) :is(.lead, .preview-head p, .source-card small, .tile-text small, .page-card small, .proof-list li, .faq-list p, .faq-list summary) {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  :lang(zh) .hero .lead {
+    max-width: 26em;
+  }
 }
 
 .lead-on-dark {
@@ -290,8 +290,12 @@ ol {
   font-weight: 720;
   letter-spacing: 0.06em;
   line-height: 1.15;
-  text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* Uppercase and wide tracking are Latin label conventions; CJK and version numbers read wrong with them. */
+:lang(zh) .chip {
+  letter-spacing: 0.02em;
 }
 
 .chip-good {
@@ -419,8 +423,7 @@ ol {
   position: relative;
   display: grid;
   align-items: center;
-  /* Zoom scales viewport units too, so undo it to keep the hero a full screen tall. */
-  min-height: max(680px, 100svh / var(--page-zoom));
+  min-height: max(640px, 100svh);
   overflow: hidden;
   isolation: isolate;
   border-radius: 0 0 var(--panel-radius) var(--panel-radius);
@@ -453,11 +456,11 @@ ol {
 }
 
 .engrave-rosette {
-  right: calc(28vw - 460px);
+  right: calc(22vw - 368px);
   top: 50%;
-  width: 920px;
-  height: 920px;
-  margin-top: -490px;
+  width: 740px;
+  height: 740px;
+  margin-top: -392px;
   translate: calc(var(--px, 0) * 6px) calc(var(--py, 0) * 4px);
   transition: translate 900ms var(--ease-out);
 }
@@ -495,18 +498,18 @@ ol {
   inset: 0 0 auto;
   z-index: -1;
   width: 100%;
-  height: 720px;
+  height: 576px;
   -webkit-mask-image: linear-gradient(#000 40%, transparent);
   mask-image: linear-gradient(#000 40%, transparent);
 }
 
 
 .engrave-cta {
-  right: -340px;
+  right: -272px;
   top: 50%;
-  width: 640px;
-  height: 640px;
-  margin-top: -320px;
+  width: 512px;
+  height: 512px;
+  margin-top: -256px;
   translate: none;
 }
 
@@ -514,7 +517,7 @@ ol {
   position: absolute;
   right: -4vw;
   bottom: -9%;
-  width: clamp(560px, 59vw, 920px);
+  width: clamp(460px, 47vw, 740px);
   aspect-ratio: 701 / 700;
   translate: calc(var(--px, 0) * -16px) calc(var(--py, 0) * -10px);
   transition: translate 700ms var(--ease-out);
@@ -545,11 +548,11 @@ ol {
 .hero-inner {
   position: relative;
   z-index: 2;
-  padding-block: 132px 96px;
+  padding-block: 120px 88px;
 }
 
 .hero-copy {
-  max-width: 940px;
+  max-width: 760px;
 }
 
 .hero .display {
@@ -561,7 +564,7 @@ ol {
 }
 
 .hero .lead {
-  max-width: 34em;
+  max-width: 32em;
   margin-bottom: var(--space-8);
 }
 
@@ -643,8 +646,8 @@ ol {
 .section-head {
   display: grid;
   gap: var(--space-6);
-  max-width: 820px;
-  margin-bottom: clamp(40px, 5vw, 72px);
+  max-width: 720px;
+  margin-bottom: clamp(36px, 4vw, 56px);
 }
 
 .section-head.split {
@@ -672,7 +675,7 @@ ol {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: 96px;
+  min-height: 88px;
   padding: var(--space-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -707,11 +710,12 @@ ol {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  max-width: 60em;
   margin: clamp(40px, 5vw, 64px) 0 var(--space-5);
 }
 
 .preview-head p {
+  flex: 1 1 32ch;
+  max-width: 68ch;
   color: var(--muted);
   font-size: 15px;
   line-height: 1.6;
@@ -747,7 +751,7 @@ ol {
   display: flex;
   flex-direction: column;
   grid-column: span 5;
-  min-height: clamp(460px, 42vw, 580px);
+  min-height: clamp(380px, 34vw, 464px);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 24px;
@@ -763,7 +767,7 @@ ol {
 /* The first row sits on a shared baseline and the second hangs from a shared top, so the shorter tiles stagger. */
 .tile-collect {
   align-self: end;
-  min-height: clamp(400px, 36vw, 500px);
+  min-height: clamp(330px, 29vw, 400px);
 }
 
 .tile-demo {
@@ -818,7 +822,7 @@ ol {
 .tile-text strong {
   display: block;
   font-family: var(--font-display);
-  font-size: clamp(22px, 1.9vw, 28px);
+  font-size: clamp(20px, 1.6vw, 24px);
   font-weight: 640;
   line-height: 1.25;
   letter-spacing: -0.01em;
@@ -828,7 +832,7 @@ ol {
   display: block;
   margin-top: 6px;
   color: var(--muted);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.5;
 }
 
@@ -896,9 +900,9 @@ ol {
 
 .shot-stack {
   position: absolute;
-  left: 40px;
-  top: 36px;
-  width: min(620px, 130%);
+  left: 32px;
+  top: 28px;
+  width: min(520px, 130%);
 }
 
 .shot-stack > .shot:first-child {
@@ -925,17 +929,28 @@ ol {
   max-width: 646px;
 }
 
-/* 03: liabilities table */
+/* 03: liabilities table, cropped through the balance column and bleeding off the right edge */
+.tile-check {
+  align-self: start;
+  min-height: 0;
+}
+
+.tile-check .tile-stage {
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: var(--space-8) 0 var(--space-10) var(--space-8);
+}
+
 .tile-check .shot {
-  position: absolute;
-  left: 40px;
-  top: 48px;
-  width: min(912px, 180%);
+  width: max(100%, 520px);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 /* Demo: the intro card shows the poster and opens the video modal */
 .tile-demo {
-  min-height: clamp(400px, 34vw, 440px);
+  min-height: clamp(320px, 26vw, 352px);
   scroll-margin-top: 96px;
 }
 
@@ -1257,7 +1272,7 @@ ol {
 .page-card strong {
   display: block;
   margin: var(--space-4) var(--space-2) 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -1265,7 +1280,7 @@ ol {
 .page-card small {
   display: block;
   margin: 6px var(--space-2) 0;
-  color: var(--on-dark-muted);
+  color: rgb(255 255 255 / 0.76);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -1319,8 +1334,10 @@ ol {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 560;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .proof-icon {
@@ -1398,7 +1415,7 @@ ol {
   gap: var(--space-4);
   padding: var(--space-6) 0;
   font-family: var(--font-display);
-  font-size: clamp(18px, 1.4vw, 21px);
+  font-size: clamp(17px, 1.2vw, 19px);
   font-weight: 600;
   line-height: 1.4;
   list-style: none;
@@ -1421,7 +1438,7 @@ ol {
   max-width: 62ch;
   padding-bottom: var(--space-6);
   color: var(--muted);
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.75;
 }
 
@@ -1477,7 +1494,7 @@ ol {
 .footer-col h2 {
   margin-bottom: var(--space-2);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 720;
   letter-spacing: 0.075em;
   text-transform: uppercase;
@@ -1537,8 +1554,24 @@ ol {
     display: none;
   }
 
+  /* With the links hidden, the actions still need pushing to the far end of the pill. */
+  .nav-links + .nav-actions {
+    margin-left: auto;
+  }
+
   .source-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .source-grid-preview {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+
+  /* Full width, the 01 stack would sit on the left with an empty right half. */
+  .shot-stack {
+    left: 50%;
+    width: min(560px, 92%);
+    margin-left: calc(min(560px, 92%) / -2);
   }
 
   .feature {
@@ -1668,7 +1701,8 @@ ol {
     min-height: 420px;
   }
 
-  .tile.tile-collect {
+  .tile.tile-collect,
+  .tile.tile-check {
     min-height: 0;
   }
 

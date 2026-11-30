@@ -93,6 +93,8 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16" /></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.7 5.1a10.7 10.7 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.7 10.7 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3M17.5 17.5a10.8 10.8 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.8 10.8 0 0 1 4.4-5.1M2 2l20 20" /></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.8 9.8 0 0 1 6.7 2.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.8 9.8 0 0 1-6.7-2.7L3 16M8 16H3v5" /></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
@@ -109,10 +111,11 @@
         <span>OctopusBeak</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#sources" data-i18n="nav.sources">支援來源</a>
         <a href="#how-it-works" data-i18n="nav.how">運作方式</a>
         <a href="#overview" data-i18n="nav.overview">財務全貌</a>
         <a href="#cash-flow" data-i18n="nav.cashFlow">收支流水</a>
-        <a href="#sources" data-i18n="nav.sources">支援來源</a>
+        <a href="#privacy" data-i18n="nav.privacy">隱私</a>
         <a href="#faq" data-i18n="nav.faq">常見問題</a>
       </nav>
       <div class="nav-actions">
@@ -207,6 +210,7 @@
           <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-809.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.kgi">凱基銀行</strong><small data-i18n="source.types.deposits">存款</small></span></li>
           <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-805.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.feib">遠東商銀</strong><small data-i18n="source.types.deposits">存款</small></span></li>
           <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-803.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.union">聯邦銀行</strong><small data-i18n="source.types.depositsLoans">存款、貸款</small></span></li>
+        </ul>
       </div>
     </section>
 
@@ -258,7 +262,7 @@
                 <span class="tile-arrow"><svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
               </span>
               <span class="tile-stage" aria-hidden="true">
-                <img class="frag shot" src="assets/screens/liabilities-table.webp" width="2178" height="906" loading="lazy" decoding="async" alt="" />
+                <img class="frag shot" src="assets/screens/liabilities-table.webp" width="1760" height="322" loading="lazy" decoding="async" alt="" />
               </span>
             </a>
           </li>
@@ -333,11 +337,13 @@
         <div class="privacy-copy">
           <div class="reveal">
             <h2 class="headline" id="privacy-title"><span data-i18n="privacy.title">在你的 Mac 上整理，</span><span class="tone" data-i18n="privacy.titleTone">也只留在你的 Mac。</span></h2>
-            <p class="lead" data-i18n="privacy.lead">帳務資料和設定都存在本機，登入憑證以 macOS 安全儲存機制加密。</p>
+            <p class="lead" data-i18n="privacy.lead">帳務資料、設定與執行紀錄都存在本機。除非你自己選擇送出，沒有任何東西會離開這台 Mac。</p>
           </div>
           <ul class="proof-list">
             <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-laptop" /></svg></span><span data-i18n="privacy.point1">資料只留在你的 Mac</span></li>
-            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span><span data-i18n="privacy.point2">憑證由 macOS 加密保護</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span><span data-i18n="privacy.point2">登入憑證由 macOS 加密；無法加密時，App 不會啟動</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-eye-off" /></svg></span><span data-i18n="privacy.point3">匿名使用統計預設關閉，也不含任何財務資料</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg></span><span data-i18n="privacy.point4">檢查更新時只向 GitHub 查詢最新版本</span></li>
           </ul>
         </div>
         <div class="privacy-proof reveal" aria-hidden="true">
@@ -355,10 +361,10 @@
         <div class="faq-list reveal">
           <details open>
             <summary><span data-i18n="faq.import.q">匯入時需要我在旁邊操作嗎？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
-            <p data-i18n="faq.import.a">不需要。來源設定好之後，按一下匯入，OctopusBeak 會從頭跑到完，所有來源一次收齊。</p>
+            <p data-i18n="faq.import.a">大多不需要。來源設定好之後，按一下匯入就會從頭跑到完。有些銀行登入時會要求簡訊驗證碼（OTP）或圖形驗證碼，這時 OctopusBeak 會開一個視窗請你輸入，其他步驟照常自動完成。</p>
           </details>
           <details>
-            <summary><span data-i18n="faq.schedule.q">可以每天自動同步嗎？</span></summary>
+            <summary><span data-i18n="faq.schedule.q">可以每天自動同步嗎？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
             <p data-i18n="faq.schedule.a">可以。開啟每日排程收集後，App 開著時會在你選的時間同步所有已啟用的來源，完成後發通知告訴你結果和需要處理的來源。</p>
           </details>
           <details>
@@ -456,10 +462,11 @@
       </div>
       <nav class="footer-col" aria-labelledby="footer-contents">
         <h2 id="footer-contents" data-i18n="footer.contents">目錄</h2>
+        <a href="#sources" data-i18n="nav.sources">支援來源</a>
         <a href="#how-it-works" data-i18n="nav.how">運作方式</a>
         <a href="#overview" data-i18n="nav.overview">財務全貌</a>
         <a href="#cash-flow" data-i18n="nav.cashFlow">收支流水</a>
-        <a href="#sources" data-i18n="nav.sources">支援來源</a>
+        <a href="#privacy" data-i18n="nav.privacy">隱私</a>
         <a href="#faq" data-i18n="nav.faq">常見問題</a>
       </nav>
       <div class="footer-col">
