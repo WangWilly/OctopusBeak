@@ -26,7 +26,6 @@ const BANNERS = [
 
 // A banner keeps the brand, the claim, and the portrait; navigation and buttons have no use in a README.
 const BANNER_CSS = `
-  :root { --page-zoom: 1 !important; }
   .site-header, .hero .actions, .hero .facts, .engrave-rule, main > :not(.hero), footer { display: none !important; }
   .hero { min-height: ${HEIGHT}px !important; height: ${HEIGHT}px; border-radius: 0 !important; }
   .hero-inner { padding-block: 0 !important; margin-inline: 64px !important; max-width: none !important; padding-inline: 0 !important; }
