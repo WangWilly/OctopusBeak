@@ -94,10 +94,12 @@ function hook(lang) {
               <linearGradient id="${p}-sg${i}" x1="0" y1="0" x2="280" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5fd4c9" stop-opacity="0.85"/><stop offset="1" stop-color="#5fd4c9" stop-opacity="0"/></linearGradient>
               <clipPath id="${p}-sc${i}"><rect id="${p}-sr${i}" x="0" y="-24" width="0" height="48" /></clipPath>
             </defs>
-            <g clip-path="url(#${p}-sc${i})" fill="none" stroke="url(#${p}-sg${i})" stroke-linecap="round">
-              <path d="M0 -4 C 40 -18, 80 10, 130 -4 S 220 -18, 280 -6" stroke-width="2" />
-              <path d="M0 4 C 40 -10, 80 18, 130 4 S 220 -10, 280 2" stroke-width="1.2" />
-              <path id="${p}-sd${i}" d="M0 0 C 40 -14, 80 14, 130 0 S 220 -14, 280 -2" stroke-width="1.6" stroke-dasharray="10 14" />
+            <g clip-path="url(#${p}-sc${i})">
+              <rect x="0" y="-12" width="280" height="24" fill="url(#${p}-sg${i})" opacity="0.28" />
+              <g fill="none" stroke="url(#${p}-sg${i})" stroke-linecap="round">
+                <path d="M0 -6 H 280" stroke-width="1.4" stroke-dasharray="18 12" />
+                <path id="${p}-sd${i}" d="M0 5 H 280" stroke-width="1.4" stroke-dasharray="12 16" />
+              </g>
             </g>
           </svg>
           <div id="${p}-name${i}" class="${p}-name"></div>

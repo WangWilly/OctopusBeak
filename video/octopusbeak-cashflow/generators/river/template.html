@@ -513,10 +513,10 @@ float noise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0
 const mat2 R2 = mat2(1.6, 1.2, -1.2, 1.6);
 float fbm(vec2 p){ float s = 0.0; float a = 0.5; for (int i = 0; i < 4; i++){ s += a * noise(p); p = R2 * p; a *= 0.5; } return s; }
 float hgt(vec2 p, float turb){
-  vec2 q = p / 95.0;
+  vec2 q = p / 110.0;
   vec2 w = vec2(fbm(q * 0.55 + vec2(3.1, 1.7)), fbm(q * 0.55 + vec2(7.7, 4.3)));
-  float h = fbm(q + 1.7 * w);
-  h += (0.07 + 0.30 * turb) * noise(p / 13.0);
+  float h = fbm(q + 1.3 * w);
+  h += (0.06 + 0.20 * turb) * noise(p / 14.0);
   return h;
 }
 void main(){
@@ -555,34 +555,37 @@ void main(){
     float dr = cos(r / 13.0 - uTime * 1.9) / 13.0 * e * 1.1;
     gx += dr * dz.x / r; gy += dr * dz.y / r;
   }
-  float K = mix(22.0, 10.0, pool) * (1.0 + 0.6 * turb);
+  float K = mix(18.0, 7.0, pool) * (1.0 + 0.5 * turb);
   vec3 N = normalize(vec3(-gx * K, -gy * K, 1.0));
   float bl = dot(base, vec3(0.2126, 0.7152, 0.0722));
   float depth = smoothstep(0.0, 1.0, 1.0 - lat);
-  vec3 deep = base * mix(0.70, 0.93, bl) + vec3(0.0, 0.012, 0.03) * (1.0 - bl);
-  vec3 shallow = mix(base, vec3(0.93, 0.95, 0.94), mix(0.16, 0.05, bl));
-  vec3 wc = mix(shallow, deep, depth * 0.85);
-  wc *= 0.95 + 0.10 * h0;
+  vec3 lite = mix(base, vec3(1.0), mix(0.22, 0.0, bl));
+  vec3 deep = mix(lite, base, 0.35);
+  vec3 shallow = mix(lite, vec3(0.97, 0.99, 1.0), mix(0.30, 0.04, bl));
+  vec3 wc = mix(shallow, deep, depth);
+  wc *= 0.98 + 0.05 * h0;
   float up = clamp(0.5 - N.y * 3.0, 0.0, 1.0);
-  vec3 sky = mix(vec3(0.60, 0.72, 0.80), vec3(0.95, 0.98, 1.0), up);
-  float fres = clamp(0.05 + 2.4 * (1.0 - N.z), 0.0, 1.0);
-  wc = mix(wc, sky, fres * mix(0.34, 0.14, bl));
+  vec3 sky = mix(vec3(0.86, 0.93, 0.97), vec3(1.0), up);
+  float fres = clamp(0.06 + 2.0 * (1.0 - N.z), 0.0, 1.0);
+  wc = mix(wc, sky, fres * mix(0.24, 0.08, bl));
   vec3 Lg = normalize(vec3(-0.30, -0.62, 0.72));
   vec3 Hh = normalize(Lg + vec3(0.0, 0.0, 1.0));
   float ndh = max(dot(N, Hh), 0.0);
-  float spec = pow(ndh, 70.0) * 0.45;
+  float spec = pow(ndh, 90.0) * 0.30;
   float g0 = noise(a0 / 2.4); float g1 = noise(a1 / 2.4);
   float glit = w0 * smoothstep(0.955, 0.995, g0) + w1 * smoothstep(0.955, 0.995, g1);
-  glit *= smoothstep(0.6, 0.95, noise(p / 7.0 + vec2(uTime * 2.3, -uTime * 1.1))) * 2.5 * pow(ndh, 30.0);
-  float c0 = 1.0 - abs(2.0 * fbm(a0 / 40.0 + 2.0) - 1.0); float c1 = 1.0 - abs(2.0 * fbm(a1 / 40.0 + 2.0) - 1.0);
-  float caus = pow(w0 * c0 + w1 * c1, 8.0);
-  wc += caus * 0.11 * (0.35 + 0.65 * depth) * vec3(0.86, 1.0, 0.95) * (1.0 - 0.75 * bl);
+  glit *= smoothstep(0.65, 0.95, noise(p / 7.0 + vec2(uTime * 2.3, -uTime * 1.1))) * 1.4 * pow(ndh, 20.0);
+  float c0 = 1.0 - abs(2.0 * fbm(a0 / 90.0 + 2.0) - 1.0); float c1 = 1.0 - abs(2.0 * fbm(a1 / 90.0 + 2.0) - 1.0);
+  float caus = smoothstep(0.55, 1.0, w0 * c0 + w1 * c1);
+  wc += caus * 0.015 * vec3(1.0) * (1.0 - 0.75 * bl);
   float fn = w0 * fbm(a0 / 15.0 + 5.0) + w1 * fbm(a1 / 15.0 + 5.0);
   float edge = 1.0 - smoothstep(0.0, 6.0 + 6.0 * turb, d);
-  float foam = edge * smoothstep(0.40, 0.66, fn) * step(5.0, he);
-  foam += turb * 0.35 * smoothstep(0.58, 0.78, fn);
+  float foam = edge * smoothstep(0.45, 0.70, fn) * step(5.0, he) * 0.6;
+  foam += turb * 0.25 * smoothstep(0.60, 0.80, fn);
   wc = mix(wc, vec3(0.96, 0.985, 1.0), clamp(foam * 0.8, 0.0, 1.0) * mix(1.0, 0.35, bl));
-  wc += vec3(1.0, 0.98, 0.93) * (spec * 0.85 + glit * 0.9) * mix(1.0, 0.5, bl);
+  wc += vec3(1.0) * (spec + glit) * mix(1.0, 0.5, bl);
+  float wl = dot(wc, vec3(0.2126, 0.7152, 0.0722));
+  wc = mix(vec3(wl), wc, mix(1.25, 1.0, bl)) * mix(1.04, 1.0, bl);
   float aW = c.a * mix(0.82, 1.0, smoothstep(0.0, 12.0, d));
   vec3 outc = mix(base, clamp(wc, 0.0, 1.0), uDetail);
   float a = mix(c.a, aW, uDetail);
