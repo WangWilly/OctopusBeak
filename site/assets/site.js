@@ -101,7 +101,7 @@ const EN = {
   "privacy.point3": "Anonymous usage stats are off by default and never include financial data",
   "privacy.point4": "Update checks only ask GitHub for the latest release",
   "faq.import.q": "Do I need to stay at my Mac during an import?",
-  "faq.import.a": "Mostly not. Once your sources are set up, one click runs the import start to finish. Some banks ask for a one-time code (OTP) or a CAPTCHA at sign-in; OctopusBeak then opens a window for you to enter it and handles the rest.",
+  "faq.import.a": "No. Once your sources are set up, one click runs the import start to finish and collects every source.",
   "faq.schedule.q": "Can it sync automatically every day?",
   "faq.schedule.a": "Yes. Turn on daily scheduled collection and, while the app is open, it syncs every enabled source at the time you pick, then notifies you of the result and any source that needs attention.",
   "faq.storage.q": "Where does OctopusBeak store my data?",
