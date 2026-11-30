@@ -4,7 +4,7 @@
 
 [繁體中文](README.md)
 
-Bring data scattered across bank accounts, brokerage accounts, and E-Invoices back to your Mac. OctopusBeak opens provider sites, downloads statements, organizes them in a local ledger, and gives you one place to review assets, liabilities, and spending.
+Bring data scattered across bank accounts, brokerage accounts, and E-Invoices back to your Mac. OctopusBeak opens provider sites, downloads statements, organizes them in a local ledger, and gives you one place to review assets, liabilities, spending, and the cash flow of every account.
 
 ## Download and install
 
@@ -28,7 +28,7 @@ The overview combines imported bank deposits, foreign currency, funds, brokerage
 
 ### Inspect asset changes and account details
 
-The Assets page groups bank, fund, brokerage, crypto, and foreign-currency accounts. Review balance trends, then open an account to inspect trades or positions.
+The Assets page groups bank, fund, brokerage, crypto, and foreign-currency accounts. Review balance trends, then open an account to inspect trades or positions; the charts in an account's history and statements can be zoomed. Assets no source can collect, such as cash, a house, insurance, a vehicle, or your Labor Pension individual account, can be added by hand with the basis of their valuation. Manual assets count toward net worth and carry a Manual marker.
 
 ![OctopusBeak Assets page (Traditional Chinese UI)](site/assets/screens/assets.webp)
 
@@ -40,9 +40,15 @@ The Liabilities page shows credit-card and loan balance trends, upcoming payment
 
 ### Organize E-Invoices and account spending
 
-The Spending page combines E-Invoices and account expenses, grouped by month and category. You can inspect invoice items and correct their categories. In Merge review, merge an invoice with the payment for the same purchase so the purchase is counted once.
+The Spending page combines E-Invoices and account expenses, grouped by month and category. You can inspect invoice items and correct their categories. Sort categories lists the last 12 months of uncategorized purchases, groups them by merchant if you like, and applies one category to many at once. In Merge review, merge an invoice with the payment for the same purchase so the purchase is counted once.
 
 ![OctopusBeak Spending page (Traditional Chinese UI)](site/assets/screens/spending.webp)
+
+### See every account's cash flow on one page
+
+The Cash flow page puts every account's money in and out over a period on one page: inflow minus outflow is what you kept, split by category. Moving money between your own accounts isn't counted. When both sides are recorded as transfers, they are paired automatically. Other matching amounts in opposite directions within 3 days, and a currency exchange with a transaction in the other currency within 3 days, wait for you to confirm them. You can also pair a transaction by hand, with likely matches suggested, and undo any pair. Net change per account shows how much each account gained or lost, and selecting one filters the flow. Search the daily flow, edit a transaction's category, split, note, and tags, and export it as CSV.
+
+![OctopusBeak Cash flow page (Traditional Chinese UI)](site/assets/screens/cash-flow.webp)
 
 ### Collect data from the desktop app
 
@@ -90,24 +96,27 @@ Turn on Preview features in Settings to connect the following sources, which hav
 | Source | Available data |
 | --- | --- |
 | Next Bank | Deposits, time deposits |
-| Shin Kong Bank | Deposits, credit cards |
-| Rakuten | Deposits |
-| Mega Bank | Deposits, credit cards |
+| Shin Kong Bank | Deposits, time deposits, credit cards |
+| Rakuten | Deposits, loans |
+| Mega Bank | Deposits, credit cards, loans |
 | Taishin | Deposits, credit cards |
 | O-Bank | Deposits, time deposits |
-| First Bank | Deposits, credit cards |
+| First Bank | Deposits, time deposits, credit cards |
 | KGI Bank | Deposits |
-| CTBC | Credit cards |
-| Cathay | Credit cards, time deposits, collected in the same sign-in as the verified source |
+| Far Eastern International Bank | Deposits |
+| Union Bank New New Bank | Deposits, loans |
+| CTBC | Credit cards, foreign currency |
+| Cathay | Credit cards, time deposits, loans, collected in the same sign-in as the verified source |
 | HNCB | Credit cards, collected in the same sign-in as the verified source |
-| SinoPac | Credit cards, collected in the same sign-in as the verified source |
+| SinoPac | Credit cards, loans, collected in the same sign-in as the verified source |
 | ESun | Deposits, collected in the same sign-in as the verified source |
+| Fubon | Foreign currency, collected in the same sign-in as the verified source |
 
-Preview data is stored apart from verified data. Preview balances count toward assets, liabilities, and net worth with a preview marker; preview transactions appear only in their account's details, outside spending and categories. Turning Preview features off hides preview sources and their data but keeps the data. You can delete all preview data in Settings.
+Preview data is stored apart from verified data. Preview balances count toward assets, liabilities, and net worth with a preview marker; preview transactions appear only in their account's details, outside spending and categories. Turning Preview features off hides preview sources and their data but keeps the data. You can delete the preview data from Reset ledger in Settings.
 
 ## Your data stays on your device
 
-Financial records, automation settings, and run summaries are stored in the local database. The app processes source content in memory without saving source downloads, generated CSV/JSON, or raw logs; structured run events are kept for 30 days. Sign-in details stay on your Mac and are encrypted with Electron `safeStorage`. If secure encryption is unavailable, OctopusBeak stops at startup instead of writing plaintext passwords.
+Financial records, automation settings, and run summaries are stored in the local database. The app processes source content in memory without saving source downloads, generated CSV/JSON, or raw logs; structured run events are kept for 30 days. When the ledger grows, Clean up app data in Settings compacts it and frees disk space without changing your accounts, transactions, or settings, and can keep a backup from before the cleanup for 60 days. Sign-in details stay on your Mac and are encrypted with Electron `safeStorage`. If secure encryption is unavailable, OctopusBeak stops at startup instead of writing plaintext passwords.
 
 CAPTCHAs, OTPs, session cookies, and other authentication material are not sent to a model. CAPTCHAs are solved by an on-device recognizer, and audio CAPTCHAs by on-device speech recognition. A verification the App cannot complete fails that run and shows the reason.
 

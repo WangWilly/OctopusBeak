@@ -701,6 +701,39 @@ ol {
   object-fit: contain;
 }
 
+/* Preview sources: a quieter second grid under the supported ones. */
+.preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 60em;
+  margin: clamp(40px, 5vw, 64px) 0 var(--space-5);
+}
+
+.preview-head p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.source-grid-preview {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.source-card-preview {
+  min-height: 80px;
+  padding: var(--space-4);
+  border-style: dashed;
+  background: var(--surface-soft);
+}
+
+.source-card-preview .source-logo {
+  width: 36px;
+  height: 36px;
+}
+
 /* Bento */
 
 .bento {
@@ -1237,6 +1270,32 @@ ol {
   line-height: 1.5;
 }
 
+/* Cash flow */
+
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 480fr) minmax(0, 700fr);
+  align-items: center;
+  gap: clamp(32px, 4.5vw, 56px);
+}
+
+.feature-copy .headline {
+  margin: var(--space-5) 0 var(--space-6);
+}
+
+.feature-copy .proof-list {
+  margin-top: var(--space-8);
+}
+
+.feature-copy .proof-list li {
+  font-size: 16px;
+}
+
+.feature-shot {
+  width: 100%;
+  height: auto;
+}
+
 /* Privacy */
 
 .privacy {
@@ -1480,6 +1539,10 @@ ol {
 
   .source-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .feature {
+    grid-template-columns: 1fr;
   }
 
   .tile,
