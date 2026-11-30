@@ -6,7 +6,7 @@
   <title>OctopusBeak｜銀行、信用卡、投資帳戶，一鍵匯入</title>
   <meta
     name="description"
-    content="macOS 桌面 App。一鍵匯入 11 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，資料只留在你的 Mac。"
+    content="macOS 桌面 App。一鍵匯入 13 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，再用收支流水看清所有帳戶的收支。資料只留在你的 Mac。"
   />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#071f4a" />
@@ -22,7 +22,7 @@
   <meta property="og:title" content="OctopusBeak｜銀行、信用卡、投資帳戶，一鍵匯入" />
   <meta
     property="og:description"
-    content="macOS 桌面 App。一鍵匯入 11 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，資料只留在你的 Mac。"
+    content="macOS 桌面 App。一鍵匯入 13 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，再用收支流水看清所有帳戶的收支。資料只留在你的 Mac。"
   />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://wangwilly.github.io/OctopusBeak/" />
@@ -38,7 +38,7 @@
   <meta name="twitter:title" content="OctopusBeak｜銀行、信用卡、投資帳戶，一鍵匯入" />
   <meta
     name="twitter:description"
-    content="macOS 桌面 App。一鍵匯入 11 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，資料只留在你的 Mac。"
+    content="macOS 桌面 App。一鍵匯入 13 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，再用收支流水看清所有帳戶的收支。資料只留在你的 Mac。"
   />
   <meta name="twitter:image" content="https://wangwilly.github.io/OctopusBeak/assets/ob-social-card.jpg" />
   <script type="application/ld+json">
@@ -52,7 +52,7 @@
     "softwareVersion": "Beta",
     "downloadUrl": "https://github.com/WangWilly/OctopusBeak/releases/latest",
     "sameAs": "https://github.com/WangWilly/OctopusBeak",
-    "description": "macOS 桌面 App。一鍵匯入 11 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，資料只留在你的 Mac。",
+    "description": "macOS 桌面 App。一鍵匯入 13 家台灣金融機構與電子發票的帳務，整理成每個數字都查得到出處的財務全貌，再用收支流水看清所有帳戶的收支。資料只留在你的 Mac。",
     "image": "https://wangwilly.github.io/OctopusBeak/assets/ob-social-card.jpg",
     "inLanguage": ["zh-Hant", "en"]
   }
@@ -111,6 +111,7 @@
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#how-it-works" data-i18n="nav.how">運作方式</a>
         <a href="#overview" data-i18n="nav.overview">財務全貌</a>
+        <a href="#cash-flow" data-i18n="nav.cashFlow">收支流水</a>
         <a href="#sources" data-i18n="nav.sources">支援來源</a>
         <a href="#faq" data-i18n="nav.faq">常見問題</a>
       </nav>
@@ -142,7 +143,7 @@
       <div class="container hero-inner">
         <div class="hero-copy">
           <h1 class="display"><span data-i18n="hero.title">銀行、信用卡、投資帳戶，</span><span data-i18n="hero.title2">一鍵匯入。</span><br /><span data-i18n="hero.titleTone">每個數字都查得到出處。</span></h1>
-          <p class="lead lead-on-dark" data-i18n="hero.lead">OctopusBeak 從 11 家金融機構與電子發票收集帳務，在你的 Mac 上整理成一份能逐筆核對的財務全貌。</p>
+          <p class="lead lead-on-dark" data-i18n="hero.lead">OctopusBeak 從 13 家金融機構與電子發票收集帳務，在你的 Mac 上整理成一份能逐筆核對的財務全貌。</p>
           <div class="actions">
             <a class="btn btn-mint btn-lg" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
               <span data-i18n="cta.download">下載 macOS Beta</span>
@@ -165,9 +166,9 @@
       <div class="container">
         <div class="section-head split">
           <div class="reveal">
-            <h2 class="headline"><span data-i18n="sources.title">11 家金融機構加上電子發票，</span><span class="tone" data-i18n="sources.titleTone">一次匯進同一份帳。</span></h2>
+            <h2 class="headline"><span data-i18n="sources.title">13 家金融機構加上電子發票，</span><span class="tone" data-i18n="sources.titleTone">一次匯進同一份帳。</span></h2>
             <div class="head-aside sources-aside">
-              <p class="lead" data-i18n="sources.lead">存款、信用卡、貸款、證券、基金、外幣，還有 MaiCoin 的虛擬資產，都放在同一個可以核對的地方。支援的來源會逐步增加。</p>
+              <p class="lead" data-i18n="sources.lead">存款、信用卡、貸款、證券、基金、外幣，還有 MaiCoin 與幣安的虛擬資產，都放在同一個可以核對的地方。支援的來源會逐步增加。</p>
               <span class="chip chip-good" data-i18n="sources.badge">Beta 已支援</span>
             </div>
           </div>
@@ -175,7 +176,7 @@
         </div>
 
         <ul class="source-grid">
-          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/fubon.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.fubon">台北富邦</strong><small data-i18n="source.fubon.types">存款、信用卡、貸款</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/fubon.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.fubon">台北富邦</strong><small data-i18n="source.types.depositsCardsLoans">存款、信用卡、貸款</small></span></li>
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/esun.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.esun">玉山銀行</strong><small data-i18n="source.types.cards">信用卡</small></span></li>
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/yuanta-bank.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.yuanta">元大銀行</strong><small data-i18n="source.yuanta.types">存款、外幣、貸款、信用卡、基金</small></span></li>
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/yuanta-securities.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.yuantaSec">元大證券</strong><small data-i18n="source.yuantaSec.types">證券投資</small></span></li>
@@ -183,11 +184,29 @@
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/hncb.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.huanan">華南銀行</strong><small data-i18n="source.types.deposits">存款</small></span></li>
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/ctbc.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.ctbc">中國信託</strong><small data-i18n="source.types.deposits">存款</small></span></li>
           <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/post.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.post">中華郵政</strong><small data-i18n="source.types.deposits">存款</small></span></li>
-          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/sinopac.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.sinopac">永豐銀行</strong><small data-i18n="source.types.accounts">帳戶</small></span></li>
-          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/linebank.webp" width="44" height="44" alt="" decoding="async" /><span><strong>LINE Bank</strong><small data-i18n="source.types.accounts">帳戶</small></span></li>
-          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/maicoin.webp" width="44" height="44" alt="" decoding="async" /><span><strong>MaiCoin</strong><small data-i18n="source.maicoin.types">虛擬資產</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/sinopac.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.sinopac">永豐銀行</strong><small data-i18n="source.types.depositsFx">存款、外幣</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/linebank.webp" width="44" height="44" alt="" decoding="async" /><span><strong>LINE Bank</strong><small data-i18n="source.types.depositsFx">存款、外幣</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/maicoin.webp" width="44" height="44" alt="" decoding="async" /><span><strong>MaiCoin</strong><small data-i18n="source.types.crypto">虛擬資產</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/binance.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.binance">幣安</strong><small data-i18n="source.types.crypto">虛擬資產</small></span></li>
+          <li class="source-card reveal" data-source="institution"><img class="source-logo" src="assets/logos/tdcc.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.tdcc">集保e手掌握</strong><small data-i18n="source.tdcc.types">證券、基金、交割帳戶</small></span></li>
           <li class="source-card reveal" data-source="other"><img class="source-logo" src="assets/logos/einvoice.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.other">其他資料來源</strong><small data-i18n="source.other.types">電子發票</small></span></li>
         </ul>
+
+        <div class="preview-head reveal">
+          <span class="chip" data-i18n="sources.previewBadge">預覽支援</span>
+          <p data-i18n="sources.previewLead">在設定開啟「預覽測試功能」後，可以連接下列還沒用實際帳戶驗證的銀行。已支援的國泰世華、永豐、華南、玉山、台北富邦與中國信託，也能預覽收集信用卡、定存、貸款或外幣。</p>
+        </div>
+        <ul class="source-grid source-grid-preview">
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-823.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.nextbank">將來銀行</strong><small data-i18n="source.types.depositsTime">存款、定存</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-103.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.skbank">新光銀行</strong><small data-i18n="source.types.depositsTimeCards">存款、定存、信用卡</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-826.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.rakuten">樂天國際銀行</strong><small data-i18n="source.types.depositsLoans">存款、貸款</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-017.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.mega">兆豐銀行</strong><small data-i18n="source.types.depositsCardsLoans">存款、信用卡、貸款</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-812.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.taishin">台新銀行</strong><small data-i18n="source.types.depositsCards">存款、信用卡</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-048.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.obank">王道銀行</strong><small data-i18n="source.types.depositsTime">存款、定存</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-007.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.firstbank">第一銀行</strong><small data-i18n="source.types.depositsTimeCards">存款、定存、信用卡</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-809.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.kgi">凱基銀行</strong><small data-i18n="source.types.deposits">存款</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-805.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.feib">遠東商銀</strong><small data-i18n="source.types.deposits">存款</small></span></li>
+          <li class="source-card source-card-preview reveal" data-source="preview"><img class="source-logo" src="assets/logos/bank-803.webp" width="44" height="44" alt="" decoding="async" /><span><strong data-i18n="source.union">聯邦銀行</strong><small data-i18n="source.types.depositsLoans">存款、貸款</small></span></li>
       </div>
     </section>
 
@@ -274,12 +293,12 @@
           <li class="page-card page-card-assets reveal">
             <img src="assets/screens/assets.webp" width="2338" height="1460" loading="lazy" decoding="async" alt="" />
             <strong data-i18n="overview.assets.title">資產</strong>
-            <small data-i18n="overview.assets.body">依類別看每個帳戶的餘額與走勢</small>
+            <small data-i18n="overview.assets.body">依類別看餘額與走勢，也能加入現金、房屋等手動資產</small>
           </li>
           <li class="page-card page-card-spending reveal">
             <img src="assets/screens/spending.webp" width="1854" height="1159" loading="lazy" decoding="async" alt="" />
             <strong data-i18n="overview.spending.title">消費</strong>
-            <small data-i18n="overview.spending.body">帳目合併後，逐筆對回明細</small>
+            <small data-i18n="overview.spending.body">帳目合併、批次整理分類，逐筆對回明細</small>
           </li>
           <li class="page-card page-card-liabilities reveal">
             <img src="assets/screens/liabilities.webp" width="1854" height="1159" loading="lazy" decoding="async" alt="" />
@@ -287,6 +306,25 @@
             <small data-i18n="overview.liabilities.body">先看到期，再追到每一張卡</small>
           </li>
         </ul>
+      </div>
+    </section>
+
+    <section class="section" id="cash-flow" data-reveal>
+      <div class="container feature">
+        <div class="feature-copy">
+          <div class="reveal">
+            <span class="chip chip-good" data-i18n="cashFlow.badge">v0.11 新功能</span>
+            <h2 class="headline"><span data-i18n="cashFlow.title">所有帳戶的收支，</span><span class="tone" data-i18n="cashFlow.titleTone">在同一頁看清楚。</span></h2>
+            <p class="lead" data-i18n="cashFlow.lead">收支流水把每個帳戶的進出放在一起：流入減掉流出，就是這段期間留下來的錢。在自己帳戶之間搬錢不算收支，數字不會被轉帳灌大。</p>
+          </div>
+          <ul class="proof-list">
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span data-i18n="cashFlow.point1">流入 − 流出 = 留下來，依類別拆開</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span data-i18n="cashFlow.point2">轉帳與換匯自動配對或等你確認，也能手動配對</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span data-i18n="cashFlow.point3">帳戶淨變動，看出錢搬去了哪個帳戶</span></li>
+            <li class="reveal"><span class="proof-icon"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span data-i18n="cashFlow.point4">每日流水可搜尋、改分類，也能匯出 CSV</span></li>
+          </ul>
+        </div>
+        <img class="shot feature-shot reveal" src="assets/screens/cash-flow.webp" width="1854" height="1160" loading="lazy" decoding="async" alt="OctopusBeak cash flow: inflow minus outflow equals what stayed, transfers between your own accounts set aside, and each account's net change" />
       </div>
     </section>
 
@@ -318,6 +356,10 @@
           <details open>
             <summary><span data-i18n="faq.import.q">匯入時需要我在旁邊操作嗎？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
             <p data-i18n="faq.import.a">不需要。來源設定好之後，按一下匯入，OctopusBeak 會從頭跑到完，所有來源一次收齊。</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.schedule.q">可以每天自動同步嗎？</span></summary>
+            <p data-i18n="faq.schedule.a">可以。開啟每日排程收集後，App 開著時會在你選的時間同步所有已啟用的來源，完成後發通知告訴你結果和需要處理的來源。</p>
           </details>
           <details>
             <summary><span data-i18n="faq.storage.q">OctopusBeak 的資料存在哪裡？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
@@ -416,6 +458,7 @@
         <h2 id="footer-contents" data-i18n="footer.contents">目錄</h2>
         <a href="#how-it-works" data-i18n="nav.how">運作方式</a>
         <a href="#overview" data-i18n="nav.overview">財務全貌</a>
+        <a href="#cash-flow" data-i18n="nav.cashFlow">收支流水</a>
         <a href="#sources" data-i18n="nav.sources">支援來源</a>
         <a href="#faq" data-i18n="nav.faq">常見問題</a>
       </nav>

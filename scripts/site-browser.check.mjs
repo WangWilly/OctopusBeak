@@ -218,7 +218,7 @@ test("reveals every section's copy after scrolling through the page", async () =
 
 test("the advertised institution count matches the supported sources, each shown with its logo", async () => {
   const { page, problems } = await openSite();
-  await page.locator(".source-grid").scrollIntoViewIfNeeded();
+  await page.locator(".source-grid").first().scrollIntoViewIfNeeded();
   await page.waitForFunction(() => [...document.querySelectorAll("[data-source] img")].every((image) => image.complete));
   const sources = await page.$$eval("[data-source]", (items) => items.map((item) => ({
     kind: item.dataset.source,
