@@ -319,6 +319,7 @@ The feel is precise and quiet: compact controls, ink-filled primary actions, the
 - **Danger:** Overdrawn Red text on a 9% red tint, border at 28% red.
 - **Hover / Focus:** 160ms color and background transitions. Focus-visible draws a 3px ring of accent at 18% and removes the outline. Disabled sets 0.48 opacity and the not-allowed cursor.
 - **Site variants:** `btn-ink` (lightens 14% toward white on hover), `btn-mint` (mint on vault blue, turns white on hover, and the arrow icon nudges 3px), and `btn-glass` (white 8% plus a 12px blur, for dark heroes). `btn-lg` is 52px tall with 16px text.
+- **Site download CTAs (`data-download`):** on a Mac desktop they link the arm64 `.dmg`. Anywhere else (an inline `<head>` check sets `data-device="elsewhere"`; iPad counts as elsewhere because it has touch) each swaps its `.dl-mac` label for `.dl-elsewhere` 「把下載連結傳到 Mac」, opens the share sheet, falls back to copying the link with a `.dl-toast` confirmation, then to the releases page. The Apple silicon requirement and the 「其他版本與校驗碼」 link sit beside the closing CTA at 86% white, never below 4.5:1.
 
 ### Chips
 - **Status chip:** 28px, Paper Soft fill, Hairline border, muted 12px uppercase text at weight 720 with 0.06em tracking. `.good` swaps to Settled Green text on a 10% green tint.

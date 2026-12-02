@@ -14,6 +14,9 @@ const EN = {
   "hero.lead": "OctopusBeak collects your accounts from 13 Taiwanese institutions plus e‑invoices and builds one financial overview on your Mac that you can check line by line.",
   "hero.demo": "Watch the intro",
   "cta.requirements": "Requires Apple silicon · Beta",
+  "cta.send": "Send to Mac",
+  "cta.sendFull": "Send the download link to your Mac",
+  "cta.copied": "Download link copied. Paste it on your Mac to download.",
   "demo.subtitle": "One purchase, counted twice? How OctopusBeak merges duplicate entries · 0:30",
   "demo.close": "Close",
   "demo.hint": "Press Esc or click outside to close",
@@ -181,6 +184,33 @@ for (const button of buttons) {
 }
 
 if (new URLSearchParams(window.location.search).get("lang") === "en") setLanguage("en", false);
+
+// Off a Mac desktop a .dmg is useless here: share the link (AirDrop, Messages) or copy it, and fall back to the releases page.
+if (document.documentElement.dataset.device === "elsewhere") {
+  const toast = document.querySelector(".dl-toast");
+  let toastTimer;
+  for (const cta of document.querySelectorAll("[data-download]")) {
+    cta.addEventListener("click", async (event) => {
+      event.preventDefault();
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: "OctopusBeak", url: cta.href });
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(cta.href);
+        toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => (toast.hidden = true), 5000);
+      } catch {
+        window.location.href = "https://github.com/WangWilly/OctopusBeak/releases/latest";
+      }
+    });
+  }
+}
 
 // Demo modal: the intro card and the hero button open it; Esc, the close button, or a backdrop click close it.
 const demoModal = document.getElementById("demo-modal");
