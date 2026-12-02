@@ -579,7 +579,7 @@ ol {
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-6);
   margin-top: var(--space-8);
-  color: rgb(255 255 255 / 0.72);
+  color: rgb(255 255 255 / 0.86);
   font-size: 14px;
 }
 
@@ -1463,9 +1463,58 @@ ol {
   gap: var(--space-3);
 }
 
-.cta-actions small {
-  color: var(--on-dark-muted);
-  font-size: 13px;
+.cta-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: rgb(255 255 255 / 0.86);
+  font-size: 14px;
+}
+
+.cta-meta a {
+  color: var(--on-dark);
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.4);
+  text-underline-offset: 3px;
+}
+
+.cta-meta a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Download CTAs: a Mac desktop gets the .dmg; anywhere else (data-device set in <head>) they send the link to a Mac */
+
+.dl-elsewhere {
+  display: none;
+}
+
+:root[data-device="elsewhere"] .dl-mac {
+  display: none;
+}
+
+:root[data-device="elsewhere"] .dl-elsewhere {
+  display: inline;
+}
+
+.dl-toast {
+  position: fixed;
+  z-index: 60;
+  bottom: max(var(--space-6), env(safe-area-inset-bottom));
+  left: 50%;
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  background: var(--fg);
+  color: var(--on-dark);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  translate: -50% 0;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.24);
+}
+
+.dl-toast[hidden] {
+  display: none;
 }
 
 /* Footer */
@@ -1513,6 +1562,7 @@ ol {
 .footer-col small {
   color: var(--muted);
   font-size: 13px;
+  text-wrap: balance;
 }
 
 .copyright {

@@ -58,6 +58,10 @@
   }
   </script>
   <link rel="stylesheet" href="assets/site.css" />
+  <script>
+    // The app runs only on a Mac desktop; anywhere else (iPad reports as Macintosh but has touch) the download CTAs send the link onward.
+    if (!/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1) document.documentElement.dataset.device = "elsewhere";
+  </script>
   <script src="assets/site.js" defer></script>
   <link rel="preload" as="image" href="assets/illustrations/sun-phone-reading.webp" fetchpriority="high" />
 </head>
@@ -124,8 +128,9 @@
           <button type="button" data-lang-button="en" aria-pressed="false">EN</button>
         </div>
         <a class="btn btn-ink btn-sm" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
-          <span class="label-full" data-i18n="cta.download">下載 macOS Beta</span>
-          <span class="label-short" data-i18n="footer.download">下載</span>
+          <span class="label-full dl-mac" data-i18n="cta.download">下載 macOS Beta</span>
+          <span class="label-short dl-mac" data-i18n="footer.download">下載</span>
+          <span class="dl-elsewhere" data-i18n="cta.send">傳到 Mac</span>
         </a>
       </div>
     </div>
@@ -149,7 +154,8 @@
           <p class="lead lead-on-dark" data-i18n="hero.lead">OctopusBeak 從 13 家金融機構與電子發票收集帳務，在你的 Mac 上整理成一份能逐筆核對的財務全貌。</p>
           <div class="actions">
             <a class="btn btn-mint btn-lg" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
-              <span data-i18n="cta.download">下載 macOS Beta</span>
+              <span class="dl-mac" data-i18n="cta.download">下載 macOS Beta</span>
+              <span class="dl-elsewhere" data-i18n="cta.sendFull">把下載連結傳到 Mac</span>
               <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
             </a>
             <a class="btn btn-glass btn-lg" href="#demo" data-demo-open>
@@ -387,10 +393,14 @@
         </div>
         <div class="cta-actions reveal">
           <a class="btn btn-mint btn-lg" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
-            <span data-i18n="cta.download">下載 macOS Beta</span>
+            <span class="dl-mac" data-i18n="cta.download">下載 macOS Beta</span>
+            <span class="dl-elsewhere" data-i18n="cta.sendFull">把下載連結傳到 Mac</span>
             <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
           </a>
-          <small data-i18n="cta.requirements">適用 Apple silicon｜測試版本</small>
+          <p class="cta-meta">
+            <span data-i18n="cta.requirements">適用 Apple silicon｜測試版本</span>
+            <a href="https://github.com/WangWilly/OctopusBeak/releases/latest" data-i18n="footer.releases">其他版本與校驗碼</a>
+          </p>
         </div>
       </div>
     </section>
@@ -445,11 +455,14 @@
     <div class="video-modal-foot">
       <p data-i18n="demo.hint">按 Esc 或點擊背景即可關閉</p>
       <a class="btn btn-paper" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
-        <span data-i18n="demo.cta">免費下載 OctopusBeak</span>
+        <span class="dl-mac" data-i18n="demo.cta">免費下載 OctopusBeak</span>
+        <span class="dl-elsewhere" data-i18n="cta.sendFull">把下載連結傳到 Mac</span>
         <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
       </a>
     </div>
   </dialog>
+
+  <p class="dl-toast" role="status" data-i18n="cta.copied" hidden>已複製下載連結，到 Mac 上貼上就能下載</p>
 
   <footer class="site-footer">
     <div class="container footer-grid">
@@ -471,7 +484,7 @@
       </nav>
       <div class="footer-col">
         <h2 data-i18n="footer.download">下載</h2>
-        <a href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download data-i18n="cta.download">下載 macOS Beta</a>
+        <a href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download><span class="dl-mac" data-i18n="cta.download">下載 macOS Beta</span><span class="dl-elsewhere" data-i18n="cta.sendFull">把下載連結傳到 Mac</span></a>
         <a href="https://github.com/WangWilly/OctopusBeak/releases/latest" data-i18n="footer.releases">其他版本與校驗碼</a>
         <a href="https://github.com/WangWilly/OctopusBeak">GitHub</a>
         <small data-i18n="cta.requirements">適用 Apple silicon｜測試版本</small>
