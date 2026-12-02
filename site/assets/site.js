@@ -361,6 +361,7 @@ if (finePointer && !reducedMotion) {
   const rest = () => {
     hero.style.setProperty("--px", "0");
     hero.style.setProperty("--py", "0");
+    headline.style.setProperty("--glint", "0");
   };
 
   const track = () => {
@@ -369,9 +370,9 @@ if (finePointer && !reducedMotion) {
     const inside = pointer.y >= box.top && pointer.y <= box.bottom;
     clearTimeout(idleTimer);
     if (inside) {
-      const text = headline.getBoundingClientRect();
-      headline.style.setProperty("--mx", `${(((pointer.x - text.left) / text.width) * 100).toFixed(1)}%`);
-      headline.style.setProperty("--my", `${(((pointer.y - text.top) / text.height) * 100).toFixed(1)}%`);
+      headline.style.setProperty("--gx", `${pointer.x}px`);
+      headline.style.setProperty("--gy", `${pointer.y}px`);
+      headline.style.setProperty("--glint", "1");
       hero.style.setProperty("--px", (((pointer.x - box.left) / box.width) * 2 - 1).toFixed(3));
       hero.style.setProperty("--py", (((pointer.y - box.top) / box.height) * 2 - 1).toFixed(3));
       idleTimer = setTimeout(() => {

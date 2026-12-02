@@ -32,6 +32,8 @@
   --mint: #edf4f1;
   --on-dark: #ffffff;
   --on-dark-muted: rgb(255 255 255 / 0.66);
+  --on-dark-tone: #8fe0d8;
+  --hero-glint: #c4f5ee;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --engrave-on-dark: color-mix(in srgb, var(--mint) 18%, transparent);
   --engrave-teal: color-mix(in srgb, var(--teal) 34%, transparent);
@@ -555,9 +557,34 @@ ol {
   max-width: 760px;
 }
 
+/* At rest the headline is the site's two-tone: white, then the tone line. A fine pointer inside the hero
+   lights a glint that follows it (--gx/--gy in viewport px, so the layer is fixed); --glint fades it in and out. */
+@property --glint {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 .hero .display {
+  --ink: var(--on-dark);
   margin-bottom: var(--space-6);
-  background: radial-gradient(circle 380px at var(--mx, 12%) var(--my, 24%), #c4f5ee 0, #5fd4c9 34%, #c9efe9 68%, #fff 100%);
+  transition: --glint 420ms var(--ease-out);
+}
+
+.hero .display .display-tone {
+  --ink: var(--on-dark-tone);
+}
+
+.hero .display span {
+  background:
+    radial-gradient(
+        circle 320px at var(--gx, -999px) var(--gy, -999px),
+        color-mix(in srgb, var(--hero-glint) calc(var(--glint) * 100%), transparent),
+        color-mix(in srgb, var(--on-dark-tone) calc(var(--glint) * 100%), transparent) 45%,
+        transparent
+      )
+      fixed,
+    linear-gradient(var(--ink), var(--ink));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -592,7 +619,7 @@ ol {
 .facts .icon {
   width: 16px;
   height: 16px;
-  color: #8fe0d8;
+  color: var(--on-dark-tone);
 }
 
 /* Sections and panels */
@@ -1472,6 +1499,8 @@ ol {
 }
 
 .cta-meta a {
+  margin-block: calc(-1 * var(--space-3));
+  padding-block: var(--space-3);
   color: var(--on-dark);
   text-decoration: underline;
   text-decoration-color: rgb(255 255 255 / 0.4);
@@ -1499,7 +1528,7 @@ ol {
 .dl-toast {
   position: fixed;
   z-index: 60;
-  bottom: max(var(--space-6), env(safe-area-inset-bottom));
+  top: max(var(--space-4), env(safe-area-inset-top));
   left: 50%;
   max-width: calc(100vw - 2 * var(--space-4));
   padding: var(--space-3) var(--space-5);
@@ -1652,8 +1681,8 @@ ol {
   /* The figure becomes its own block above the copy; the mask fades it into the hero gradient instead of a flat navy overlay. */
   .hero-art {
     position: relative;
-    height: clamp(380px, 84vw, 520px);
-    margin-bottom: var(--space-6);
+    height: clamp(300px, 72vw, 460px);
+    margin-bottom: calc(-1 * var(--space-10));
     overflow: hidden;
     -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 96%);
     mask-image: linear-gradient(180deg, #000 58%, transparent 96%);
@@ -1661,7 +1690,7 @@ ol {
 
   .sun {
     right: -16vw;
-    top: 72px;
+    top: 56px;
     bottom: auto;
     width: clamp(420px, 118vw, 660px);
   }
@@ -1820,8 +1849,8 @@ ol {
 }
 
 @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
-  .hero .display {
+  .hero .display span {
     background: none;
-    color: #fff;
+    color: var(--ink);
   }
 }
