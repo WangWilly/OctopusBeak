@@ -241,7 +241,7 @@ An eight-hue categorical set for charts, matched in lightness (46–56%) and kep
 - **Vault Blue** (`vault-blue`): the hero and night-panel gradient base, and text on mint.
 - **Engraving Teal** (`engraving-teal`): the end of the gradient, a radial glow, and engraving ink at 34%.
 - **On-dark Tone** (`on-dark-tone`): the second, quieter clause of a headline on vault blue (the hero's tone line) and check icons on dark.
-- **Hero Glint** (`hero-glint`): the centre of the pointer glint on the hero headline; never a resting colour.
+- **Hero Glint** (`hero-glint`): the centre of the pointer glint on the hero headline, and the site's focus ring on dark surfaces (hero, ink and night panels, video modal), where the accent ring falls under 3:1; never a resting colour.
 - **Banknote Mint** (`banknote-mint`): the welcome canvas, mint panels, and the mint call-to-action button.
 
 ### Named Rules
@@ -323,7 +323,7 @@ The feel is precise and quiet: compact controls, ink-filled primary actions, the
 - **Danger:** Overdrawn Red text on a 9% red tint, border at 28% red.
 - **Hover / Focus:** 160ms color and background transitions. Focus-visible draws a 3px ring of accent at 18% and removes the outline. Disabled sets 0.48 opacity and the not-allowed cursor.
 - **Site variants:** `btn-ink` (lightens 14% toward white on hover), `btn-mint` (mint on vault blue, turns white on hover, and the arrow icon nudges 3px), and `btn-glass` (white 8% plus a 12px blur, for dark heroes). `btn-lg` is 52px tall with 16px text.
-- **Site download CTAs (`data-download`):** on a Mac desktop they link the arm64 `.dmg`. Anywhere else (an inline `<head>` check sets `data-device="elsewhere"`; iPad counts as elsewhere because it has touch) each swaps its `.dl-mac` label for `.dl-elsewhere` 「把下載連結傳到 Mac」, opens the share sheet, falls back to copying the link with a `.dl-toast` confirmation, then to the releases page. The Apple silicon requirement and the 「其他版本與校驗碼」 link sit beside the closing CTA at 86% white, never below 4.5:1.
+- **Site download CTAs (`data-download`):** on a Mac desktop they link the arm64 `.dmg`. Anywhere else (an inline `<head>` check sets `data-device="elsewhere"`; iPad counts as elsewhere because it has touch) each swaps its `.dl-mac` label for `.dl-elsewhere` 「把下載連結傳到 Mac」, opens the share sheet, falls back to copying the link with a `.dl-toast` confirmation, then to the releases page. The Apple silicon requirement, 「免費｜已通過 Apple 公證」, and the 「其他版本與校驗碼」 and 「原始碼在 GitHub」 links sit beside the closing CTA at 86% white, never below 4.5:1; the hero facts repeat the free and notarized line. Every download button reads 「下載 macOS Beta」, including the one in the video modal. File size is left off because it changes with each release.
 
 ### Chips
 - **Status chip:** 28px, Paper Soft fill, Hairline border, muted 12px uppercase text at weight 720 with 0.06em tracking. `.good` swaps to Settled Green text on a 10% green tint.

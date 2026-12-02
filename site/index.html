@@ -166,6 +166,7 @@
           <ul class="facts">
             <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg><span data-i18n="cta.requirements">適用 Apple silicon｜測試版本</span></li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg><span data-i18n="privacy.point1">資料只留在你的 Mac</span></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg><span data-i18n="cta.trust">免費｜已通過 Apple 公證</span></li>
           </ul>
         </div>
       </div>
@@ -381,6 +382,14 @@
             <summary><span data-i18n="faq.mac.q">我的 Mac 可以安裝 OctopusBeak Beta 嗎？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
             <p data-i18n="faq.mac.a">Beta 版支援搭載 Apple silicon（M 系列晶片）的 Mac。Intel Mac、Windows 與其他平台目前還不支援。</p>
           </details>
+          <details>
+            <summary><span data-i18n="faq.price.q">OctopusBeak 要付費嗎？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
+            <p data-i18n="faq.price.a">不用。Beta 版免費下載、免費使用，原始碼也公開在 GitHub，任何人都能查看。</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.checksum.q">怎麼確認下載的檔案沒被改過？</span><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
+            <p data-i18n="faq.checksum.a">每個版本都經過 Apple 公證，macOS 第一次開啟前會自動檢查簽章。想自己核對的話，每個版本頁都附有 SHA256SUMS.txt，在終端機執行 shasum -a 256 加上檔名，結果應該和清單上的一致。</p>
+          </details>
         </div>
       </div>
     </section>
@@ -399,7 +408,9 @@
           </a>
           <p class="cta-meta">
             <span data-i18n="cta.requirements">適用 Apple silicon｜測試版本</span>
+            <span data-i18n="cta.trust">免費｜已通過 Apple 公證</span>
             <a href="https://github.com/WangWilly/OctopusBeak/releases/latest" data-i18n="footer.releases">其他版本與校驗碼</a>
+            <a href="https://github.com/WangWilly/OctopusBeak" data-i18n="cta.source">原始碼在 GitHub</a>
           </p>
         </div>
       </div>
@@ -455,7 +466,7 @@
     <div class="video-modal-foot">
       <p data-i18n="demo.hint">按 Esc 或點擊背景即可關閉</p>
       <a class="btn btn-paper" href="https://github.com/WangWilly/OctopusBeak/releases/latest/download/OctopusBeak-arm64.dmg" data-download>
-        <span class="dl-mac" data-i18n="demo.cta">免費下載 OctopusBeak</span>
+        <span class="dl-mac" data-i18n="cta.download">下載 macOS Beta</span>
         <span class="dl-elsewhere" data-i18n="cta.sendFull">把下載連結傳到 Mac</span>
         <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
       </a>
