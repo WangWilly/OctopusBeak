@@ -8,6 +8,7 @@
   --muted: oklch(50% 0.012 250);
   --border: oklch(90% 0.006 250);
   --accent: oklch(48% 0.08 238);
+  --focus-ring: var(--accent);
   --accent-soft: oklch(95% 0.018 238);
   --success: oklch(47% 0.08 155);
   --radius: 10px;
@@ -98,7 +99,7 @@ ol {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -622,6 +623,14 @@ ol {
   color: var(--on-dark-tone);
 }
 
+/* Dark surfaces: the accent ring disappears on navy, so focus turns to the glint */
+.hero,
+.panel-ink,
+.panel-night,
+.video-modal {
+  --focus-ring: var(--hero-glint);
+}
+
 /* Sections and panels */
 
 .section {
@@ -805,6 +814,11 @@ ol {
 .tile:has(.tile-link:focus-visible) {
   border-color: color-mix(in oklch, var(--accent) 42%, var(--border));
   box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 9%, transparent);
+}
+
+.tile:has(.tile-link:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 .tile-link {
