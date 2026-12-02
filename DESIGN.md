@@ -25,6 +25,8 @@ colors:
   vault-blue: "#071f4a"
   engraving-teal: "#18a9a4"
   banknote-mint: "#edf4f1"
+  on-dark-tone: "#8fe0d8"
+  hero-glint: "#c4f5ee"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Display\", \"Inter\", \"Segoe UI\", system-ui, sans-serif"
@@ -238,6 +240,8 @@ An eight-hue categorical set for charts, matched in lightness (46–56%) and kep
 ### Brand Layer (site and first-run only)
 - **Vault Blue** (`vault-blue`): the hero and night-panel gradient base, and text on mint.
 - **Engraving Teal** (`engraving-teal`): the end of the gradient, a radial glow, and engraving ink at 34%.
+- **On-dark Tone** (`on-dark-tone`): the second, quieter clause of a headline on vault blue (the hero's tone line) and check icons on dark.
+- **Hero Glint** (`hero-glint`): the centre of the pointer glint on the hero headline; never a resting colour.
 - **Banknote Mint** (`banknote-mint`): the welcome canvas, mint panels, and the mint call-to-action button.
 
 ### Named Rules
@@ -258,7 +262,7 @@ An eight-hue categorical set for charts, matched in lightness (46–56%) and kep
 **Character:** Native macOS sans for everything verbal and a monospace with tabular digits for everything numeric. The contrast between words and figures is itself the ledger metaphor.
 
 ### Hierarchy
-- **Display** (500, `clamp(36px, 4vw, 58px)`, 1.2): site hero only. In English it tightens to `clamp(34px, 3.7vw, 54px)`, line-height 1.06, and -0.03em; zh-TW keeps its looser leading and keeps phrase spans together with `nowrap`. Both languages keep the line break before the second sentence. On phones (≤900px) the hero display is `min(7.4vw, 56px)`.
+- **Display** (500, `clamp(36px, 4vw, 58px)`, 1.2): site hero only. In English it tightens to `clamp(34px, 3.7vw, 54px)`, line-height 1.06, and -0.03em; zh-TW keeps its looser leading and keeps phrase spans together with `nowrap`. Both languages keep the line break before the second sentence. On phones (≤900px) the hero display is `min(7.4vw, 56px)`. At rest it follows the site's two-tone: the first sentence in white, the tone line (`.display-tone`) in `--on-dark-tone` #8fe0d8. The only gradient text on the site is the hero glint: while a fine pointer is inside the hero, a 320px radial of `--hero-glint` fading through `--on-dark-tone` follows it (a fixed background layer clipped to the text, faded by the registered `--glint` property). Touch devices and a resting pointer never see it, so the line never splits mid-word. On phones the portrait block is `clamp(300px, 72vw, 460px)` tall, cropped to head and shoulders, and the copy overlaps its faded lower 40px so the headline and the CTA sit inside the first screen.
 - **Headline** (560, `clamp(30px, 3.1vw, 45px)`, 1.24, balanced wrap): site section heads, with an optional muted `.tone` second line.
 - **Title** (700, 16px): app panel titles (`.panel-title h2`). Modal heads are 22px.
 - **Body** (400, 15px, 1.5): app default. The site lead is `clamp(17px, 0.95rem + 0.2vw, 19px)` at 1.6 in muted ink. Site text floors: body copy 15px or more, meta and `small` 13px, chips and footer labels 12px.
