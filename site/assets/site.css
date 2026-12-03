@@ -1498,10 +1498,12 @@ ol {
   max-width: 15em;
 }
 
+/* Capped so the meta wraps under the button instead of widening the column and squeezing the headline. */
 .cta-actions {
   display: grid;
   justify-items: start;
   gap: var(--space-3);
+  max-width: 26rem;
 }
 
 .cta-meta {
@@ -1737,7 +1739,13 @@ ol {
   .section-head.split,
   .faq,
   .cta {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* At 320px the English send-to-Mac label is wider than the column. */
+  .btn-lg {
+    white-space: normal;
+    text-align: center;
   }
 
   .page-cards {
@@ -1833,6 +1841,48 @@ ol {
 
   .tile-collect .tile-stage {
     padding-inline: var(--space-6);
+  }
+
+  /* Phones: each step shows one region of its screenshot at about half scale, so the app's own text stays readable (~11px). */
+  .tile.tile-setup {
+    min-height: 0;
+  }
+
+  .tile-setup .tile-stage {
+    flex: none;
+    height: 300px;
+    min-height: 0;
+  }
+
+  .shot-stack {
+    left: var(--space-6);
+    width: 800px;
+    margin-left: 0;
+  }
+
+  .shot-toast {
+    display: none;
+  }
+
+  .tile-collect .tile-stage {
+    align-items: flex-start;
+    justify-content: flex-start;
+    flex: none;
+    height: 270px;
+    padding: var(--space-6) 0 0 var(--space-6);
+  }
+
+  .tile-collect .shot {
+    width: 1090px;
+    max-width: none;
+  }
+
+  .tile-check .tile-stage {
+    padding: var(--space-6) 0 var(--space-6) var(--space-6);
+  }
+
+  .tile-check .shot {
+    width: 880px;
   }
 
   .page-cards {
