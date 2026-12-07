@@ -25,13 +25,13 @@ const salaryRow = ["臺幣活期存款", accountValue, "20261019", "20261019", "
 
 function yuantaCapture(observedOn: string, rows: readonly string[][]) {
   const startDate = new Date(`${observedOn}T00:00:00.000Z`);
-  startDate.setUTCDate(startDate.getUTCDate() - 6);
+  startDate.setUTCMonth(startDate.getUTCMonth() - 1);
   const evidence = admitYuantaDomesticDepositCaptureEvidence({
     evidenceVersion: YUANTA_DOMESTIC_DEPOSIT_EVIDENCE_VERSION,
     source: "yuanta",
     observedAt: `${observedOn}T16:00:00+08:00`,
     account: { value: accountValue, label: `臺幣活期存款 ${accountValue}` },
-    queryRange: { dateRange: "one_week", startDate: startDate.toISOString().slice(0, 10), endDate: observedOn },
+    queryRange: { dateRange: "one_month", startDate: startDate.toISOString().slice(0, 10), endDate: observedOn },
     downloads: [{
       filename: "synthetic-yuanta.csv",
       byteLength: 0,

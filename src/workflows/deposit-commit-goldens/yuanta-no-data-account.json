@@ -81,7 +81,7 @@
                 },
                 "observedAt": "2026-09-25T08:00:00+08:00",
                 "scope": {
-                  "startDate": "2026-06-25",
+                  "startDate": "2026-07-09",
                   "endDate": "2026-09-25",
                   "scopeKind": "bounded-range",
                   "completeness": "complete-range",
@@ -127,7 +127,7 @@
                 "occurrenceGroupCoverage": [
                   {
                     "scopeKey": "sha256:LFwxGasr91HHJyij7TNM7UlTpKAcYMCC2BApbpg9Ve0",
-                    "startDate": "2026-06-25",
+                    "startDate": "2026-07-09",
                     "endDate": "2026-09-25",
                     "contractVersion": "human-attested-v2"
                   }
@@ -178,7 +178,7 @@
                 },
                 "observedAt": "2026-09-25T08:00:00+08:00",
                 "scope": {
-                  "startDate": "2026-06-25",
+                  "startDate": "2026-07-09",
                   "endDate": "2026-09-25",
                   "scopeKind": "bounded-range",
                   "completeness": "complete-range",
@@ -291,7 +291,7 @@
                 "occurrenceGroupCoverage": [
                   {
                     "scopeKey": "sha256:ODArAADiAhLJ1KMsjjoTatOI-Rv0sZojwfYPxh08JZg",
-                    "startDate": "2026-06-25",
+                    "startDate": "2026-07-09",
                     "endDate": "2026-09-25",
                     "contractVersion": "human-attested-v2"
                   }

@@ -250,6 +250,28 @@ assert.ok(
   );
 }
 
+// The range bounds the transaction date, so a booking date within the
+// longest holiday gap of the first query day may be missing rows. Those dates
+// are not claimed and their rows are left to the captures that covered them.
+{
+  const row = (accountingDate: string, transactionDate: string, minute: number): string[] => [
+    "臺幣活期存款", "0012345678901234", accountingDate, transactionDate,
+    `10:${minute}:00`, "轉帳", "", "100", String(1000 + minute), "", "",
+  ];
+  const capture = admitYuantaRows("2026-12-07T16:00:00+08:00", [
+    row("20260907", "20260907", 10),
+    row("20260920", "20260920", 11),
+    row("20260921", "20260919", 12),
+  ]).capture!;
+  assert.equal(capture.scope.startDate, "2026-09-21", "coverage starts after the longest holiday gap");
+  assert.equal(capture.occurrenceGroupCoverage?.[0]?.startDate, "2026-09-21");
+  assert.deepEqual(
+    capture.records.map((record) => record.occurrenceGroup?.partitionDate),
+    ["2026-09-21"],
+    "rows booked before coverage starts are left out",
+  );
+}
+
 assert.deepEqual(
   yuantaLoanAccountEvidenceFromTransactionNote("0012345678901234", 7),
   {

@@ -8,7 +8,7 @@ export const YUANTA_DOMESTIC_DEPOSIT_HUMAN_ATTESTED_V2_ROUTE =
 export const YUANTA_DOMESTIC_DEPOSIT_HUMAN_ATTESTED_V2_VERSION =
   "human-attested-v2" as const;
 export const YUANTA_DOMESTIC_DEPOSIT_HUMAN_ATTESTED_V2_QUERY_COVERAGE_VERSION =
-  "yuanta/domestic-deposit/query-range/accounting-date-v1" as const;
+  "yuanta/domestic-deposit/query-range/transaction-date-v1" as const;
 
 /**
  * This is an observed-user authority, not a provider guarantee. The
@@ -37,10 +37,10 @@ export const YUANTA_HUMAN_ATTESTED_V2_MANIFEST = deepFreeze({
     posting: "posted-history-only",
     direction: "CSV-outflow-or-inflow-exclusive-zero-sentinel",
     effectiveTime: "transaction-date-time-Asia/Taipei",
-    queryCoverage: "accounting-date-bounded",
+    queryCoverage: "transaction-date-bounded",
     queryCoverageVersion:
       YUANTA_DOMESTIC_DEPOSIT_HUMAN_ATTESTED_V2_QUERY_COVERAGE_VERSION,
-    accountingDate: "query-range-membership",
+    accountingDate: "occurrence-partition-after-next-business-day-gap",
     cancellation: "unsupported-reject",
     occurrence:
       "account-date-time-direction-amount-balance-description-note-check",
