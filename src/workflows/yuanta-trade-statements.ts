@@ -26,6 +26,7 @@ import {
 } from "../ledger/canonical/investment-funding-contract.ts";
 import { deriveSourceConnectionIdentityKey } from "../ledger/canonical/source-connection-identity.ts";
 import { ExternalPrerequisiteUnavailableError } from "../lib/automation/external-prerequisite.ts";
+import { ProviderProtocolOutdatedError } from "../lib/automation/source-access.ts";
 import {
   YUANTA_TRADE_AUDIO_SEMANTIC_ID,
   YUANTA_TRADE_CAPTCHA_CHALLENGE_SELECTOR as YUANTA_TRADE_CAPTCHA_MODAL_SELECTOR,
@@ -1477,6 +1478,12 @@ export function buildYuantaTradeCanonicalCaptures(
   return captures;
 }
 
+/** Yuanta checks the computer's certificates in its ServiSign bundle before it posts the login; an error thrown there means it never posts. */
+async function isCertificateCheckCrashed(page: Page): Promise<boolean> {
+  const errors = await page.pageErrors({ filter: "since-navigation" });
+  return errors.some((error) => error.stack?.includes("/bundles/serviSign"));
+}
+
 export async function assertYuantaTradeServiSignAvailable(
   page: Page,
   context: WorkflowContext,
@@ -1500,6 +1507,7 @@ async function completeTypedCertificateIfPresent(
       return;
     }
     await scope.race(assertYuantaTradeServiSignAvailable(page, context));
+    if (await scope.race(isCertificateCheckCrashed(page))) throw new ProviderProtocolOutdatedError();
     if (await scope.race(selectFileButton.isVisible().catch(() => false))) break;
     await scope.pause(500);
   }
@@ -1556,6 +1564,8 @@ async function submitTypedLoginIfReady(scope: FrameScope): Promise<void> {
   if (await scope.race(yuantaTradeCaptchaModal(page).isVisible().catch(() => false))) {
     throw new Error("YuanTa Trade image challenge was not completed.");
   }
+  // Only errors raised by this click's certificate check may end the sign-in.
+  await scope.race(page.clearPageErrors());
   await scope.withSignal((signal) => loginButton.click({ signal }));
   await settleAfterNavigation(page, scope);
 }
