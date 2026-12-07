@@ -1478,8 +1478,12 @@ export function buildYuantaTradeCanonicalCaptures(
   return captures;
 }
 
-/** Yuanta checks the computer's certificates in its ServiSign bundle before it posts the login; an error thrown there means it never posts. */
+/**
+ * The login page runs its ServiSign bundle only for the certificate check 登入
+ * makes before it posts the login, so an error thrown there means it never posts.
+ */
 async function isCertificateCheckCrashed(page: Page): Promise<boolean> {
+  if (!page.url().includes("/NexusWebTrade/Login/OTPLogin")) return false;
   const errors = await page.pageErrors({ filter: "since-navigation" });
   return errors.some((error) => error.stack?.includes("/bundles/serviSign"));
 }
@@ -1564,8 +1568,6 @@ async function submitTypedLoginIfReady(scope: FrameScope): Promise<void> {
   if (await scope.race(yuantaTradeCaptchaModal(page).isVisible().catch(() => false))) {
     throw new Error("YuanTa Trade image challenge was not completed.");
   }
-  // Only errors raised by this click's certificate check may end the sign-in.
-  await scope.race(page.clearPageErrors());
   await scope.withSignal((signal) => loginButton.click({ signal }));
   await settleAfterNavigation(page, scope);
 }
