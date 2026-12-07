@@ -1497,30 +1497,47 @@ export async function assertYuantaTradeServiSignAvailable(
   throw new ExternalPrerequisiteUnavailableError("yuanta-servisign");
 }
 
-async function completeTypedCertificateIfPresent(
+/** Yuanta asks for the certificate on its login page before it posts the login, and again on RA/CheckCert after it. */
+const CERTIFICATE_PAGE_PATHS: readonly string[] = ["/NexusWebTrade/Login/OTPLogin", "/NexusWebTrade/RA/CheckCert"];
+const CERTIFICATE_PAGE_TIMEOUT_MS = 60_000;
+
+/** Fills the certificate form once on each certificate page, until the sign-in leaves them. */
+async function completeTypedCertificates(
+  scope: FrameScope,
+  credentials: YuantaTradeCredentials,
+  context: WorkflowContext,
+): Promise<void> {
+  const { page } = scope;
+  const filled = new Set<string>();
+  let deadline = Date.now() + CERTIFICATE_PAGE_TIMEOUT_MS;
+  for (;;) {
+    scope.signal.throwIfAborted();
+    const { pathname } = new URL(page.url());
+    if (!CERTIFICATE_PAGE_PATHS.includes(pathname)) return;
+    await scope.race(assertYuantaTradeServiSignAvailable(page, context));
+    if (await scope.race(isCertificateCheckCrashed(page))) throw new ProviderProtocolOutdatedError();
+    if (!filled.has(pathname) && await scope.race(page.locator("#btnPfxFile").isVisible().catch(() => false))) {
+      await fillTypedCertificate(scope, credentials, context);
+      filled.add(pathname);
+      deadline = Date.now() + CERTIFICATE_PAGE_TIMEOUT_MS;
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(filled.has(pathname)
+        ? `YuanTa Trade stayed on ${pathname} after its certificate form.`
+        : "Timed out waiting for the YuanTa certificate form.");
+    }
+    await scope.pause(500);
+  }
+}
+
+async function fillTypedCertificate(
   scope: FrameScope,
   credentials: YuantaTradeCredentials,
   context: WorkflowContext,
 ): Promise<void> {
   const { page } = scope;
   const selectFileButton = page.locator("#btnPfxFile");
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    scope.signal.throwIfAborted();
-    if (await scope.race(page.locator("#btnLogout, #checkDisclaimer").first().isVisible().catch(() => false))) {
-      return;
-    }
-    await scope.race(assertYuantaTradeServiSignAvailable(page, context));
-    if (await scope.race(isCertificateCheckCrashed(page))) throw new ProviderProtocolOutdatedError();
-    if (await scope.race(selectFileButton.isVisible().catch(() => false))) break;
-    await scope.pause(500);
-  }
-
-  if (!(await scope.race(selectFileButton.isVisible().catch(() => false)))) {
-    await scope.race(assertYuantaTradeServiSignAvailable(page, context));
-    throw new Error("Timed out waiting for the YuanTa certificate form.");
-  }
-
   await scope.withSignal((signal) => page.locator("#jpki_PfxFile").fill(credentials.yuanta_trade_ca_path, { signal }));
   const passwordField = page.locator("#jpki_PfxFilePwd");
   if (!(await scope.race(passwordField.isVisible().catch(() => false)))) {
@@ -1612,7 +1629,7 @@ async function signInYuantaTrade(
 
   await scope.race(assertYuantaTradeServiSignAvailable(page, context));
   await submitTypedLoginIfReady(scope);
-  await completeTypedCertificateIfPresent(scope, credentials, context);
+  await completeTypedCertificates(scope, credentials, context);
   await dismissPasswordChangeReminderIfPresent(scope);
   await dismissPersonalMessageIfPresent(scope);
   await acceptDisclaimerIfPresent(scope);

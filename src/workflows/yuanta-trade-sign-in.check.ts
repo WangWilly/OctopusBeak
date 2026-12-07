@@ -30,12 +30,32 @@ const js = JSON.stringify;
 const SERVISIGN_BUNDLE = `<script src="/NexusWebTrade/bundles/serviSign?v=check"></script>`;
 
 /**
+ * Yuanta's certificate modal. `showCertificateForm()` opens it; 確定 closes it
+ * and goes to `next` only with the run's certificate path and password.
+ */
+const certificateForm = (next: string) => `
+  <div id="NoticeForIMacSelectCert" style="display: none">
+    <input type="text" id="jpki_PfxFile" /><button type="button" id="btnPfxFile">瀏覽</button>
+    <input type="password" id="jpki_PfxFilePwd" />
+    <button type="button" id="btnGo" onclick="submitCertificate()">確定</button>
+  </div>
+  <script>
+    function showCertificateForm() { NoticeForIMacSelectCert.style.display = "block"; }
+    function submitCertificate() {
+      NoticeForIMacSelectCert.style.display = "none";
+      if (jpki_PfxFile.value === ${js(CREDENTIALS.yuanta_trade_ca_path)}
+        && jpki_PfxFilePwd.value === ${js(CREDENTIALS.yuanta_trade_ca_password)}) location.href = ${js(next)};
+    }
+  </script>`;
+
+/**
  * Yuanta Securities at its real URLs: the OTP login page (ID and password
  * fields and a 登入 button that runs `script`, with the missing-ServiSign
- * notice when asked, and the ServiSign bundle when one is given) and the
- * asset report page, which shows the logout button of a signed-in session or,
- * when asked, only the disclaimer the sign-in must accept first or the given
- * `reportPage`. `signedIn()` navigates to the report page.
+ * notice when asked, and the ServiSign bundle and `loginExtras` markup when
+ * given), the given `checkCertPage` at RA/CheckCert, and the asset report
+ * page, which shows the logout button of a signed-in session or, when asked,
+ * only the disclaimer the sign-in must accept first. `signedIn()` navigates to
+ * the report page.
  */
 async function withYuanta(
   script: string,
@@ -45,7 +65,8 @@ async function withYuanta(
     servisignMissing?: boolean;
     disclaimerOnly?: boolean;
     servisignBundle?: string;
-    reportPage?: string;
+    loginExtras?: string;
+    checkCertPage?: string;
   }> = {},
 ): Promise<void> {
   const page = await browser.newPage();
@@ -61,13 +82,16 @@ async function withYuanta(
           <button id="loginBtn" type="button" onclick="go()">登入</button>
           ${options.servisignMissing ? "<p>系統找不到安控元件</p>" : ""}
           ${options.servisignBundle === undefined ? "" : SERVISIGN_BUNDLE}
+          ${options.loginExtras ?? ""}
           <script>
             function signedIn() { location.href = ${js(REPORT_URL)}; }
             function go() { ${script} }
           </script>`
-        : options.reportPage ?? (options.disclaimerOnly
-          ? `<input id="checkDisclaimer" type="checkbox" /><button id="btnConfirm" type="button">確認</button>`
-          : `<button id="btnLogout" type="button">登出</button>`);
+        : pathname === "/NexusWebTrade/RA/CheckCert" && options.checkCertPage !== undefined
+          ? options.checkCertPage
+          : options.disclaimerOnly
+            ? `<input id="checkDisclaimer" type="checkbox" /><button id="btnConfirm" type="button">確認</button>`
+            : `<button id="btnLogout" type="button">登出</button>`;
       void route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
     });
     await page.goto(options.startAt ?? YUANTA_TRADE_LOGIN_URL, { waitUntil: "domcontentloaded" });
@@ -154,17 +178,31 @@ test("an uncaught login-page error outside ServiSign leaves Yuanta Trade waiting
     assert.deepEqual(run.codes, [STARTED, DONE]);
   }, { servisignBundle: "" }));
 
-test("a ServiSign error on the page after login leaves Yuanta Trade waiting for its sign-in", () =>
-  withYuanta("signedIn()", async (page) => {
+const CHECK_CERT_URL = "https://global.yuanta.com.tw/NexusWebTrade/RA/CheckCert";
+
+test("Yuanta Trade fills the certificate form before the login posts and again on RA/CheckCert", () =>
+  withYuanta("showCertificateForm()", async (page) => {
+    const run = recordedRun(page, givesUp);
+    const signedIn = await signIn(run.context, page, YUANTA_TRADE_SOURCE, plan(run));
+    assert.deepEqual(signedIn, { usedExistingSession: false });
+    assert.deepEqual(run.codes, [STARTED, DONE]);
+    assert.equal(page.url(), REPORT_URL);
+  }, {
+    loginExtras: certificateForm(CHECK_CERT_URL),
+    checkCertPage: `${certificateForm(REPORT_URL)}<script>setTimeout(showCertificateForm, 1_000);</script>`,
+  }));
+
+test("a ServiSign error on RA/CheckCert leaves Yuanta Trade filling its certificate form", () =>
+  withYuanta(`location.href = ${js(CHECK_CERT_URL)}`, async (page) => {
     const run = recordedRun(page, givesUp);
     const signedIn = await signIn(run.context, page, YUANTA_TRADE_SOURCE, plan(run));
     assert.deepEqual(signedIn, { usedExistingSession: false });
     assert.deepEqual(run.codes, [STARTED, DONE]);
   }, {
     servisignBundle: CRASHING_CERTIFICATE_LOOKUP,
-    reportPage: `${SERVISIGN_BUNDLE}<script>
+    checkCertPage: `${SERVISIGN_BUNDLE}${certificateForm(REPORT_URL)}<script>
       lookUpCertificates(function (certs) { certs.filter(Boolean); });
-      setTimeout(function () { document.body.insertAdjacentHTML("beforeend", '<button id="btnLogout" type="button">登出</button>'); }, 3_000);
+      setTimeout(showCertificateForm, 1_000);
     </script>`,
   }));
 
