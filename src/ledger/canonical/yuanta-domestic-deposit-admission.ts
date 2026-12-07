@@ -853,6 +853,23 @@ function addDays(date: string, days: number): string {
   return next.toISOString().slice(0, 10);
 }
 
+function coverageStartDate(capture: YuantaDomesticDepositValidatedEvidence): string {
+  return addDays(rangeDate(capture.queryRange.startDate), MAX_NEXT_BUSINESS_DAY_GAP_DAYS);
+}
+
+/**
+ * Whether the financial capture leaves this downloaded row out because its
+ * accounting date precedes the dates the query lists completely.
+ */
+export function yuantaDomesticDepositRowPrecedesCoverage(
+  capture: YuantaDomesticDepositValidatedEvidence,
+  position: Readonly<{ pageOrdinal?: number; rowOrdinal: number }>,
+): boolean {
+  const row = capture.downloads[position.pageOrdinal ?? 0]?.rows[position.rowOrdinal];
+  const time = row ? sourceTransactionTime(row.values) : null;
+  return time !== null && time.accountingDate < coverageStartDate(capture);
+}
+
 function financialRecord(
   identity: YuantaDomesticDepositAccountIdentity,
   row: YuantaDomesticDepositRawRow,
@@ -1107,22 +1124,25 @@ function financialDiagnosticsFor(
   const queryStart = rangeDate(input.capture.queryRange.startDate);
   const queryEnd = rangeDate(input.capture.queryRange.endDate);
   const latestAccountingDate = addDays(queryEnd, MAX_NEXT_BUSINESS_DAY_GAP_DAYS);
+  const coverageStart = coverageStartDate(input.capture);
+  if (coverageStart > queryEnd) diagnostics.push("query-range-coverage-unproven");
   const laterAccountingDates = new Set<string>();
-  const records: CanonicalFinancialDepositRecord[] = [];
   const groupRows: Array<{
     record: CanonicalFinancialDepositRecord;
     partitionDate: string;
   }> = [];
+  const admittedRowCounts = downloads.map(() => 0);
   for (const [pageOrdinal, download] of downloads.entries()) {
     for (const row of download.rows) {
       const time = sourceTransactionTime(row.values);
-      // Yuanta's selected query range bounds the provider accounting date,
-      // except that a transaction made on a non-business day at the end of
-      // the range is booked on the provider's next business day. The range
-      // ends on the observation day, so any later accounting date is that
-      // single next business day. The transaction date remains the canonical
-      // financial effective date; it may precede the requested range when
-      // the provider books the row later.
+      // Yuanta's selected query range bounds the transaction date, and a
+      // transaction made on a non-business day is booked on the provider's
+      // next business day. So a row booked on or shortly after the first
+      // query day can be missing because its transaction date precedes the
+      // range: accounting dates before coverageStart are not completely
+      // listed, and their rows are left to the earlier captures that covered
+      // them. At the other end, a row made on the last query day may be
+      // booked on the single next business day after the range.
       if (time && time.accountingDate > queryEnd)
         laterAccountingDates.add(time.accountingDate);
       if (
@@ -1134,10 +1154,9 @@ function financialDiagnosticsFor(
         diagnostics.push("row-outside-query-range");
       const result = financialRecord(identity, row, pageOrdinal, semantics);
       diagnostics.push(...result.diagnostics);
-      if (!result.record) continue;
-      records.push(result.record);
-      if (time)
-        groupRows.push({ record: result.record, partitionDate: time.accountingDate });
+      if (!result.record || !time || time.accountingDate < coverageStart) continue;
+      groupRows.push({ record: result.record, partitionDate: time.accountingDate });
+      admittedRowCounts[pageOrdinal]! += 1;
     }
   }
   if (laterAccountingDates.size > 1) diagnostics.push("row-outside-query-range");
@@ -1169,7 +1188,7 @@ function financialDiagnosticsFor(
       YUANTA_DOMESTIC_DEPOSIT_FINANCIAL_AUTHORITY,
       YUANTA_DOMESTIC_DEPOSIT_FINANCIAL_EVIDENCE_VERSION,
     ),
-    startDate: queryStart,
+    startDate: coverageStart,
     endDate: coverageEnd,
     contractVersion: YUANTA_DOMESTIC_DEPOSIT_FINANCIAL_EVIDENCE_VERSION,
     complete:
@@ -1196,7 +1215,7 @@ function financialDiagnosticsFor(
     },
     observedAt: input.capture.observedAt,
     scope: {
-      startDate: queryStart,
+      startDate: coverageStart,
       endDate: coverageEnd,
       scopeKind: "bounded-range",
       completeness: "complete-range",
@@ -1229,7 +1248,9 @@ function financialDiagnosticsFor(
       pageOrdinal,
       responseCode: "200",
       terminal: download.terminal === true,
-      rowCount: download.rows.length,
+      // The store requires page row counts to equal the admitted records;
+      // the metadata below keeps the downloaded count.
+      rowCount: admittedRowCounts[pageOrdinal]!,
       responseDigest: download.contentDigest,
       proofKind: semantics.completeness.basis,
       contractFingerprint,

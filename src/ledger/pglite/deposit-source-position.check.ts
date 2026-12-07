@@ -87,8 +87,8 @@ test("HNCB transaction content remains stable when a new row precedes it", () =>
 
 test("Yuanta transaction content remains stable when a new row precedes it", () => {
   assertStable(shifted => {
-    const original = ["臺幣活期存款", account, "2026/01/02", "2026/01/02", "09:10:11", "Synthetic salary", "", "100", "100", "", ""];
-    const later = [...original]; later[2] = later[3] = "2026/01/03";
+    const original = ["臺幣活期存款", account, "2026/01/22", "2026/01/22", "09:10:11", "Synthetic salary", "", "100", "100", "", ""];
+    const later = [...original]; later[2] = later[3] = "2026/01/23";
     const structural = admitYuantaDomesticDepositCaptureEvidence({
       evidenceVersion: YUANTA_DOMESTIC_DEPOSIT_EVIDENCE_VERSION, source: "yuanta", observedAt,
       account: { value: account, label: `臺幣活期存款 ${account}` }, queryRange: { ...queryRange, dateRange: "one_month" },

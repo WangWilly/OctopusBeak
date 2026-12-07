@@ -18,6 +18,7 @@ import {
 import { admitDeposit, stageCanonicalDeposits, type DepositAdmission } from "./canonical-deposit-staging.ts";
 import {
   admitYuantaDomesticDepositFinancialCapture,
+  yuantaDomesticDepositRowPrecedesCoverage,
   admitYuantaDomesticDepositCaptureEvidence,
   YUANTA_DOMESTIC_DEPOSIT_COLUMN_NAMES,
   YUANTA_DOMESTIC_DEPOSIT_EVIDENCE_VERSION,
@@ -662,7 +663,12 @@ export async function stageYuantaDeposit(
       });
       if (verdict.sourceOnly) return { ...verdict, product: "domestic-deposit" };
       const financialCapture = verdict.capture;
-      const counterpartyEvidence = (downloaded.counterpartyAccountEvidence ?? []).map((evidence) => {
+      // A row the financial capture leaves out has no source record here
+      // for its evidence to name.
+      const counterpartyEvidence = (downloaded.counterpartyAccountEvidence ?? []).filter((evidence) =>
+        evidence.rowOrdinal === undefined ||
+        !yuantaDomesticDepositRowPrecedesCoverage(capture, { ...evidence, rowOrdinal: evidence.rowOrdinal })
+      ).map((evidence) => {
         const materialized = materializeYuantaCounterpartyEvidence(financialCapture, evidence);
         admitCounterpartyAccountEvidence(materialized, "yuanta");
         return materialized;
