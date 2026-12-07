@@ -1,4 +1,4 @@
-import type { APIRequestContext, Locator, Page, Response } from "playwright";
+import { errors, type APIRequestContext, type Locator, type Page, type Response } from "playwright";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -1501,7 +1501,11 @@ export async function assertYuantaTradeServiSignAvailable(
 const CERTIFICATE_PAGE_PATHS: readonly string[] = ["/NexusWebTrade/Login/OTPLogin", "/NexusWebTrade/RA/CheckCert"];
 const CERTIFICATE_PAGE_TIMEOUT_MS = 60_000;
 
-/** Fills the certificate form once on each certificate page, until the sign-in leaves them. */
+/**
+ * Fills the certificate form once on each certificate page, and returns when the
+ * sign-in has left them and the next page has loaded. Each certificate page gets
+ * 60 s to show its form, and another 60 s to move on after it.
+ */
 async function completeTypedCertificates(
   scope: FrameScope,
   credentials: YuantaTradeCredentials,
@@ -1509,11 +1513,20 @@ async function completeTypedCertificates(
 ): Promise<void> {
   const { page } = scope;
   const filled = new Set<string>();
-  let deadline = Date.now() + CERTIFICATE_PAGE_TIMEOUT_MS;
+  let current = "";
+  let deadline = 0;
   for (;;) {
     scope.signal.throwIfAborted();
     const { pathname } = new URL(page.url());
-    if (!CERTIFICATE_PAGE_PATHS.includes(pathname)) return;
+    if (!CERTIFICATE_PAGE_PATHS.includes(pathname)) {
+      // The URL changes when the next page commits, before that page's prompts are in the DOM.
+      await scope.withSignal((signal) => page.waitForLoadState("domcontentloaded", { timeout: 30_000, signal }));
+      return;
+    }
+    if (pathname !== current) {
+      current = pathname;
+      deadline = Date.now() + CERTIFICATE_PAGE_TIMEOUT_MS;
+    }
     await scope.race(assertYuantaTradeServiSignAvailable(page, context));
     if (await scope.race(isCertificateCheckCrashed(page))) throw new ProviderProtocolOutdatedError();
     if (!filled.has(pathname) && await scope.race(page.locator("#btnPfxFile").isVisible().catch(() => false))) {
@@ -1523,9 +1536,9 @@ async function completeTypedCertificates(
       continue;
     }
     if (Date.now() >= deadline) {
-      throw new Error(filled.has(pathname)
+      throw new errors.TimeoutError(filled.has(pathname)
         ? `YuanTa Trade stayed on ${pathname} after its certificate form.`
-        : "Timed out waiting for the YuanTa certificate form.");
+        : `Timed out waiting for the YuanTa certificate form on ${pathname}.`);
     }
     await scope.pause(500);
   }
