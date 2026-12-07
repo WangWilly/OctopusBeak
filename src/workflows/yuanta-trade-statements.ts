@@ -26,6 +26,7 @@ import {
 } from "../ledger/canonical/investment-funding-contract.ts";
 import { deriveSourceConnectionIdentityKey } from "../ledger/canonical/source-connection-identity.ts";
 import { ExternalPrerequisiteUnavailableError } from "../lib/automation/external-prerequisite.ts";
+import { ProviderProtocolOutdatedError } from "../lib/automation/source-access.ts";
 import {
   YUANTA_TRADE_AUDIO_SEMANTIC_ID,
   YUANTA_TRADE_CAPTCHA_CHALLENGE_SELECTOR as YUANTA_TRADE_CAPTCHA_MODAL_SELECTOR,
@@ -1477,6 +1478,16 @@ export function buildYuantaTradeCanonicalCaptures(
   return captures;
 }
 
+/**
+ * The login page runs its ServiSign bundle only for the certificate check 登入
+ * makes before it posts the login, so an error thrown there means it never posts.
+ */
+async function isCertificateCheckCrashed(page: Page): Promise<boolean> {
+  if (!page.url().includes("/NexusWebTrade/Login/OTPLogin")) return false;
+  const errors = await page.pageErrors({ filter: "since-navigation" });
+  return errors.some((error) => error.stack?.includes("/bundles/serviSign"));
+}
+
 export async function assertYuantaTradeServiSignAvailable(
   page: Page,
   context: WorkflowContext,
@@ -1500,6 +1511,7 @@ async function completeTypedCertificateIfPresent(
       return;
     }
     await scope.race(assertYuantaTradeServiSignAvailable(page, context));
+    if (await scope.race(isCertificateCheckCrashed(page))) throw new ProviderProtocolOutdatedError();
     if (await scope.race(selectFileButton.isVisible().catch(() => false))) break;
     await scope.pause(500);
   }
