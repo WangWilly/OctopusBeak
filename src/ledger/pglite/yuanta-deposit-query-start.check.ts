@@ -20,6 +20,7 @@ const accountValue = "0012345678901234";
 // Made on Sunday 2026-09-06, booked on Monday 2026-09-07.
 const sundayRow = ["臺幣活期存款", accountValue, "20260907", "20260906", "13:20:00", "轉帳", "", "100", "1100", "", ""];
 const laterRow = ["臺幣活期存款", accountValue, "20260918", "20260918", "09:10:00", "薪資", "", "200", "1300", "", ""];
+const coveredRow = ["臺幣活期存款", accountValue, "20261015", "20261015", "11:30:00", "轉帳", "", "300", "1600", "", ""];
 
 function yuantaCapture(startDate: string, endDate: string, rows: readonly string[][]) {
   const evidence = admitYuantaDomesticDepositCaptureEvidence({
@@ -78,12 +79,12 @@ test("a Yuanta query starting on the booking day of a weekend transaction still 
     assert.deepEqual(await currentAmounts(store), ["100", "200"], "an earlier sync admits the weekend transaction");
 
     await commitPGliteCanonicalDepositCapture(
-      store, yuantaCapture("2026-09-06", "2026-12-06", [sundayRow, laterRow]));
+      store, yuantaCapture("2026-09-06", "2026-12-06", [sundayRow, laterRow, coveredRow]));
     // The range now starts after the Sunday transaction date, so the bank
     // leaves the row out although its booking date is the first query day.
     await commitPGliteCanonicalDepositCapture(
-      store, yuantaCapture("2026-09-07", "2026-12-07", [laterRow]));
-    assert.deepEqual(await currentAmounts(store), ["100", "200"], "the weekend transaction stays in the ledger");
+      store, yuantaCapture("2026-09-07", "2026-12-07", [laterRow, coveredRow]));
+    assert.deepEqual(await currentAmounts(store), ["100", "200", "300"], "the weekend transaction stays in the ledger beside the covered one");
   } finally {
     await store.close();
   }

@@ -271,6 +271,42 @@ assert.ok(
     "rows booked before coverage starts are left out",
   );
 }
+{
+  const evidence = admitYuantaDomesticDepositCaptureEvidence(buildYuantaCapture(
+    { value: "0012345678901234", label: "臺幣活期存款 0012345678901234" },
+    depositRange(ONE_WEEK, "2026-12-07T16:00:00+08:00"),
+    "2026-12-07T16:00:00+08:00",
+    {
+      filename: "synthetic-yuanta.csv",
+      rows: [],
+      source: {
+        filename: "synthetic-yuanta.csv",
+        byteLength: 0,
+        contentDigest: `sha256:${"c".repeat(64)}` as const,
+        columnNames: [...YUANTA_DOMESTIC_DEPOSIT_COLUMN_NAMES],
+        rows: [{ rowOrdinal: 0, values: [
+          "臺幣活期存款", "0012345678901234", "20261204", "20261204",
+          "10:00:00", "轉帳", "", "100", "1100", "", "",
+        ] }],
+        terminal: true,
+      },
+    },
+  ));
+  assert.equal(evidence.status, "admissible");
+  assert.throws(
+    () => admitYuantaDomesticDepositFinancialCapture({
+      capture: evidence.capture!,
+      captureId: "yuanta-domestic-one-week",
+      sourceCaptureId: "yuanta-domestic-one-week-source",
+      humanAttestation: YUANTA_HUMAN_ATTESTED_V2_MANIFEST,
+      sourceConnectionScope: stableConnectionScope,
+      sourceConnectionKey: stableConnectionKey,
+    }),
+    (error) => error instanceof DepositAdmissionRefused &&
+      error.diagnostics.includes("query-range-coverage-unproven"),
+    "a query shorter than the booking gap has no completely listed booking date",
+  );
+}
 
 assert.deepEqual(
   yuantaLoanAccountEvidenceFromTransactionNote("0012345678901234", 7),
@@ -643,12 +679,25 @@ try {
   const typedResult = await stageYuantaDeposit(
     {
       observedAt: typedObservedAt,
-      queryRange: depositRange(ONE_MONTH, typedObservedAt),
+      queryRange: depositRange(THREE_MONTHS, typedObservedAt),
       accounts: [{ account: workflowAccount, query: "download-ready", download: workflowDownload }],
     },
     typedInput,
     yuantaStagingHandle(deferredItems),
     async () => yuantaCurrentDepositTable([workflowCurrentBalanceCells(workflowAccount)], workflowCurrentBalanceRow.providerHttpDate),
+  );
+  await assert.doesNotReject(
+    stageYuantaDeposit(
+      {
+        observedAt: typedObservedAt,
+        queryRange: depositRange(ONE_MONTH, typedObservedAt),
+        accounts: [{ account: workflowAccount, query: "download-ready", download: workflowDownload }],
+      },
+      typedInput,
+      yuantaStagingHandle([]),
+      async () => yuantaCurrentDepositTable([workflowCurrentBalanceCells(workflowAccount)], workflowCurrentBalanceRow.providerHttpDate),
+    ),
+    "counterparty evidence for a row booked before coverage starts is skipped with its row",
   );
   assert.equal(typedResult.sourceCaptureCount, 1);
   assert.equal(typedResult.rowCount, 1);
