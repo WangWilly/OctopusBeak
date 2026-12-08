@@ -189,20 +189,62 @@ test("SinoPac card row keys stay stable across collections and count identical r
   assert.ok(first.some((key) => key.endsWith("#2")));
 });
 
-test("SinoPac posted purchases fall back to unknown direction unless both signs and no zero are present", async () => {
+test("SinoPac posted purchases fall back to unknown direction unless both signs are present", async () => {
   const oneSign = await written(edit((source) => {
     source[SINOCARD_OUTSTANDING_PATH].Result.Detail[1].AMT = "88";
     source[SINOCARD_OUTSTANDING_PATH].Result.SubTotal[0].SubTotalAmt = "1588";
   }));
   assert.ok(oneSign.accounts.flatMap((account) => account.purchases).every((row) => row.direction === "unknown"));
+});
 
-  const withZero = await written(edit((source) => {
-    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push({ CurrencyCode: "000", CardLast4: "5678", TXDATE: "2026/09/21", MEMO: "調整", AMT: "0" });
+const zeroPosted = { CurrencyCode: "000", CardLast4: "9999", TXDATE: "2026/09/21", DEDATE: "2026/09/24", MEMO: "調整", AMT: "0" };
+const zeroPending = { AuthDate: "2026/09/23", AuthTime: "13:00:00", CardNo: "************9999", Memo: "驗證", AuthAmt: "0.00", AuthResult: "Y" };
+
+/** The fixture plus one zero-value posted row, which the TWD `SubTotal` counts, and one zero-value authorization. */
+function withZeroRows(posted: Readonly<Record<string, unknown>> = zeroPosted, pending: Readonly<Record<string, unknown>> = zeroPending): Bodies {
+  return edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push(posted);
     source[SINOCARD_OUTSTANDING_PATH].Result.SubTotal[0].Count = 3;
+    source[SINOCARD_LATEST_TX_PATH].Result.Items.push(pending);
+  });
+}
+
+test("SinoPac zero-value rows are left out and the other posted rows keep their direction", async () => {
+  assert.deepEqual(await written(withZeroRows()), await written(), "same purchases, directions, cards, and balances as without the zero rows");
+
+  const oneSign = await written(edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail[1].AMT = "88";
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push({ ...zeroPosted, AMT: "-0" });
+    source[SINOCARD_OUTSTANDING_PATH].Result.SubTotal[0] = { CurrencyCode: "000", SubTotalAmt: "1588", Count: 3 };
   }));
-  const twd = withZero.accounts[0]!.purchases;
-  assert.ok(twd.every((row) => row.direction === "unknown"));
-  assert.deepEqual(twd.filter((row) => row.posting.status === "posted").map((row) => row.amount), ["1500", "-88"]);
+  assert.ok(oneSign.accounts.flatMap((account) => account.purchases).every((row) => row.direction === "unknown"), "a negative zero is not a second sign");
+});
+
+test("SinoPac zero-value rows with an unsupported field still fail before write", async () => {
+  assert.equal(await failure(withZeroRows({ ...zeroPosted, CurrencyCode: "999" })), "missing-currency");
+  assert.equal(await failure(withZeroRows({ ...zeroPosted, TXDATE: "2026/02/30" })), "unexpected-response");
+  assert.equal(await failure(withZeroRows({ ...zeroPosted, DEDATE: "pending" })), "unexpected-response");
+  assert.equal(await failure(withZeroRows(zeroPosted, { ...zeroPending, AuthResult: "N" })), "unexpected-response");
+  assert.equal(await failure(withZeroRows(zeroPosted, { ...zeroPending, AuthDate: "" })), "unexpected-response");
+  assert.equal(await failure(withZeroRows(zeroPosted, { ...zeroPending, CurrencyCode: "999" })), "missing-currency");
+});
+
+test("SinoPac malformed zero-like amounts still fail before write", async () => {
+  assert.equal(await failure(withZeroRows({ ...zeroPosted, AMT: "0e0" })), "malformed-amount");
+  assert.equal(await failure(withZeroRows(zeroPosted, { ...zeroPending, AuthAmt: "0.0.0" })), "malformed-amount");
+});
+
+test("a SinoPac zero-value row still counts toward its SubTotal, so a missing real row still fails", async () => {
+  assert.equal(await failure(edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.splice(1, 1, zeroPosted);
+    source[SINOCARD_OUTSTANDING_PATH].Result.SubTotal[0].Count = 3;
+  })), "incomplete-data", "a zero row does not stand in for the missing refund");
+  assert.equal(await failure(edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push(zeroPosted);
+  })), "incomplete-data", "the zero row is one of the rows SubTotal counts");
+  assert.equal(await failure(edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push({ ...zeroPosted, CurrencyCode: "978" });
+  })), "incomplete-data", "a zero row's currency still needs its SubTotal row");
 });
 
 test("SinoPac card collection fails before write on a missing currency", async () => {
