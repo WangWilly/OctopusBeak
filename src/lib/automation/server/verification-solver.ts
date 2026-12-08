@@ -1,8 +1,6 @@
 import {
   ocrAttemptFingerprint,
-  type CaptchaImagePreprocessingMode,
   type CaptchaOcrAttemptStrategy,
-  type CaptchaOcrPageSegmentationMode,
   type ChallengeCharacterSet,
   type HumanAssistanceContract,
   type SolveAcceptancePolicy,
@@ -47,8 +45,6 @@ export type VerificationSolver = {
     challengeKind: SolverChallengeKind;
     prompt?: string;
     charset?: ChallengeCharacterSet;
-    imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-    ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
     expectedAnswerLength?: number;
   }): Promise<VerificationSolverResult>;
 };
@@ -97,8 +93,6 @@ export type SolveDependencies = {
   ) => Promise<void>;
   prompt?: string;
   charset?: ChallengeCharacterSet;
-  imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-  ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
   solveAcceptancePolicy?: SolveAcceptancePolicy;
   expectedAnswerLength?: number;
@@ -142,7 +136,7 @@ export async function solveVerificationChallenge(
   }
   let capturedImage: Buffer | null = null;
   if (plannedAttempts) {
-    // A declared plan describes alternative OCR views of one challenge. The
+    // Every attempt in a declared plan reads one captured challenge. The
     // generic host has no safe way to refresh a provider CAPTCHA, so reuse the
     // captured bytes and never pretend a repeated screenshot is a new puzzle.
     capturedImage = await deps.captureChallengeImage();
@@ -193,15 +187,13 @@ export async function solveVerificationChallenge(
         challengeKind: deps.challengeKind,
         prompt: deps.prompt,
         charset: deps.charset,
-        imagePreprocessing: deps.imagePreprocessing,
-        ocrPageSegmentationMode: deps.ocrPageSegmentationMode,
         expectedAnswerLength: deps.expectedAnswerLength,
       });
       if (!isStructurallyValid(result, deps)) continue;
       candidates.push({
         result,
         attempt,
-        strategyFingerprint: ocrAttemptFingerprint(strategy, deps),
+        strategyFingerprint: ocrAttemptFingerprint(strategy),
       });
     }
     const winner = selectAcceptedSolveCandidate(
@@ -247,8 +239,6 @@ export async function solveVerificationChallenge(
       challengeKind: deps.challengeKind,
       prompt: deps.prompt,
       charset: deps.charset,
-      imagePreprocessing: deps.imagePreprocessing,
-      ocrPageSegmentationMode: deps.ocrPageSegmentationMode,
       expectedAnswerLength: deps.expectedAnswerLength,
     });
     if (!isEligible(result)) continue;

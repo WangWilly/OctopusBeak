@@ -1122,11 +1122,11 @@ The automated producer behind a `solver` Verification Actor, which reads a verif
 _Avoid_: Workflow-side solver, generic input scanner
 
 **Local verification solver**:
-The first-release client-resident Verification Solver. It may preserve source-image fidelity, apply deterministic provider-declared preprocessing, and generate candidates with the bundled Tesseract OCR runtime, a bundled Pretrained CAPTCHA Recognizer, and a local speech recogniser. It does not ship models trained on a provider's own challenges or general-purpose heavyweight OCR such as PaddleOCR. When those methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
-_Avoid_: Client-side provider model, client-side fine-tuning runtime
+The first-release client-resident Verification Solver. It preserves source-image fidelity, reads text CAPTCHAs with a bundled Pretrained CAPTCHA Recognizer as its only text engine, and reads audio CAPTCHAs with a local speech recogniser (ADR 0166). It does not ship models trained on a provider's own challenges or general-purpose heavyweight OCR such as PaddleOCR. When those methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
+_Avoid_: Client-side provider model, client-side fine-tuning runtime, Tesseract fallback
 
 **Pretrained CAPTCHA recognizer**:
-A neural text recognizer trained on generated CAPTCHAs, not on any provider's challenges, that the Local Verification Solver bundles next to Tesseract. A CAPTCHA family uses it only where calibration against confirmed labels selects it.
+A neural text recognizer trained on generated CAPTCHAs, not on any provider's challenges, that the Local Verification Solver bundles as its only text CAPTCHA engine. It reads the raw image. Each CAPTCHA family's confidence threshold comes from calibration against confirmed labels.
 _Avoid_: Provider model, custom model
 
 **Remote verification solver**:
@@ -1142,7 +1142,7 @@ The provider-declared rule that determines whether solver evidence supports subm
 _Avoid_: Global lowered threshold, provider-name special case, implicit fallback
 
 **OCR agreement**:
-The concordance reached when two or more provider-declared OCR strategies evaluate the same verification challenge and return the same normalized answer. It is acceptance evidence distinct from Solve Confidence and cannot be established by repeating an identical strategy.
+The concordance reached when two or more provider-declared OCR strategies evaluate the same verification challenge and return the same normalized answer. It is acceptance evidence distinct from Solve Confidence and cannot be established by repeating an identical strategy. With the Pretrained CAPTCHA Recognizer as the only text engine, a plan holds one distinct strategy, so no CAPTCHA family can declare it today.
 _Avoid_: Repeated OCR attempt, inflated confidence, majority guess
 
 **Solve attempt**:

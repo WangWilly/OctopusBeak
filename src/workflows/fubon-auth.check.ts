@@ -701,8 +701,6 @@ test("Fubon declares one ddddocr attempt under confidence-only acceptance", () =
   assert.equal(stage.challengeKind, "text-captcha");
   assert.equal(stage.charset, "digits");
   assert.equal(stage.expectedAnswerLength, 6);
-  assert.equal(stage.imagePreprocessing, undefined);
-  assert.equal(stage.ocrPageSegmentationMode, undefined);
   assert.deepEqual(stage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
   assert.deepEqual(stage.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(stage.solverConfidenceThreshold, 0.9);

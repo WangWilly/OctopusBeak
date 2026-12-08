@@ -1,5 +1,4 @@
 import type { WorkflowContext } from "../workflow-executor.ts";
-import { tesseractTextRecognitionEngine } from "./text-captcha-solver.ts";
 import { createDdddocrWorkerRecognizer } from "./ddddocr-worker-recognizer.ts";
 import { defaultSherpaSpeechRecognitionConfig } from "./speech-recognition.ts";
 
@@ -18,11 +17,6 @@ export async function verifyPackagedRecognition(context: WorkflowContext): Promi
     return canvas.toDataURL("image/png").split(",")[1]!;
   }));
   const digits = Buffer.from(image, "base64");
-  const recognition = await tesseractTextRecognitionEngine.recognize(digits, "digits");
-  if (recognition.text.replace(/\D/g, "") !== "123456") {
-    throw new Error("Packaged OCR fixture did not recognize the synthetic digits.");
-  }
-
   const ddddocr = createDdddocrWorkerRecognizer();
   try {
     if ((await ddddocr.recognize(digits, "digits")).text !== "123456") {

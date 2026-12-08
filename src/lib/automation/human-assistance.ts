@@ -45,40 +45,6 @@ export const CHALLENGE_CHARACTER_SETS = ["digits", "alphanumeric"] as const;
 
 export type ChallengeCharacterSet = typeof CHALLENGE_CHARACTER_SETS[number];
 
-export const CAPTCHA_OCR_PAGE_SEGMENTATION_MODES = [
-  "single-line",
-  "single-word",
-  "raw-line",
-] as const;
-
-export type CaptchaOcrPageSegmentationMode =
-  typeof CAPTCHA_OCR_PAGE_SEGMENTATION_MODES[number];
-
-export const CAPTCHA_OCR_OUTPUT_STAGES = [
-  "grayscale",
-  "final",
-] as const;
-
-export type CaptchaOcrOutputStage = typeof CAPTCHA_OCR_OUTPUT_STAGES[number];
-
-export type CaptchaOcrCharacterSegmentation = "rakuten-four-slots";
-
-export const CAPTCHA_IMAGE_PREPROCESSING_MODES = [
-  "remove-interference-lines",
-  "mask-bottom-interference-band",
-  "suppress-horizontal-interference",
-  "fubon-luminance-foreground",
-  "fubon-min-channel-foreground",
-  "rakuten-teal-foreground",
-  "rakuten-teal-closed",
-  "firstbank-dark-foreground",
-  "kgibank-dark-foreground",
-  "kgibank-dark-padded",
-] as const;
-
-export type CaptchaImagePreprocessingMode =
-  typeof CAPTCHA_IMAGE_PREPROCESSING_MODES[number];
-
 export type HumanVerificationRect = {
   x: number;
   y: number;
@@ -141,8 +107,6 @@ export type HumanAssistanceContractInput = {
   challengeImageRegion?: VerificationChallengeImageRegion;
   challengeAudioSource?: VerificationChallengeAudioSource;
   charset?: ChallengeCharacterSet;
-  imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-  ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
   solveAcceptancePolicy?: SolveAcceptancePolicy;
   solverConfidenceThreshold?: number;
@@ -150,74 +114,16 @@ export type HumanAssistanceContractInput = {
   prompt?: string;
 };
 
-/** A strategy without `recognizer` runs Tesseract. */
-export type TesseractOcrAttemptStrategy = {
-  recognizer?: never;
-  /** Provider-calibrated overrides for one OCR view of the same image. */
-  imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-  ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
-  ocrOutputStage?: CaptchaOcrOutputStage;
-  /** Fixed per-character pipeline; owns its page segmentation and output stage. */
-  ocrCharacterSegmentation?: CaptchaOcrCharacterSegmentation;
-};
-
-const TESSERACT_OCR_ATTEMPT_SETTINGS: readonly string[] = [
-  "imagePreprocessing",
-  "ocrPageSegmentationMode",
-  "ocrOutputStage",
-  "ocrCharacterSegmentation",
-] satisfies readonly Exclude<keyof TesseractOcrAttemptStrategy, "recognizer">[];
-
 /** The pretrained ddddocr model reads the raw image (ADR 0165). */
-export type DdddocrOcrAttemptStrategy = {
-  recognizer: "ddddocr";
-  imagePreprocessing?: never;
-  ocrPageSegmentationMode?: never;
-  ocrOutputStage?: never;
-  ocrCharacterSegmentation?: never;
-};
-
-export type CaptchaOcrAttemptStrategy = TesseractOcrAttemptStrategy | DdddocrOcrAttemptStrategy;
+export type CaptchaOcrAttemptStrategy = { recognizer: "ddddocr" };
 
 function copyOcrAttemptStrategy(strategy: CaptchaOcrAttemptStrategy): CaptchaOcrAttemptStrategy {
-  if (strategy.recognizer === "ddddocr") return { recognizer: "ddddocr" };
-  return {
-    ...(strategy.imagePreprocessing === undefined
-      ? {}
-      : { imagePreprocessing: [...strategy.imagePreprocessing] }),
-    ...(strategy.ocrPageSegmentationMode === undefined
-      ? {}
-      : { ocrPageSegmentationMode: strategy.ocrPageSegmentationMode }),
-    ...(strategy.ocrOutputStage === undefined
-      ? {}
-      : { ocrOutputStage: strategy.ocrOutputStage }),
-    ...(strategy.ocrCharacterSegmentation === undefined
-      ? {}
-      : { ocrCharacterSegmentation: strategy.ocrCharacterSegmentation }),
-  };
+  return { recognizer: strategy.recognizer };
 }
 
-/** Identifies the recognition a strategy runs once the contract-level OCR settings fill in its omissions. */
-export function ocrAttemptFingerprint(
-  strategy: CaptchaOcrAttemptStrategy,
-  defaults: Readonly<{
-    imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-    ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
-  }>,
-): string {
-  if (strategy.recognizer === "ddddocr") {
-    return JSON.stringify({ recognizer: "ddddocr" });
-  }
-  return JSON.stringify({
-    imagePreprocessing: strategy.imagePreprocessing
-      ?? defaults.imagePreprocessing
-      ?? [],
-    ocrPageSegmentationMode: strategy.ocrCharacterSegmentation ? "single-character" : strategy.ocrPageSegmentationMode
-      ?? defaults.ocrPageSegmentationMode
-      ?? "single-line",
-    ocrOutputStage: strategy.ocrOutputStage ?? "final",
-    ocrCharacterSegmentation: strategy.ocrCharacterSegmentation,
-  });
+/** Identifies the recognition a strategy runs. */
+export function ocrAttemptFingerprint(strategy: CaptchaOcrAttemptStrategy): string {
+  return JSON.stringify({ recognizer: strategy.recognizer });
 }
 
 export type HumanAssistanceContract = HumanAssistanceContractInput & {
@@ -276,9 +182,6 @@ export function projectHumanAssistanceContract(
           rect: { ...contract.challengeImageRegion.rect },
         },
       }),
-    ...(contract.imagePreprocessing === undefined
-      ? {}
-      : { imagePreprocessing: [...contract.imagePreprocessing] }),
     ...(contract.ocrAttemptPlan === undefined
       ? {}
       : {
@@ -302,8 +205,6 @@ export type HumanAssistanceSolverMetadata = Pick<
   HumanAssistanceContractInput,
   | "prompt"
   | "charset"
-  | "imagePreprocessing"
-  | "ocrPageSegmentationMode"
   | "ocrAttemptPlan"
   | "solveAcceptancePolicy"
   | "expectedAnswerLength"
@@ -316,12 +217,6 @@ export function projectHumanAssistanceSolverMetadata(
   return {
     ...(contract.prompt === undefined ? {} : { prompt: contract.prompt }),
     ...(contract.charset === undefined ? {} : { charset: contract.charset }),
-    ...(contract.imagePreprocessing === undefined
-      ? {}
-      : { imagePreprocessing: [...contract.imagePreprocessing] }),
-    ...(contract.ocrPageSegmentationMode === undefined
-      ? {}
-      : { ocrPageSegmentationMode: contract.ocrPageSegmentationMode }),
     ...(contract.ocrAttemptPlan === undefined
       ? {}
       : {
@@ -434,24 +329,6 @@ export function createHumanAssistanceContract(
   if (input.charset !== undefined && !CHALLENGE_CHARACTER_SETS.includes(input.charset)) {
     throw new Error(`Invalid human assistance contract: unknown challenge character set ${input.charset}.`);
   }
-  if (input.imagePreprocessing !== undefined) {
-    uniqueIds(input.imagePreprocessing, "image preprocessing modes");
-    for (const mode of input.imagePreprocessing) {
-      if (!CAPTCHA_IMAGE_PREPROCESSING_MODES.includes(mode)) {
-        throw new Error(
-          `Invalid human assistance contract: unknown image preprocessing mode ${mode}.`,
-        );
-      }
-    }
-  }
-  if (
-    input.ocrPageSegmentationMode !== undefined
-    && !CAPTCHA_OCR_PAGE_SEGMENTATION_MODES.includes(input.ocrPageSegmentationMode)
-  ) {
-    throw new Error(
-      `Invalid human assistance contract: unknown OCR page segmentation mode ${input.ocrPageSegmentationMode}.`,
-    );
-  }
   if (input.ocrAttemptPlan !== undefined) {
     if (input.challengeKind !== "text-captcha") {
       throw new Error(
@@ -476,69 +353,18 @@ export function createHumanAssistanceContract(
         );
       }
       const recognizer: unknown = strategy.recognizer;
-      if (recognizer !== undefined && recognizer !== "ddddocr") {
+      if (recognizer !== "ddddocr") {
         throw new Error(
           `Invalid human assistance contract: unknown OCR attempt recognizer ${String(recognizer)}.`,
         );
       }
-      // A key set to undefined is the same as an absent one, as the optional types treat it.
-      const settings = Object.keys(strategy).filter((key) => key !== "recognizer" && (strategy as Record<string, unknown>)[key] !== undefined);
-      const unknownSetting = settings.find((key) => !TESSERACT_OCR_ATTEMPT_SETTINGS.includes(key));
-      if (strategy.recognizer === "ddddocr") {
-        if (settings.length > 0) {
-          throw new Error(
-            `Invalid human assistance contract: OCR attempt strategy ${index + 1} runs ddddocr and cannot carry ${settings.join(", ")}.`,
-          );
-        }
-      } else if (unknownSetting !== undefined) {
+      const settings = Object.keys(strategy).filter((key) => key !== "recognizer");
+      if (settings.length > 0) {
         throw new Error(
-          `Invalid human assistance contract: OCR attempt strategy ${index + 1} has unknown setting ${unknownSetting}.`,
-        );
-      } else if (
-        strategy.imagePreprocessing === undefined
-        && strategy.ocrPageSegmentationMode === undefined
-        && strategy.ocrOutputStage === undefined
-        && strategy.ocrCharacterSegmentation === undefined
-      ) {
-        throw new Error(
-          `Invalid human assistance contract: OCR attempt strategy ${index + 1} must override at least one OCR setting.`,
+          `Invalid human assistance contract: OCR attempt strategy ${index + 1} has unknown setting ${settings.join(", ")}.`,
         );
       }
-      if (strategy.imagePreprocessing !== undefined) {
-        uniqueIds(strategy.imagePreprocessing, `OCR attempt strategy ${index + 1} preprocessing modes`);
-        for (const mode of strategy.imagePreprocessing) {
-          if (!CAPTCHA_IMAGE_PREPROCESSING_MODES.includes(mode)) {
-            throw new Error(
-              `Invalid human assistance contract: unknown OCR attempt preprocessing mode ${mode}.`,
-            );
-          }
-        }
-      }
-      if (
-        strategy.ocrPageSegmentationMode !== undefined
-        && !CAPTCHA_OCR_PAGE_SEGMENTATION_MODES.includes(strategy.ocrPageSegmentationMode)
-      ) {
-        throw new Error(
-          `Invalid human assistance contract: unknown OCR attempt page segmentation mode ${strategy.ocrPageSegmentationMode}.`,
-        );
-      }
-      if (
-        strategy.ocrOutputStage !== undefined
-        && !CAPTCHA_OCR_OUTPUT_STAGES.includes(strategy.ocrOutputStage)
-      ) {
-        throw new Error(
-          `Invalid human assistance contract: unknown OCR attempt output stage ${strategy.ocrOutputStage}.`,
-        );
-      }
-      if (strategy.ocrCharacterSegmentation !== undefined) {
-        if (strategy.ocrCharacterSegmentation !== "rakuten-four-slots") {
-          throw new Error("Invalid human assistance contract: unknown OCR character segmentation.");
-        }
-        if (strategy.ocrPageSegmentationMode !== undefined || strategy.ocrOutputStage !== undefined) {
-          throw new Error("Invalid human assistance contract: character segmentation owns its page segmentation and output stage.");
-        }
-      }
-      const fingerprint = ocrAttemptFingerprint(strategy, input);
+      const fingerprint = ocrAttemptFingerprint(strategy);
       if (fingerprints.has(fingerprint)) {
         throw new Error(
           "Invalid human assistance contract: OCR attempt plan strategies must be distinct.",
@@ -621,12 +447,6 @@ export function createHumanAssistanceContract(
     ...(input.challengeImageRegion === undefined ? {} : { challengeImageRegion: { ...input.challengeImageRegion } }),
     ...(input.challengeAudioSource === undefined ? {} : { challengeAudioSource: { ...input.challengeAudioSource } }),
     ...(input.charset === undefined ? {} : { charset: input.charset }),
-    ...(input.imagePreprocessing === undefined
-      ? {}
-      : { imagePreprocessing: [...input.imagePreprocessing] }),
-    ...(input.ocrPageSegmentationMode === undefined
-      ? {}
-      : { ocrPageSegmentationMode: input.ocrPageSegmentationMode }),
     ...(input.ocrAttemptPlan === undefined
       ? {}
       : {
@@ -645,6 +465,20 @@ export function createHumanAssistanceContract(
   };
 }
 
+/**
+ * A run recorded before ADR 0166 may hold Tesseract strategies. Reading it
+ * back drops that plan with the policy that combined its strategies; the
+ * contract-level Tesseract settings are not copied.
+ */
+function withoutTesseractPlan(contract: HumanAssistanceContract): HumanAssistanceContract {
+  const plan: unknown = contract.ocrAttemptPlan;
+  if (!Array.isArray(plan) || plan.every((strategy) => (strategy as Partial<CaptchaOcrAttemptStrategy> | null)?.recognizer === "ddddocr")) {
+    return contract;
+  }
+  const { ocrAttemptPlan: _plan, solveAcceptancePolicy: _policy, ...rest } = contract;
+  return rest;
+}
+
 export function parseHumanAssistanceContract(recordJson: string): HumanAssistanceContract | null {
   try {
     const record = JSON.parse(recordJson) as { humanAssistanceContract?: unknown };
@@ -652,7 +486,7 @@ export function parseHumanAssistanceContract(recordJson: string): HumanAssistanc
     if (!value || typeof value !== "object") return null;
     const candidate = value as HumanAssistanceContract;
     if (candidate.schemaVersion !== HUMAN_ASSISTANCE_SCHEMA_VERSION) return null;
-    return createHumanAssistanceContract(candidate, candidate.version);
+    return createHumanAssistanceContract(withoutTesseractPlan(candidate), candidate.version);
   } catch {
     return null;
   }

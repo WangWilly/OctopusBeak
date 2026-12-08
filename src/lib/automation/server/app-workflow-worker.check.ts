@@ -93,19 +93,22 @@ function eventCodes(frames: readonly AppWorkflowWorkerOutboundFrame[]) {
   return frames.flatMap((frame) => isCall(frame, "event") ? [frame.request.event.code] : []);
 }
 
-test("worker protocol preserves character and ddddocr OCR strategies and rejects unregistered settings", () => {
-  const request = { contract: { ...contract, challengeKind: "text-captcha", ocrAttemptPlan: [
-    { imagePreprocessing: ["rakuten-teal-foreground"], ocrCharacterSegmentation: "rakuten-four-slots" },
-    { recognizer: "ddddocr" },
-  ] } };
+test("worker protocol preserves the ddddocr OCR strategy and rejects Tesseract settings", () => {
+  const request = { contract: { ...contract, challengeKind: "text-captcha", ocrAttemptPlan: [{ recognizer: "ddddocr" }] } };
   const parsed = parseCall("humanAssistance", request);
   assert.deepEqual(parsed.contract.ocrAttemptPlan, request.contract.ocrAttemptPlan);
-  assert.throws(() => parseCall("humanAssistance", {
-    contract: { ...request.contract, ocrAttemptPlan: [{ ocrCharacterSegmentation: "unknown" }] },
-  }), /protocol rejected/);
-  for (const strategy of [{ recognizer: "ddddocr", imagePreprocessing: [] }, { recognizer: "ddddocr", ddddocrModel: "common" }]) {
+  for (const strategy of [
+    { imagePreprocessing: ["rakuten-teal-foreground"], ocrCharacterSegmentation: "rakuten-four-slots" },
+    { recognizer: "ddddocr", imagePreprocessing: [] },
+    { recognizer: "ddddocr", ddddocrModel: "common" },
+  ]) {
     assert.throws(() => parseCall("humanAssistance", {
       contract: { ...request.contract, ocrAttemptPlan: [strategy] },
+    }), /protocol rejected/);
+  }
+  for (const setting of [{ imagePreprocessing: ["remove-interference-lines"] }, { ocrPageSegmentationMode: "single-line" }]) {
+    assert.throws(() => parseCall("humanAssistance", {
+      contract: { ...request.contract, ...setting },
     }), /protocol rejected/);
   }
 });

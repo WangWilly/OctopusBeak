@@ -277,44 +277,6 @@ test("solveVerificationChallenge forwards the character set to the solver", asyn
   assert.equal(receivedCharset, "digits");
 });
 
-test("solveVerificationChallenge forwards image preprocessing modes to the solver", async () => {
-  let receivedModes: unknown;
-  const solver: VerificationSolver = {
-    async solve({ imagePreprocessing }) {
-      receivedModes = imagePreprocessing;
-      return { answer: "123", confidence: 0.95 };
-    },
-  };
-  await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    confidenceThreshold: 0.9,
-    solver,
-    captureChallengeImage: async () => image,
-    injectAnswer: async () => {},
-    imagePreprocessing: ["remove-interference-lines"],
-  });
-  assert.deepEqual(receivedModes, ["remove-interference-lines"]);
-});
-
-test("solveVerificationChallenge forwards the provider OCR segmentation mode", async () => {
-  let receivedMode: unknown;
-  const solver: VerificationSolver = {
-    async solve({ ocrPageSegmentationMode }) {
-      receivedMode = ocrPageSegmentationMode;
-      return { answer: "2038", confidence: 0.85 };
-    },
-  };
-  await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    confidenceThreshold: 0.8,
-    solver,
-    captureChallengeImage: async () => image,
-    injectAnswer: async () => {},
-    ocrPageSegmentationMode: "single-word",
-  });
-  assert.equal(receivedMode, "single-word");
-});
-
 test("solveVerificationChallenge forwards the expected answer length", async () => {
   let receivedLength: unknown;
   const solver: VerificationSolver = {
@@ -334,386 +296,57 @@ test("solveVerificationChallenge forwards the expected answer length", async () 
   assert.equal(receivedLength, 5);
 });
 
-test("a declared OCR attempt plan captures once and gives each low-confidence attempt a distinct strategy", async () => {
+const DDDDOCR_PLAN = [{ recognizer: "ddddocr" }] as const;
+
+test("a declared OCR attempt plan captures once and runs its declared strategy", async () => {
   let captures = 0;
   const attempts: Array<{ attempt?: number; strategy?: unknown }> = [];
-  const solver: VerificationSolver = {
-    async solve({ attempt, strategy }) {
-      attempts.push({ attempt, strategy });
-      return { answer: "LOW", confidence: 0.1 };
-    },
-  };
-  const outcome = await solveVerificationChallenge({
+  const injected: string[] = [];
+  const solve = (confidence: number) => solveVerificationChallenge({
     challengeKind: "text-captcha",
     confidenceThreshold: 0.9,
-    solver,
+    solver: {
+      async solve({ attempt, strategy }) {
+        attempts.push({ attempt, strategy });
+        return { answer: "123456", confidence };
+      },
+    },
     captureChallengeImage: async () => {
       captures += 1;
       return image;
     },
-    injectAnswer: async () => {},
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrOutputStage: "grayscale" },
-      { ocrOutputStage: "final" },
-    ],
+    injectAnswer: async (answer) => {
+      injected.push(answer);
+    },
+    ocrAttemptPlan: DDDDOCR_PLAN,
   });
-  assert.deepEqual(outcome, { status: "exhausted" });
-  assert.equal(captures, 1);
+  assert.deepEqual(await solve(0.1), { status: "exhausted" });
+  assert.equal(captures, 1, "a low-confidence planned attempt is not retried on a new capture");
+  assert.deepEqual(await solve(0.95), { status: "solved" });
   assert.deepEqual(attempts, [
-    { attempt: 1, strategy: { ocrPageSegmentationMode: "single-word" } },
-    { attempt: 2, strategy: { ocrOutputStage: "grayscale" } },
-    { attempt: 3, strategy: { ocrOutputStage: "final" } },
+    { attempt: 1, strategy: { recognizer: "ddddocr" } },
+    { attempt: 1, strategy: { recognizer: "ddddocr" } },
   ]);
+  assert.deepEqual(injected, ["123456"]);
 });
 
-test("a planned solve executes every strategy before injecting the winner", async () => {
-  const solvedAttempts: number[] = [];
-  let captures = 0;
-  const solver: VerificationSolver = {
-    async solve({ attempt }) {
-      solvedAttempts.push(attempt!);
-      return { answer: "123456", confidence: attempt === 2 ? 0.99 : 0.95 };
-    },
-  };
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    confidenceThreshold: 0.9,
-    solver,
-    captureChallengeImage: async () => {
-      captures += 1;
-      return image;
-    },
-    injectAnswer: async () => {},
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrOutputStage: "grayscale" },
-      { ocrOutputStage: "final" },
-    ],
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.equal(captures, 1);
-  assert.deepEqual(solvedAttempts, [1, 2, 3]);
-});
-
-test("a planned solve ranks eligible six-digit candidates after every strategy", async () => {
+test("a planned solve exhausts when its candidate has the wrong length or confidence", async () => {
   const injected: string[] = [];
-  const candidates = [
-    { answer: "123", confidence: 0.999 },
-    { answer: "123456", confidence: 0.91 },
-    { answer: "654321", confidence: 0.99 },
-  ];
-  let captures = 0;
-  const outcome = await solveVerificationChallenge({
+  const solve = (answer: string, confidence: number) => solveVerificationChallenge({
     challengeKind: "text-captcha",
     charset: "digits",
     expectedAnswerLength: 6,
     confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return candidates[attempt! - 1]!;
-      },
-    },
-    captureChallengeImage: async () => {
-      captures += 1;
-      return image;
-    },
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrPageSegmentationMode: "raw-line" },
-    ],
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.equal(captures, 1);
-  assert.deepEqual(injected, ["654321"]);
-});
-
-test("a planned solve breaks equal-confidence ties by declaration order", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 6,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return {
-          answer: attempt === 1 ? "111111" : "222222",
-          confidence: 0.95,
-        };
-      },
-    },
+    solver: { solve: async () => ({ answer, confidence }) },
     captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
+    injectAnswer: async (accepted) => {
+      injected.push(accepted);
     },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
+    ocrAttemptPlan: DDDDOCR_PLAN,
   });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.deepEqual(injected, ["111111"]);
-});
-
-test("whole-image and character segmentation with the same preprocessing are distinct votes", async () => {
-  const injected: string[] = [];
-  let calls = 0;
-  const result = await solveVerificationChallenge({
-    challengeKind: "text-captcha", charset: "alphanumeric", expectedAnswerLength: 4, confidenceThreshold: 0,
-    solver: { solve: async () => { calls += 1; return { answer: "AB29", confidence: 0.1 }; } },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => { injected.push(answer); },
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["rakuten-teal-foreground"] },
-      { imagePreprocessing: ["rakuten-teal-foreground"], ocrCharacterSegmentation: "rakuten-four-slots" },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
-  });
-  assert.equal(calls, 2);
-  assert.deepEqual(injected, ["AB29"]);
-  assert.deepEqual(result, { status: "solved" });
-});
-
-test("two distinct low-confidence OCR strategies can establish agreement", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 4,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return { answer: "6417", confidence: attempt === 1 ? 0.62 : 0.7 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.deepEqual(injected, ["6417"]);
-});
-
-test("agreement-only accepts matching low-confidence strategies", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 5,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve() {
-        return { answer: "69850", confidence: 0.84 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["mask-bottom-interference-band"] },
-      { imagePreprocessing: ["suppress-horizontal-interference"] },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.deepEqual(injected, ["69850"]);
-});
-
-test("agreement-only rejects a lone high-confidence answer", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 5,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return attempt === 1
-          ? { answer: "22020", confidence: 0.98 }
-          : { answer: "", confidence: 0 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["mask-bottom-interference-band"] },
-      { imagePreprocessing: ["suppress-horizontal-interference"] },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
-  });
-  assert.deepEqual(outcome, { status: "exhausted" });
-  assert.deepEqual(injected, []);
-});
-
-test("repeating one effective OCR strategy cannot establish agreement", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 4,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve() {
-        return { answer: "6417", confidence: 0.7 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
-  });
-  assert.deepEqual(outcome, { status: "exhausted" });
-  assert.deepEqual(injected, []);
-});
-
-test("reject conflict resolution withholds conflicting confidence and agreement", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 4,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return attempt === 3
-          ? { answer: "2222", confidence: 0.95 }
-          : { answer: "1111", confidence: 0.7 + attempt! / 100 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrPageSegmentationMode: "raw-line" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
-  });
-  assert.deepEqual(outcome, { status: "exhausted" });
-  assert.deepEqual(injected, []);
-});
-
-test("prefer-agreement resolves a conflict in favor of OCR agreement", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 4,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return attempt === 3
-          ? { answer: "2222", confidence: 0.95 }
-          : { answer: "1111", confidence: 0.7 + attempt! / 100 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrPageSegmentationMode: "raw-line" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "prefer-agreement",
-    },
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.deepEqual(injected, ["1111"]);
-});
-
-test("prefer-confidence resolves a conflict in favor of Solve Confidence", async () => {
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 4,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        return attempt === 3
-          ? { answer: "2222", confidence: 0.95 }
-          : { answer: "1111", confidence: 0.7 + attempt! / 100 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-      { ocrPageSegmentationMode: "raw-line" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "prefer-confidence",
-    },
-  });
-  assert.deepEqual(outcome, { status: "solved" });
-  assert.deepEqual(injected, ["2222"]);
-});
-
-test("a planned solve exhausts when all candidates have the wrong length or confidence", async () => {
-  let solves = 0;
-  const injected: string[] = [];
-  const outcome = await solveVerificationChallenge({
-    challengeKind: "text-captcha",
-    charset: "digits",
-    expectedAnswerLength: 6,
-    confidenceThreshold: 0.9,
-    solver: {
-      async solve({ attempt }) {
-        solves += 1;
-        return attempt === 1
-          ? { answer: "12345", confidence: 0.99 }
-          : { answer: "123456", confidence: 0.89 };
-      },
-    },
-    captureChallengeImage: async () => image,
-    injectAnswer: async (answer) => {
-      injected.push(answer);
-    },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-  });
-  assert.deepEqual(outcome, { status: "exhausted" });
-  assert.equal(solves, 2);
+  assert.deepEqual(await solve("12345", 0.99), { status: "exhausted" });
+  assert.deepEqual(await solve("12345a", 0.99), { status: "exhausted" });
+  assert.deepEqual(await solve("123456", 0.89), { status: "exhausted" });
   assert.deepEqual(injected, []);
 });
 
@@ -738,11 +371,77 @@ test("a stale provider capture is withheld after ranking and never injected", as
     injectAnswer: async (answer) => {
       injected.push(answer);
     },
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-    ],
+    ocrAttemptPlan: DDDDOCR_PLAN,
   });
   assert.deepEqual(outcome, { status: "exhausted" });
   assert.equal(validations, 1);
+  assert.deepEqual(injected, []);
+});
+
+const DDDDOCR = { recognizer: "ddddocr" } as const;
+
+test("a planned solve executes every strategy before injecting the winner", async () => {
+  const solvedAttempts: number[] = [];
+  let captures = 0;
+  const solver: VerificationSolver = {
+    async solve({ attempt }) {
+      solvedAttempts.push(attempt!);
+      return { answer: "123456", confidence: attempt === 2 ? 0.99 : 0.95 };
+    },
+  };
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    confidenceThreshold: 0.9,
+    solver,
+    captureChallengeImage: async () => {
+      captures += 1;
+      return image;
+    },
+    injectAnswer: async () => {},
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR, DDDDOCR],
+  });
+  assert.deepEqual(outcome, { status: "solved" });
+  assert.equal(captures, 1);
+  assert.deepEqual(solvedAttempts, [1, 2, 3]);
+});
+
+test("a planned solve breaks equal-confidence ties by declaration order", async () => {
+  const injected: string[] = [];
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 6,
+    confidenceThreshold: 0.9,
+    solver: {
+      async solve({ attempt }) {
+        return { answer: attempt === 1 ? "111111" : "222222", confidence: 0.95 };
+      },
+    },
+    captureChallengeImage: async () => image,
+    injectAnswer: async (answer) => { injected.push(answer); },
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR],
+  });
+  assert.deepEqual(outcome, { status: "solved" });
+  assert.deepEqual(injected, ["111111"]);
+});
+
+test("repeating one effective OCR strategy cannot establish agreement", async () => {
+  const injected: string[] = [];
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 4,
+    confidenceThreshold: 0.9,
+    solver: {
+      async solve() {
+        return { answer: "6417", confidence: 0.7 };
+      },
+    },
+    captureChallengeImage: async () => image,
+    injectAnswer: async (answer) => { injected.push(answer); },
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR],
+    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
+  });
+  assert.deepEqual(outcome, { status: "exhausted" });
   assert.deepEqual(injected, []);
 });
