@@ -315,9 +315,13 @@ export async function collectSinopacCreditCards(input: SinopacCardCollectionInpu
   const pendingPurchases = withOccurrence(pending.filter((row) => !isZeroDecimal(row.amount)), (row) =>
     ["pending", row.currency, row.consumedAt.value, row.amount, row.card ?? "", sha(row.description ?? "")].join("|"));
 
+  // A currency SubTotal lists only because of zero-value rows opens no account (ADR 0169).
+  const zeroValueOnly = (currency: string) => isZeroDecimal(unbilled.get(currency)!)
+    && posted.some((row) => row.currency === currency)
+    && !nonZeroPosted.some((row) => row.currency === currency);
   const currencies = [...new Set([
     ...currentBills.map((bill) => bill.currency),
-    ...unbilled.keys(),
+    ...[...unbilled.keys()].filter((currency) => !zeroValueOnly(currency)),
     ...postedPurchases.map((row) => row.currency),
     ...pendingPurchases.map((row) => row.currency),
   ])].sort((left, right) => (left === "TWD" ? -1 : right === "TWD" ? 1 : left.localeCompare(right)));

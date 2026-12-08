@@ -220,6 +220,13 @@ test("SinoPac zero-value rows are left out and the other posted rows keep their 
   assert.ok(oneSign.accounts.flatMap((account) => account.purchases).every((row) => row.direction === "unknown"), "a negative zero is not a second sign");
 });
 
+test("a SinoPac currency whose only rows are zero-value opens no account", async () => {
+  assert.deepEqual(await written(edit((source) => {
+    source[SINOCARD_OUTSTANDING_PATH].Result.Detail.push({ ...zeroPosted, CurrencyCode: "978" });
+    source[SINOCARD_OUTSTANDING_PATH].Result.SubTotal.push({ CurrencyCode: "978", SubTotalAmt: "0", Count: 1 });
+  })), await written());
+});
+
 test("SinoPac zero-value rows with an unsupported field still fail before write", async () => {
   assert.equal(await failure(withZeroRows({ ...zeroPosted, CurrencyCode: "999" })), "missing-currency");
   assert.equal(await failure(withZeroRows({ ...zeroPosted, TXDATE: "2026/02/30" })), "unexpected-response");
