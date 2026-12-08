@@ -3,13 +3,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import type { InferenceSession } from "onnxruntime-web";
-import type { ChallengeCharacterSet, DdddocrModel } from "../human-assistance.ts";
+import type { ChallengeCharacterSet } from "../human-assistance.ts";
 import { normalizeCaptchaText } from "./captcha-text.ts";
 
 /**
  * A ddddocr OCR model and the JSON charset (an array of strings) its output
- * classes index. With digests, loading refuses files that are not that pair:
- * both shipped charsets have 8210 entries, so a class count cannot tell them apart.
+ * classes index. With digests, loading refuses any other model or charset.
  */
 export type DdddocrModelFiles = {
   modelPath: string;
@@ -17,27 +16,16 @@ export type DdddocrModelFiles = {
   sha256?: { model: string; charset: string };
 };
 
-const DDDDOCR_SHIPPED_FILES: Record<DdddocrModel, { stem: string; sha256: { model: string; charset: string } }> = {
-  common: {
-    stem: "common",
+/** The shipped model's files in a folder laid out like `models/ddddocr`. */
+export function ddddocrModelFiles(directory: string): DdddocrModelFiles {
+  return {
+    modelPath: join(directory, "common-alnum-fp16.onnx"),
+    charsetPath: join(directory, "common-alnum.charset.json"),
     sha256: {
-      model: "33b5cd351ee94e73a6bf8fa18c415ed8b819b3ffd342e267c30d8ad8334e34e8",
-      charset: "11b671485343fdae79ae8cf90889dc5a6e9bc1a8c4baa69a2f2ae0dd61fea6f9",
+      model: "a1e7e472f4df69d06e5dfea5448347f64448088921059a97f6beaa7142402cfa",
+      charset: "ff757591f5fb75c297a424882679eade0b1f0bc2a79767f0c5fa263eb4b57d2f",
     },
-  },
-  "common-old": {
-    stem: "common_old",
-    sha256: {
-      model: "b8f2ad9cbc1f2e3922a6cb9459e30824e7e2467f3fb4fd61420640e34ea0bf68",
-      charset: "342d871c34fd467420cd39b58a4624b505da53114e77a69b43b48b8a3ee1b24d",
-    },
-  },
-};
-
-/** A model's files in a folder laid out like `models/ddddocr`, which keeps ddddocr's own file names. */
-export function ddddocrModelFiles(directory: string, model: DdddocrModel): DdddocrModelFiles {
-  const { stem, sha256 } = DDDDOCR_SHIPPED_FILES[model];
-  return { modelPath: join(directory, `${stem}.onnx`), charsetPath: join(directory, `${stem}.charset.json`), sha256 };
+  };
 }
 
 function assertDigest(bytes: Uint8Array, expected: string | undefined, path: string): void {

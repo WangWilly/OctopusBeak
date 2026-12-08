@@ -42,8 +42,8 @@ test("the local solver has no ddddocr recognizer, so a ddddocr attempt fails", a
     textEngine: { async recognize() { tesseractCalls += 1; return { text: "A1B2", confidence: 0.99 }; } },
   });
   await assert.rejects(
-    solver.solve({ image, challengeKind: "text-captcha", strategy: { recognizer: "ddddocr", ddddocrModel: "common" } }),
-    /no ddddocr recognizer for common/,
+    solver.solve({ image, challengeKind: "text-captcha", strategy: { recognizer: "ddddocr" } }),
+    /no ddddocr recognizer/,
   );
   assert.equal(tesseractCalls, 0);
 });

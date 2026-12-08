@@ -32,9 +32,9 @@ test("evaluate can recommend character agreement and emits the complete strategy
   assert.doesNotMatch(result.recommendation.declaration, /undefined/);
 });
 
-test("evaluate searches the ddddocr strategies and prints a ddddocr declaration without Tesseract settings", async () => {
+test("evaluate searches the ddddocr strategy and prints a ddddocr declaration without Tesseract settings", async () => {
   const ddddocr = STRATEGY_GRID.filter(({ strategy }) => strategy.recognizer === "ddddocr");
-  assert.deepEqual(ddddocr.map(({ label }) => label), ["rec=ddddocr-common", "rec=ddddocr-common-old"]);
+  assert.deepEqual(ddddocr.map(({ label }) => label), ["rec=ddddocr"]);
   const tesseract = STRATEGY_GRID.find(({ label }) => label === "pre=none|psm=single-line");
   const grid = [tesseract, ...ddddocr];
   const captures = Array.from({ length: 30 }, (_, index) => ({ id: `d-${index}`, width: 100, height: 49 }));
@@ -42,20 +42,20 @@ test("evaluate searches the ddddocr strategies and prints a ddddocr declaration 
     confirmed: { answer: "12345", at: "user" },
     suggested: { at: "ocr", answer: "", agreementCount: 0, candidates: [
       { strategy: tesseract.label, answer: index < 10 ? "12345" : "", confidence: 0.99 },
-      { strategy: "rec=ddddocr-common", answer: "12345", confidence: 0.6 },
-      { strategy: "rec=ddddocr-common-old", answer: "12345", confidence: 0.9 },
+      { strategy: "rec=ddddocr", answer: "12345", confidence: 0.9 },
+      { strategy: "rec=ddddocr-common-old", answer: "54321", confidence: 0.99 },
     ] },
   }])) };
   const evaluation = await evaluateCorpus(mega, captures, labels, grid);
   const { recommendation } = evaluation;
   assert.equal(recommendation.status, "recommended");
-  assert.deepEqual(recommendation.result.configuration.strategies, ["rec=ddddocr-common-old"]);
+  assert.deepEqual(recommendation.result.configuration.strategies, ["rec=ddddocr"]);
   assert.equal(recommendation.result.configuration.threshold, 0.9);
-  assert.match(recommendation.declaration, /ocrAttemptPlan: \[\n    \{ recognizer: "ddddocr", ddddocrModel: "common-old" \},\n  \],/u);
-  assert.doesNotMatch(recommendation.declaration, /imagePreprocessing|undefined/u);
+  assert.match(recommendation.declaration, /ocrAttemptPlan: \[\n    \{ recognizer: "ddddocr" \},\n  \],/u);
+  assert.doesNotMatch(recommendation.declaration, /imagePreprocessing|ddddocrModel|undefined/u);
   assert.deepEqual(evaluation.singleStrategyAccuracy.map(({ strategy, correct }) => [strategy, correct]),
-    [[tesseract.label, 10], ["rec=ddddocr-common", 30], ["rec=ddddocr-common-old", 30]]);
-  assert.match(formatEvaluation(evaluation), /\{ recognizer: "ddddocr", ddddocrModel: "common-old" \}/u);
+    [[tesseract.label, 10], ["rec=ddddocr", 30]], "a cached candidate of a retired model stays out of the search");
+  assert.match(formatEvaluation(evaluation), /\{ recognizer: "ddddocr" \}/u);
 });
 
 function corpus(rows) {
@@ -134,11 +134,10 @@ test("each engine's grid holds only its own strategies, and the engines partitio
   const tesseract = engineGrid("tesseract");
   assert.ok(tesseract.every(({ strategy }) => strategy.recognizer === undefined));
   assert.ok(tesseract.some(({ strategy }) => strategy.ocrCharacterSegmentation === "rakuten-four-slots"), "the four-slot pipeline runs Tesseract");
-  assert.deepEqual(engineGrid("ddddocr-common").map(({ label }) => label), ["rec=ddddocr-common"]);
-  assert.deepEqual(engineGrid("ddddocr-common-old").map(({ label }) => label), ["rec=ddddocr-common-old"]);
+  assert.deepEqual(engineGrid("ddddocr").map(({ label }) => label), ["rec=ddddocr"]);
   const labels = CALIBRATION_ENGINES.flatMap((engine) => engineGrid(engine).map(({ label }) => label));
   assert.deepEqual([...labels].sort(), STRATEGY_GRID.map(({ label }) => label).sort());
-  assert.equal(configurations(engineGrid("ddddocr-common")).length, 12, "one strategy has only its confidence-only thresholds");
+  assert.equal(configurations(engineGrid("ddddocr")).length, 12, "one strategy has only its confidence-only thresholds");
 });
 
 function recommendationRows() {

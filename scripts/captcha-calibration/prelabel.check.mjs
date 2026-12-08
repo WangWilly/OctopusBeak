@@ -6,26 +6,23 @@ import test from "node:test";
 import { constantLogitsOnnxModel } from "../../src/lib/automation/server/ddddocr-check-support.ts";
 import { createDdddocrRecognizer, ddddocrModelFiles } from "../../src/lib/automation/server/ddddocr-recognition.ts";
 import { CALIBRATION_BANK_SPECS } from "./banks.ts";
-import { DDDDOCR_MODEL_DIRECTORY, ddddocrRecognizers, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
+import { DDDDOCR_MODEL_DIRECTORY, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
 import { STRATEGY_GRID } from "./strategies.ts";
 import { temporaryCorpus } from "./check-fixtures.mjs";
 
-const blankRecognizer = { recognize: async () => ({ text: "", confidence: 0, characterConfidences: [] }) };
-const blankDdddocr = { common: blankRecognizer, "common-old": blankRecognizer };
+const blankDdddocr = { recognize: async () => ({ text: "", confidence: 0, characterConfidences: [] }) };
 
 const TESSERACT_STRATEGIES = STRATEGY_GRID.filter(({ strategy }) => strategy.recognizer === undefined);
 
-/** Synthetic ddddocr models, laid out like the repository's, that always read `answers[model]`. */
-async function syntheticDdddocrModels(answers) {
+/** A synthetic ddddocr model, laid out like the repository's, that always reads `answer`. */
+async function syntheticDdddocrModel(answer) {
   const directory = await mkdtemp(join(tmpdir(), "captcha-calibration-ddddocr-"));
   const charset = ["", "1", "2", "3", "4", "5"];
-  for (const [model, answer] of Object.entries(answers)) {
-    const frames = [...answer].flatMap((character) => [character, ""]);
-    const logits = frames.map((entry) => charset.map((candidate) => candidate === entry ? 2 : 0));
-    const files = ddddocrModelFiles(directory, model);
-    await writeFile(files.modelPath, constantLogitsOnnxModel("pixels", logits));
-    await writeFile(files.charsetPath, JSON.stringify(charset));
-  }
+  const frames = [...answer].flatMap((character) => [character, ""]);
+  const logits = frames.map((entry) => charset.map((candidate) => candidate === entry ? 2 : 0));
+  const files = ddddocrModelFiles(directory);
+  await writeFile(files.modelPath, constantLogitsOnnxModel("pixels", logits));
+  await writeFile(files.charsetPath, JSON.stringify(charset));
   return directory;
 }
 
@@ -55,7 +52,7 @@ test("prelabel records every grid strategy and keeps confirmed labels", async ()
   assert.deepEqual(await run(), { labelled: 2 });
   await run();
 
-  assert.equal(STRATEGY_GRID.length, 36);
+  assert.equal(STRATEGY_GRID.length, 35);
   assert.equal(TESSERACT_STRATEGIES.length, 34);
   assert.equal(new Set(engine.calls).size, 34, "each Tesseract strategy reaches the engine, and no ddddocr strategy does");
   assert.equal(engine.calls.length, 34 * 2 * 2);
@@ -74,10 +71,10 @@ test("prelabel records every grid strategy and keeps confirmed labels", async ()
   }
 });
 
-test("a prelabel rerun adds each ddddocr model's candidate to existing entries and keeps every confirmed label", async () => {
+test("a prelabel rerun adds the ddddocr candidate to existing entries and keeps every confirmed label", async () => {
   const confirmed = { answer: "54321", at: "user-confirmed" };
   const unreadable = { unreadable: true, at: "user-unreadable" };
-  const retired = { strategy: "pre=retired|psm=single-line", answer: "11111", confidence: 0.7 };
+  const retired = { strategy: "rec=ddddocr-common-old", answer: "11111", confidence: 0.7 };
   const directory = await temporaryCorpus(["one", "two", "three"], {
     version: 1,
     bank: "mega",
@@ -89,10 +86,9 @@ test("a prelabel rerun adds each ddddocr model's candidate to existing entries a
       two: { confirmed: unreadable },
     },
   });
-  const models = await syntheticDdddocrModels({ common: "12345", "common-old": "54321" });
+  const model = await syntheticDdddocrModel("12345");
   // The synthetic files are not the shipped ones, so they load without the shipped digests.
-  const ddddocr = Object.fromEntries(["common", "common-old"].map((model) =>
-    [model, createDdddocrRecognizer({ ...ddddocrModelFiles(models, model), sha256: undefined })]));
+  const ddddocr = createDdddocrRecognizer({ ...ddddocrModelFiles(model), sha256: undefined });
   await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine: fakeEngine(), ddddocr });
 
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
@@ -101,28 +97,25 @@ test("a prelabel rerun adds each ddddocr model's candidate to existing entries a
   assert.equal(entries.three.confirmed, undefined);
   for (const id of ["one", "two", "three"]) {
     const candidates = new Map(entries[id].suggested.candidates.map((candidate) => [candidate.strategy, candidate]));
-    assert.equal(candidates.get("rec=ddddocr-common").answer, "12345");
-    assert.equal(candidates.get("rec=ddddocr-common-old").answer, "54321");
-    assert.ok(candidates.get("rec=ddddocr-common").confidence > 0.5);
+    assert.equal(candidates.get("rec=ddddocr").answer, "12345");
+    assert.ok(candidates.get("rec=ddddocr").confidence > 0.5);
     assert.equal(candidates.get("pre=none|psm=single-line").answer, "12345");
     for (const { label } of STRATEGY_GRID) {
       assert.equal(entries[id].suggested.candidates.filter(({ strategy }) => strategy === label).length, 1, `${label} has one candidate`);
     }
   }
-  assert.deepEqual(entries.one.suggested.candidates.at(-1), retired, "a cached candidate outside the grid stays");
+  assert.deepEqual(entries.one.suggested.candidates.at(-1), retired, "a retired model's cached candidate stays");
 });
 
-test("each ddddocr model reads its own file and charset from the repository", async () => {
-  for (const [model, stem] of [["common", "common"], ["common-old", "common_old"]]) {
-    const files = ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY, model);
-    assert.deepEqual({ modelPath: files.modelPath, charsetPath: files.charsetPath }, {
-      modelPath: join(DDDDOCR_MODEL_DIRECTORY, `${stem}.onnx`),
-      charsetPath: join(DDDDOCR_MODEL_DIRECTORY, `${stem}.charset.json`),
-    });
-    assert.match(`${files.sha256.model} ${files.sha256.charset}`, /^[0-9a-f]{64} [0-9a-f]{64}$/, "both files are pinned");
-    await access(files.modelPath);
-    await access(files.charsetPath);
-  }
+test("the ddddocr model and charset come from the repository", async () => {
+  const files = ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY);
+  assert.deepEqual({ modelPath: files.modelPath, charsetPath: files.charsetPath }, {
+    modelPath: join(DDDDOCR_MODEL_DIRECTORY, "common-alnum-fp16.onnx"),
+    charsetPath: join(DDDDOCR_MODEL_DIRECTORY, "common-alnum.charset.json"),
+  });
+  assert.match(`${files.sha256.model} ${files.sha256.charset}`, /^[0-9a-f]{64} [0-9a-f]{64}$/, "both files are pinned");
+  await access(files.modelPath);
+  await access(files.charsetPath);
 });
 
 test("the suggested answer is the most confident one, ties broken by agreement", () => {
@@ -155,12 +148,3 @@ test("a bank length hint does not filter suggestions", async () => {
   assert.equal(entries.one.suggested.answer, "12345");
 });
 
-test("the calibration recognizers load each model's own pinned files", () => {
-  const loaded = [];
-  const recognizers = ddddocrRecognizers("/models", (files) => { loaded.push(files); return { files }; });
-  assert.deepEqual(Object.keys(recognizers), ["common", "common-old"]);
-  for (const model of ["common", "common-old"]) {
-    assert.deepEqual(recognizers[model].files, ddddocrModelFiles("/models", model), `${model} loads its own files and digests`);
-  }
-  assert.notDeepEqual(loaded[0], loaded[1]);
-});

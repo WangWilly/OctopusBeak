@@ -209,11 +209,11 @@ test("Forge drops onnxruntime-web's unused dependencies, which no other producti
   assert.deepEqual(await packagedFilesUnder(dropped), [], "none of their files are packaged");
 });
 
-test("Forge leaves the ddddocr models out of the installer and keeps the speech model", async () => {
+test("Forge leaves the ddddocr model out of the installer and keeps the speech model", async () => {
   const kept = await packagedFilesUnder(["models"], "src/lib/automation/server");
   assert.deepEqual(kept.filter((path) => path.startsWith("models/ddddocr")), []);
   assert.ok(kept.includes("models/sherpa-onnx-paraformer-zh-small/model.int8.onnx"), "the speech model is packaged");
-  const windowsPath = "\\src\\lib\\automation\\server\\models\\ddddocr\\common.onnx";
+  const windowsPath = "\\src\\lib\\automation\\server\\models\\ddddocr\\common-alnum-fp16.onnx";
   assert.ok(
     forgeConfig.packagerConfig.ignore.some((pattern) => pattern instanceof RegExp && pattern.test(windowsPath)),
     "Windows path separators must not bypass the exclusion",

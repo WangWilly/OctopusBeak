@@ -45,19 +45,19 @@ test("evaluate --engine searches only that engine's strategies", async () => {
   const ids = Array.from({ length: 30 }, (_, index) => `engine-${index}`);
   const candidates = [
     { strategy: "pre=none|psm=single-line", answer: "12345", confidence: 0.99 },
-    { strategy: "rec=ddddocr-common", answer: "12345", confidence: 0.9 },
-    { strategy: "rec=ddddocr-common-old", answer: "54321", confidence: 0.99 },
+    { strategy: "rec=ddddocr", answer: "12345", confidence: 0.9 },
+    { strategy: "rec=ddddocr-common", answer: "54321", confidence: 0.99 },
   ];
   const corpus = await temporaryCorpus(ids, { version: 1, bank: "mega", entries: Object.fromEntries(ids.map((id) => [id, {
     confirmed: { answer: "12345", at: "user" },
     suggested: { at: "ocr", answer: "12345", agreementCount: 2, candidates },
   }])) });
-  const result = await runCli(["evaluate", "mega", "--corpus", corpus, "--engine", "ddddocr-common", "--json"]);
+  const result = await runCli(["evaluate", "mega", "--corpus", corpus, "--engine", "ddddocr", "--json"]);
   assert.equal(result.status, 0, result.stderr);
   const evaluation = JSON.parse(result.stdout);
-  assert.deepEqual(evaluation.singleStrategyAccuracy.map(({ strategy, correct }) => [strategy, correct]), [["rec=ddddocr-common", 30]]);
-  assert.ok(evaluation.results.every(({ configuration }) => configuration.strategies.join() === "rec=ddddocr-common"));
-  assert.deepEqual(evaluation.recommendation.result.configuration, { policy: "confidence-only", strategies: ["rec=ddddocr-common"], threshold: 0.9 });
+  assert.deepEqual(evaluation.singleStrategyAccuracy.map(({ strategy, correct }) => [strategy, correct]), [["rec=ddddocr", 30]]);
+  assert.ok(evaluation.results.every(({ configuration }) => configuration.strategies.join() === "rec=ddddocr"));
+  assert.deepEqual(evaluation.recommendation.result.configuration, { policy: "confidence-only", strategies: ["rec=ddddocr"], threshold: 0.9 });
 });
 
 test("collect needs --allow-live-source and keeps the count and delay within the politeness limits", () => {
@@ -75,8 +75,8 @@ test("collect needs --allow-live-source and keeps the count and delay within the
 
 test("other subcommands parse their own options only", () => {
   assert.deepEqual(parseArguments(["evaluate", "rakuten", "--json"]), { kind: "evaluate", bank: "rakuten", json: true });
-  assert.deepEqual(parseArguments(["evaluate", "rakuten", "--engine", "ddddocr-common-old"]), { kind: "evaluate", bank: "rakuten", json: false, engine: "ddddocr-common-old" });
-  assert.equal(parseArguments(["evaluate", "rakuten", "--engine", "ddddocr"]).kind, "usage-error");
+  assert.deepEqual(parseArguments(["evaluate", "rakuten", "--engine", "ddddocr"]), { kind: "evaluate", bank: "rakuten", json: false, engine: "ddddocr" });
+  assert.equal(parseArguments(["evaluate", "rakuten", "--engine", "ddddocr-common"]).kind, "usage-error");
   assert.equal(parseArguments(["evaluate", "rakuten", "--engine"]).kind, "usage-error");
   assert.equal(parseArguments(["prelabel", "rakuten", "--engine", "tesseract"]).kind, "usage-error");
   assert.deepEqual(parseArguments(["label", "taishin", "--corpus", "/tmp/c"]), { kind: "label", bank: "taishin", corpus: "/tmp/c" });

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG, type ColorType } from "pngjs";
-import { DDDDOCR_MODELS } from "../human-assistance.ts";
+import { CHALLENGE_CHARACTER_SETS, type ChallengeCharacterSet } from "../human-assistance.ts";
 import { constantLogitsOnnxModel } from "./ddddocr-check-support.ts";
 import {
   convertToLuminance,
@@ -261,15 +261,33 @@ test("files whose digests differ from the declared pairing are refused before a 
   );
 }));
 
-test("each shipped ddddocr model is pinned to its own charset", async () => {
-  const [common, commonOld] = DDDDOCR_MODELS.map((model) => ddddocrModelFiles(SHIPPED_MODELS, model));
-  for (const files of [common!, commonOld!]) {
-    assert.equal(sha256(readFileSync(files.modelPath)), files.sha256!.model, `${files.modelPath} matches its pin`);
-    assert.equal(sha256(readFileSync(files.charsetPath)), files.sha256!.charset, `${files.charsetPath} matches its pin`);
+test("the shipped ddddocr model and charset match their pins", () => {
+  const files = ddddocrModelFiles(SHIPPED_MODELS);
+  assert.equal(sha256(readFileSync(files.modelPath)), files.sha256!.model, `${files.modelPath} matches its pin`);
+  assert.equal(sha256(readFileSync(files.charsetPath)), files.sha256!.charset, `${files.charsetPath} matches its pin`);
+});
+
+const ANSWER_SYMBOLS: Record<ChallengeCharacterSet, string> = {
+  digits: "0123456789",
+  alphanumeric: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+};
+
+test("the shipped charset is exactly the blank and the 62 ASCII letters and digits, so it reads every answer symbol", () => {
+  const charset: string[] = JSON.parse(readFileSync(ddddocrModelFiles(SHIPPED_MODELS).charsetPath, "utf8"));
+  assert.equal(charset[0], "", "the blank stays at index 0");
+  assert.deepEqual([...charset.slice(1)].sort(), [..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"].sort(),
+    "a lost case changes answers even though every answer symbol still has a class");
+  for (const answerCharset of CHALLENGE_CHARACTER_SETS) {
+    const symbols = ddddocrSymbolGroups(charset, answerCharset).map(({ symbol }) => symbol).join("");
+    assert.equal(symbols, ANSWER_SYMBOLS[answerCharset], `${answerCharset} needs the model to keep these classes`);
   }
-  await assert.rejects(
-    createDdddocrRecognizer({ ...common!, charsetPath: commonOld!.charsetPath }).recognize(syntheticPng(2, 4, 4), "digits"),
-    /has SHA-256/,
-    "a swapped charset is refused although both have 8210 entries",
-  );
+});
+
+test("the shipped model runs on the wasm backend with one class per charset entry", async () => {
+  const recognizer = createDdddocrRecognizer(ddddocrModelFiles(SHIPPED_MODELS));
+  const image = syntheticPng(2, 120, 40);
+  const [digits, alphanumeric] = [await recognizer.recognize(image, "digits"), await recognizer.recognize(image, "alphanumeric")];
+  assert.match(digits.text, /^[0-9]*$/u);
+  assert.match(alphanumeric.text, /^[0-9A-Z]*$/u);
+  for (const { confidence } of [digits, alphanumeric]) assert.ok(confidence >= 0 && confidence <= 1);
 });
