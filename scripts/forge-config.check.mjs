@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { constantLogitsOnnxModel } from "../src/lib/automation/server/ddddocr-check-support.ts";
+import { isPackagedLfsAsset } from "./packaged-lfs-assets.mjs";
 
 const scriptsRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(scriptsRoot);
@@ -247,4 +248,12 @@ test("Forge flips the fuses that let the packaged binary run as Node or under a 
     false,
     "file:// localStorage stays readable so preferences can move to app://",
   );
+});
+
+test("the release asset check expects exactly the LFS files Forge packages", () => {
+  const manifest = JSON.parse(spawnSync("git", ["lfs", "ls-files", "--json"], { cwd: repoRoot, encoding: "utf8" }).stdout);
+  assert.ok(manifest.files.some(({ name }) => name.startsWith("src/lib/automation/server/models/ddddocr/")));
+  for (const { name } of manifest.files) {
+    assert.equal(isPackagedLfsAsset(name), !isIgnored(`/${name}`), `${name}: check-packaged-assets.mjs and Forge disagree`);
+  }
 });
