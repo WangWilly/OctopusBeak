@@ -285,6 +285,15 @@ const browserMetadataPath = join(dirname(createRequire(join(appRoot, "package.js
 const browserMetadata = JSON.parse(readFileSync(browserMetadataPath, "utf8"));
 const expectedVersion = browserMetadata.browsers.find((browser) => browser.name === "chromium")?.browserVersion;
 assert.equal(typeof expectedVersion, "string", "Packaged Chromium version must be declared by Playwright.");
+if (process.argv.includes("--recognition")) {
+  for (const path of [
+    "build-electron/ddddocr-worker.cjs",
+    "src/lib/automation/server/models/ddddocr/common-alnum-fp16.onnx",
+    "src/lib/automation/server/models/ddddocr/common-alnum.charset.json",
+  ]) {
+    assert.ok(existsSync(join(appRoot, path)), `Packaged App must ship ${path} for the ddddocr worker.`);
+  }
+}
 
 const temporaryRoot = mkdtempSync(join(tmpdir(), "octopusbeak-packaged-browser-smoke-"));
 const runnerPath = join(temporaryRoot, "smoke.cjs");
