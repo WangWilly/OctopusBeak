@@ -104,7 +104,7 @@ test("Electron Packager's copy filter keeps the exact shell payload from a resid
   }
 });
 
-async function packagedFilesUnder(packageNames) {
+async function packagedFilesUnder(packageNames, base = "node_modules") {
   const options = {
     dir: repoRoot,
     out: join(tmpdir(), "octopusbeak-packager-out"),
@@ -118,7 +118,7 @@ async function packagedFilesUnder(packageNames) {
   const include = await userPathFilter(options);
   const kept = [];
   async function walk(relativePath) {
-    const absolutePath = join(repoRoot, "node_modules", relativePath);
+    const absolutePath = join(repoRoot, base, relativePath);
     if (!(await include(absolutePath))) return;
     if (!statSync(absolutePath).isDirectory()) {
       kept.push(relativePath);
@@ -206,6 +206,18 @@ test("Forge drops onnxruntime-web's unused dependencies, which no other producti
     );
   }
   assert.deepEqual(await packagedFilesUnder(dropped), [], "none of their files are packaged");
+});
+
+test("Forge leaves the ddddocr models out of the installer and keeps the speech model", async () => {
+  const kept = await packagedFilesUnder(["models"], "src/lib/automation/server");
+  assert.deepEqual(kept.filter((path) => path.startsWith("models/ddddocr")), []);
+  assert.ok(kept.includes("models/sherpa-onnx-paraformer-zh-small/model.int8.onnx"), "the speech model is packaged");
+  const windowsPath = "\\src\\lib\\automation\\server\\models\\ddddocr\\common.onnx";
+  assert.ok(
+    forgeConfig.packagerConfig.ignore.some((pattern) => pattern instanceof RegExp && pattern.test(windowsPath)),
+    "Windows path separators must not bypass the exclusion",
+  );
+  assert.equal(isIgnored("/src/lib/automation/server/ddddocr-recognition.ts"), false);
 });
 
 test("Forge DMG uses the OctopusBeak volume icon and branded drag-to-install window", () => {
