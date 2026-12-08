@@ -516,7 +516,12 @@ type CardRow = Readonly<{
   description: string | null;
 }>;
 
-/** `currency` is the statement's for a billed row; an unbilled row (`null`) carries its own. */
+/**
+ * `currency` is the statement's for a billed row; an unbilled row (`null`) carries its own.
+ * A zero amount moves no money and has no direction, so the row is left out
+ * (ADR 0168), but only after its other fields are read, so an unsupported
+ * value on it still fails.
+ */
 function cardRow(value: SourceRecord, field: string, currency: string | null, card: string | null): CardRow | null {
   const consumed = cardField(value, CONSUME_DATE_FIELDS);
   const amount = cardField(value, PURCHASE_AMOUNT_FIELDS);
@@ -525,9 +530,8 @@ function cardRow(value: SourceRecord, field: string, currency: string | null, ca
   if (summary || (consumed === undefined && amount === undefined)) return null;
   if (consumed === undefined) return fail("unexpected-response", `${field} has no consume date`);
   const signed = cardDecimal(amount, `${field}.amount`);
-  if (isZeroDecimal(signed)) return fail("malformed-amount", `${field} has a zero amount`);
   const posted = cardField(value, POSTING_DATE_FIELDS);
-  return {
+  const row: CardRow = {
     card: cardKey(value, field) ?? card,
     currency: currency ?? currencyCode(cardField(value, ["Currency"]), `${field}.Currency`, CURRENCY_ALIASES),
     consumedAt: firstbankDate(String(consumed), `${field}.consumeDate`),
@@ -535,6 +539,7 @@ function cardRow(value: SourceRecord, field: string, currency: string | null, ca
     amount: signed,
     description,
   };
+  return isZeroDecimal(signed) ? null : row;
 }
 
 type CardBill = Readonly<{
