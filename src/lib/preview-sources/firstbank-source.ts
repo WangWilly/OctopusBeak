@@ -519,7 +519,7 @@ type CardRow = Readonly<{
 /**
  * `currency` is the statement's for a billed row; an unbilled row (`null`) carries its own.
  * A zero amount moves no money and has no direction, so the row is left out
- * (ADR 0168), but only after its other fields are read, so an unsupported
+ * (ADR 0169), but only after its other fields are read, so an unsupported
  * value on it still fails.
  */
 function cardRow(value: SourceRecord, field: string, currency: string | null, card: string | null): CardRow | null {

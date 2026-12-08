@@ -481,7 +481,7 @@ type Draft = Omit<PreviewPurchase, "sourceRowKey" | "direction"> & Readonly<{ id
 
 /**
  * A zero amount moves no money and has no direction, so the row is left out
- * (ADR 0168). The caller has already read its date, currency, and amount, so
+ * (ADR 0169). The caller has already read its date, currency, and amount, so
  * an unsupported value on a zero row still fails.
  */
 function draft(

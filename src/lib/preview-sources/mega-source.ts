@@ -624,7 +624,7 @@ function purchaseRows(groups: readonly SourceRecord[]): readonly PurchaseRow[] {
 
 /**
  * A zero destinationAmt moves no money and has no direction, so the row is
- * left out (ADR 0168), but only after every other field is read, so an
+ * left out (ADR 0169), but only after every other field is read, so an
  * unsupported value on it still fails.
  */
 function purchasesFrom(

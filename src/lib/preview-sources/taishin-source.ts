@@ -640,7 +640,7 @@ async function readCreditCards(api: Client, collectedAt: string): Promise<Previe
   }
   const billed = bills.flatMap(billRows);
   // A zero row moves no money (such as a card-verification authorization), so it lists no card, opens no account, and
-  // is no purchase (ADR 0168). Its fields were read above, so an unsupported value on it has already failed.
+  // is no purchase (ADR 0169). Its fields were read above, so an unsupported value on it has already failed.
   const rows = [...realtimeRows(realtime.value), ...withoutBilledCopies(unbilledRows(unbilled.value), billed), ...billed]
     .filter((row) => !isZeroDecimal(row.amount));
   const statements = bills.flatMap((bill) => {

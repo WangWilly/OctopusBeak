@@ -24,6 +24,7 @@ SKBank reads no card transactions.
 
 ## Consequences
 
-- No contract version changes. A capture without a zero-value row commits exactly what it did before; the Fubon and Yuanta commit goldens are unchanged. Before this decision, a capture with a zero-value row failed, or, in SinoPac, set every posted direction to unknown.
+- No contract version changes. A capture without a zero-value row commits exactly what it did before; the Fubon and Yuanta commit goldens are unchanged. Before this decision, a zero-value row failed the capture in most sources. In SinoPac it set every posted direction to unknown and opened an empty account for a currency with only zero-value rows. In Taishin it still listed its card and opened its currency's account, and Cathay skipped it without reading its date.
 - A First Bank statement still takes its card from its first row with a card number, even when that row is zero. That card belongs to the statement, not to the row.
-- A collection whose only rows are zero-value is handled exactly as a collection with no rows.
+- A collection whose only rows are zero-value fails or reports no data, as a collection with no rows does, although a source may name a different rule in its error.
+- A row stored by an earlier sync that later appears with a zero amount is left out, so it counts as a row the source no longer lists.
