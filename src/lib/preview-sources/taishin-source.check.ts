@@ -3,7 +3,7 @@ import test from "node:test";
 import type { PreviewHttpOpener } from "./browser-http.ts";
 import { calibratedCaptchaSolver, TAISHIN_CAPTCHA_FAMILY } from "./preview-captcha.ts";
 import type { PreviewCreditCollection, PreviewProduct, PreviewWrite } from "../../ledger/pglite/preview-financial-data.ts";
-import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedOcrEngine, type FakeRoute } from "./preview-source-harness.ts";
+import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedRecognizer, type FakeRoute } from "./preview-source-harness.ts";
 import { createTaishinSource, type TaishinCredentials, type TaishinLoginForm, type TaishinSessionOpener } from "./taishin-source.ts";
 
 const credentials = {
@@ -126,17 +126,17 @@ test("a Taishin run writes NT-dollar and foreign-currency accounts with exact am
 async function runCalibrated(results: readonly { text: string; confidence: number }[], image = blankPng(120, 36)) {
   const http = fakeHttpOpener(routes());
   const form = loginForm(null, image);
-  const engine = scriptedOcrEngine(results);
-  const result = await runPreviewSource(createTaishinSource({ open: session(http, form), solveCaptcha: calibratedCaptchaSolver(TAISHIN_CAPTCHA_FAMILY, engine) }), credentials, undefined, ["deposit"]);
-  return { ...result, http, form, engine };
+  const recognizer = scriptedRecognizer(results);
+  const result = await runPreviewSource(createTaishinSource({ open: session(http, form), solveCaptcha: calibratedCaptchaSolver(TAISHIN_CAPTCHA_FAMILY, recognizer) }), credentials, undefined, ["deposit"]);
+  return { ...result, http, form, recognizer };
 }
 
 test("the calibrated solver submits an accepted answer once and nothing when no candidate is accepted", async () => {
-  const accepted = await runCalibrated([{ text: "135790", confidence: 0.81 }, { text: "135799", confidence: 0.62 }]);
+  const accepted = await runCalibrated([{ text: "135790", confidence: 0.9 }]);
   assert.equal(accepted.writes.length, 1);
   assert.deepEqual(accepted.form.submitted.map(({ captcha }) => captcha), ["135790"]);
 
-  const unsure = await runCalibrated([{ text: "135790", confidence: 0.49 }, { text: "13579", confidence: 0.99 }]);
+  const unsure = await runCalibrated([{ text: "135790", confidence: 0.899 }]);
   assert.equal(unsure.errorCode, "verification-failed");
   assert.ok(unsure.events.some((event) => event.code === "verification-solver-exhausted"));
   assert.deepEqual(unsure.form.submitted, [], "Taishin has no refresh evidence, so one unaccepted challenge ends the round");

@@ -3,7 +3,7 @@ import { constants, createDecipheriv, generateKeyPairSync, privateDecrypt } from
 import test from "node:test";
 import { createMegaSource, encryptMegaLogin, megaVirtualDevice } from "./mega-source.ts";
 import { calibratedCaptchaSolver, MEGA_CAPTCHA_FAMILY } from "./preview-captcha.ts";
-import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, productCollections, scriptedOcrEngine, type FakeRoute } from "./preview-source-harness.ts";
+import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, productCollections, scriptedRecognizer, type FakeRoute } from "./preview-source-harness.ts";
 import { PreviewSourceFailure, type PreviewFailureReason } from "./source-kit.ts";
 import type { PreviewHttpRequest, PreviewHttpResponse } from "./browser-http.ts";
 import type { PreviewProduct, PreviewWrite } from "../../ledger/pglite/preview-financial-data.ts";
@@ -188,27 +188,23 @@ test("the virtual device is stable per sign-in identifier and sent on every reso
 });
 
 const captchaImage = (png: Buffer): ResourceRoute => () => ok(JSON.stringify({ image: `data:image/png;base64,${png.toString("base64")}` }));
-const unsure = { text: "12345", confidence: 0.9 };
+const unsure = { text: "12345", confidence: 0.84 };
 
 async function runCalibrated(results: readonly { text: string; confidence: number }[], image = blankPng(100, 49)) {
-  const engine = scriptedOcrEngine(results);
+  const recognizer = scriptedRecognizer(results);
   const http = fakeHttpOpener(routes({ "/fco/fco00001/captcha": captchaImage(image) }));
-  const result = await runPreviewSource(createMegaSource({ http, solveCaptcha: calibratedCaptchaSolver(MEGA_CAPTCHA_FAMILY, engine) }), credentials, undefined, ["deposit"]);
+  const result = await runPreviewSource(createMegaSource({ http, solveCaptcha: calibratedCaptchaSolver(MEGA_CAPTCHA_FAMILY, recognizer) }), credentials, undefined, ["deposit"]);
   const resources = http.requests.map((request) => request.body?.startsWith("{") ? JSON.parse(request.body).resource : undefined);
-  return { ...result, http, engine, resources };
+  return { ...result, http, recognizer, resources };
 }
 
 const SIGN_IN_RESOURCES = new Set(["/fco/fco00001/captcha", "/fco/fco00001/e2ee", "/fco/fco02003/login"]);
 const signInResources = (resources: readonly unknown[]) => resources.filter((resource) => SIGN_IN_RESOURCES.has(resource as string));
 
 test("an unaccepted CAPTCHA is refreshed through the captcha API without a login, and e2ee follows the accepted one", async () => {
-  const { receipt, engine, resources, http } = await runCalibrated([
-    unsure, unsure, unsure,
-    unsure, unsure, unsure,
-    { text: "24680", confidence: 0.995 }, unsure, unsure,
-  ]);
+  const { receipt, recognizer, resources, http } = await runCalibrated([unsure, unsure, { text: "24680", confidence: 0.85 }]);
   assert.deepEqual(receipt, { accounts: 2, balances: 2, transactions: 4, statements: 0, closedAccounts: 0 });
-  assert.equal(engine.calls.length, 9, "three strategies on each of three challenges");
+  assert.equal(recognizer.calls.length, 3, "one recognition on each of three challenges");
   assert.deepEqual(signInResources(resources), [
     "/fco/fco00001/captcha", "/fco/fco00001/captcha", "/fco/fco00001/captcha", "/fco/fco00001/e2ee", "/fco/fco02003/login",
   ], "no login between refreshes, and the cipherToken is fetched after the last challenge");
@@ -217,11 +213,11 @@ test("an unaccepted CAPTCHA is refreshed through the captcha API without a login
 });
 
 test("five unaccepted challenges end the round as verification-failed without a login", async () => {
-  const { errorCode, events, resources, writes, engine } = await runCalibrated(Array.from({ length: 15 }, () => unsure));
+  const { errorCode, events, resources, writes, recognizer } = await runCalibrated(Array.from({ length: 5 }, () => unsure));
   assert.equal(errorCode, "verification-failed");
   assert.ok(events.some((event) => event.code === "verification-solver-exhausted"));
   assert.deepEqual(signInResources(resources), Array.from({ length: 5 }, () => "/fco/fco00001/captcha"), "no e2ee and no login");
-  assert.equal(engine.calls.length, 15);
+  assert.equal(recognizer.calls.length, 5);
   assert.equal(writes.length, 0);
 });
 

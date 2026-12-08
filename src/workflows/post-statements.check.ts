@@ -281,15 +281,11 @@ try {
   assert.equal(captchaContract.stageId, "ipost-login-captcha");
   assert.equal(captchaContract.challengeKind, "text-captcha");
   assert.equal(captchaContract.charset, "digits");
-  assert.deepEqual(captchaContract.imagePreprocessing, ["remove-interference-lines"]);
-  assert.deepEqual(captchaContract.ocrAttemptPlan, [
-    { ocrPageSegmentationMode: "single-line" },
-    { ocrPageSegmentationMode: "single-word" },
-  ]);
-  assert.deepEqual(captchaContract.solveAcceptancePolicy, {
-    mode: "confidence-or-agreement",
-    conflictResolution: "reject",
-  });
+  assert.equal(captchaContract.imagePreprocessing, undefined);
+  assert.equal(captchaContract.ocrPageSegmentationMode, undefined);
+  assert.deepEqual(captchaContract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
+  assert.deepEqual(captchaContract.solveAcceptancePolicy, { mode: "confidence-only" });
+  assert.equal(captchaContract.solverConfidenceThreshold, 0.95);
   assert.equal(captchaContract.expectedAnswerLength, 4);
   assert.equal(
     captchaContract.targets[0]?.semanticId,

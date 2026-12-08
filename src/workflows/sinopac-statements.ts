@@ -483,12 +483,9 @@ export function sinopacCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    ocrPageSegmentationMode: "single-line",
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["remove-interference-lines"] },
-    ],
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
     solveAcceptancePolicy: { mode: "confidence-only" },
-    solverConfidenceThreshold: 0.9,
+    solverConfidenceThreshold: 0.6,
     expectedAnswerLength: 6,
     challengeImageRegion: {
       id: "captcha-image",

@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { calibratedCaptchaSolver, FIRSTBANK_CAPTCHA_FAMILY, KGIBANK_CAPTCHA_FAMILY, MEGA_CAPTCHA_FAMILY, nextbankAudioCaptchaSolver, OBANK_CAPTCHA_FAMILY, RAKUTEN_CAPTCHA_FAMILY, TAISHIN_CAPTCHA_FAMILY, type PreviewCaptchaFamily } from "./preview-captcha.ts";
-import { blankPng, scriptedOcrEngine } from "./preview-source-harness.ts";
+import { after, test } from "node:test";
+import { calibratedCaptchaSolver, FEIB_CAPTCHA_FAMILY, FIRSTBANK_CAPTCHA_FAMILY, KGIBANK_CAPTCHA_FAMILY, MEGA_CAPTCHA_FAMILY, nextbankAudioCaptchaSolver, OBANK_CAPTCHA_FAMILY, RAKUTEN_CAPTCHA_FAMILY, TAISHIN_CAPTCHA_FAMILY, type PreviewCaptchaFamily } from "./preview-captcha.ts";
+import { blankPng, scriptedRecognizer } from "./preview-source-harness.ts";
 import { PreviewSourceFailure, type PreviewCaptchaChallenge } from "./source-kit.ts";
 import type { SpeechRecognitionEngine } from "../automation/server/audio-captcha-solver.ts";
+import { appDdddocrRecognizer } from "../automation/server/ddddocr-worker-recognizer.ts";
 import type { PreviewWorkflowContext } from "./workflow.ts";
 
-function solve(family: PreviewCaptchaFamily, challenge: PreviewCaptchaChallenge, results: readonly { text: string; confidence: number }[] = []) {
-  const engine = scriptedOcrEngine(results);
+after(() => appDdddocrRecognizer.close());
+
+function captchaContext() {
   const events: string[] = [];
   const context = {
     event: async (_stage: string, _outcome: string, code: string) => { events.push(code); },
     signalEvent: async (signal: string) => { events.push(signal); },
   } as unknown as PreviewWorkflowContext;
-  return { engine, events, answer: calibratedCaptchaSolver(family, engine)(context, challenge) };
+  return { context, events };
+}
+
+function solve(family: PreviewCaptchaFamily, challenge: PreviewCaptchaChallenge, results: readonly { text: string; confidence: number }[] = []) {
+  const recognizer = scriptedRecognizer(results);
+  const { context, events } = captchaContext();
+  return { recognizer, events, answer: calibratedCaptchaSolver(family, recognizer)(context, challenge) };
 }
 
 const mega = (overrides: Partial<PreviewCaptchaChallenge> = {}): PreviewCaptchaChallenge =>
@@ -21,41 +29,56 @@ const mega = (overrides: Partial<PreviewCaptchaChallenge> = {}): PreviewCaptchaC
 const taishin = (overrides: Partial<PreviewCaptchaChallenge> = {}): PreviewCaptchaChallenge =>
   ({ image: blankPng(120, 36), charset: "digits", expectedLength: 6, ...overrides });
 
-test("KGI accepts agreement or 0.99 confidence, rejecting conflicts and incomplete answers", async () => {
-  const challenge: PreviewCaptchaChallenge = { image: blankPng(98, 25), charset: "digits", expectedLength: 6 };
-  const agreed = solve(KGIBANK_CAPTCHA_FAMILY, challenge, [
-    { text: "123456", confidence: 0.1 }, { text: "123456", confidence: 0.2 }, { text: "", confidence: 0 },
-  ]);
-  assert.equal(await agreed.answer, "123456");
-  assert.deepEqual(agreed.engine.calls, [
-    { imagePreprocessing: [], ocrPageSegmentationMode: "single-line" },
-    { imagePreprocessing: ["kgibank-dark-foreground"], ocrPageSegmentationMode: "single-line" },
-    { imagePreprocessing: ["kgibank-dark-padded"], ocrPageSegmentationMode: "single-word" },
-  ]);
-  assert.equal(await solve(KGIBANK_CAPTCHA_FAMILY, challenge, [
-    { text: "123456", confidence: 0.99 }, { text: "", confidence: 0 }, { text: "", confidence: 0 },
-  ]).answer, "123456");
-  for (const results of [
-    [{ text: "123456", confidence: 0.989 }, { text: "", confidence: 0 }, { text: "", confidence: 0 }],
-    [{ text: "123456", confidence: 0.1 }, { text: "123456", confidence: 0.2 }, { text: "654321", confidence: 1 }],
-    [{ text: "12345", confidence: 1 }, { text: "12345", confidence: 1 }, { text: "", confidence: 0 }],
-  ]) assert.equal(await solve(KGIBANK_CAPTCHA_FAMILY, challenge, results).answer, null);
-});
+const CALIBRATED = [
+  [TAISHIN_CAPTCHA_FAMILY, { width: 120, height: 36 }, "digits", 6, 0.9],
+  [MEGA_CAPTCHA_FAMILY, { width: 100, height: 49 }, "digits", 5, 0.85],
+  [RAKUTEN_CAPTCHA_FAMILY, { width: 152, height: 60 }, "alphanumeric", 4, 0.65],
+  [KGIBANK_CAPTCHA_FAMILY, { width: 98, height: 25 }, "digits", 6, 0.99],
+  [FEIB_CAPTCHA_FAMILY, { width: 100, height: 30 }, "digits", 6, 0.99],
+  [OBANK_CAPTCHA_FAMILY, { width: 152, height: 60 }, "alphanumeric", 4, 0.99],
+  [FIRSTBANK_CAPTCHA_FAMILY, { width: 67, height: 29 }, "alphanumeric", 4, 0.7],
+] as const;
 
-test("Rakuten accepts only whole-string / character agreement, including at low confidence", async () => {
-  const challenge: PreviewCaptchaChallenge = { image: blankPng(152, 60), charset: "alphanumeric", expectedLength: 4 };
-  const result = solve(RAKUTEN_CAPTCHA_FAMILY, challenge, [{ text: "AB29", confidence: 0.01 }, { text: "ab29", confidence: 0.02 }]);
-  assert.equal(await result.answer, "AB29");
-  assert.deepEqual(result.engine.calls, [
-    { imagePreprocessing: ["rakuten-teal-closed"], ocrPageSegmentationMode: "single-line" },
-    { imagePreprocessing: ["rakuten-teal-foreground"], ocrPageSegmentationMode: undefined, ocrCharacterSegmentation: "rakuten-four-slots" },
-  ]);
-  for (const second of ["AB28", "", "AB299", "AB2"]) {
-    assert.equal(await solve(RAKUTEN_CAPTCHA_FAMILY, challenge, [{ text: "AB29", confidence: 1 }, { text: second, confidence: 1 }]).answer, null);
+test("each preview family runs one ddddocr attempt, confidence only, at its calibrated threshold", () => {
+  for (const [family, geometry, charset, length, threshold] of CALIBRATED) {
+    assert.deepEqual({
+      geometry: family.geometry,
+      charset: family.charset,
+      expectedAnswerLength: family.expectedAnswerLength,
+      answerPattern: family.answerPattern.source,
+      ocrAttemptPlan: family.ocrAttemptPlan,
+      solveAcceptancePolicy: family.solveAcceptancePolicy,
+      solverConfidenceThreshold: family.solverConfidenceThreshold,
+    }, {
+      geometry,
+      charset,
+      expectedAnswerLength: length,
+      answerPattern: charset === "digits" ? `^\\d{${length}}$` : `^[0-9A-Z]{${length}}$`,
+      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+      solveAcceptancePolicy: { mode: "confidence-only" },
+      solverConfidenceThreshold: threshold,
+    }, family.name);
   }
 });
 
-test("a capture outside the family is refused as unsupported before any OCR runs", async () => {
+test("each preview family submits an answer at its threshold and nothing just below it", async () => {
+  for (const [family, geometry, charset, length, threshold] of CALIBRATED) {
+    const challenge: PreviewCaptchaChallenge = { image: blankPng(geometry.width, geometry.height), charset, expectedLength: length };
+    const answer = (charset === "digits" ? "135792" : "A1B2C3").slice(0, length);
+    const accepted = solve(family, challenge, [{ text: answer, confidence: threshold }]);
+    assert.equal(await accepted.answer, answer, family.name);
+    assert.deepEqual(accepted.recognizer.calls, [{ image: challenge.image, charset }], `${family.name} reads the captured image once`);
+    assert.equal(await solve(family, challenge, [{ text: answer, confidence: threshold - 0.001 }]).answer, null, family.name);
+  }
+});
+
+test("the default solver runs a family's plan on the App's ddddocr worker", async () => {
+  const { context } = captchaContext();
+  const answer = await calibratedCaptchaSolver(MEGA_CAPTCHA_FAMILY)(context, mega());
+  assert.ok(answer === null || MEGA_CAPTCHA_FAMILY.answerPattern.test(answer));
+});
+
+test("a capture outside the family is refused as unsupported before any recognition runs", async () => {
   const cases: Record<string, readonly [PreviewCaptchaFamily, PreviewCaptchaChallenge]> = {
     "Mega at another width": [MEGA_CAPTCHA_FAMILY, mega({ image: blankPng(101, 49) })],
     "Mega at Taishin's size": [MEGA_CAPTCHA_FAMILY, mega({ image: blankPng(120, 36) })],
@@ -70,6 +93,7 @@ test("a capture outside the family is refused as unsupported before any OCR runs
     "KGI at another width": [KGIBANK_CAPTCHA_FAMILY, { image: blankPng(99, 25), charset: "digits", expectedLength: 6 }],
     "KGI with another length": [KGIBANK_CAPTCHA_FAMILY, { image: blankPng(98, 25), charset: "digits", expectedLength: 4 }],
     "KGI with letters": [KGIBANK_CAPTCHA_FAMILY, { image: blankPng(98, 25), charset: "alphanumeric", expectedLength: 6 }],
+    "FEIB at another size": [FEIB_CAPTCHA_FAMILY, { image: blankPng(100, 31), charset: "digits", expectedLength: 6 }],
     "First Bank at another size": [FIRSTBANK_CAPTCHA_FAMILY, { image: blankPng(68, 29), charset: "alphanumeric", expectedLength: 4 }],
     "First Bank with another length": [FIRSTBANK_CAPTCHA_FAMILY, { image: blankPng(67, 29), charset: "alphanumeric", expectedLength: 5 }],
     "First Bank with digits only": [FIRSTBANK_CAPTCHA_FAMILY, { image: blankPng(67, 29), charset: "digits", expectedLength: 4 }],
@@ -78,53 +102,23 @@ test("a capture outside the family is refused as unsupported before any OCR runs
     "O-Bank with digits only": [OBANK_CAPTCHA_FAMILY, { image: blankPng(152, 60), charset: "digits", expectedLength: 4 }],
   };
   for (const [name, [family, challenge]] of Object.entries(cases)) {
-    const { engine, events, answer } = solve(family, challenge);
+    const { recognizer, events, answer } = solve(family, challenge);
     await assert.rejects(answer, (error) => error instanceof PreviewSourceFailure && error.reason === "verification-unsupported", name);
     assert.deepEqual(events, ["solver-challenge-unsupported"], name);
-    assert.equal(engine.calls.length, 0, `${name} runs no OCR`);
+    assert.equal(recognizer.calls.length, 0, `${name} runs no recognition`);
   }
 });
 
-test("Mega runs its three declared strategies on one image and takes the most confident answer at or above 0.99", async () => {
-  const { engine, answer } = solve(MEGA_CAPTCHA_FAMILY, mega(), [
-    { text: "11111", confidence: 0.992 },
-    { text: "22222", confidence: 0.998 },
-    { text: "33333", confidence: 0.95 },
-  ]);
-  assert.equal(await answer, "22222");
-  assert.deepEqual(engine.calls, [
-    { imagePreprocessing: [], ocrPageSegmentationMode: "single-line" },
-    { imagePreprocessing: [], ocrPageSegmentationMode: "single-word" },
-    { imagePreprocessing: ["remove-interference-lines"], ocrPageSegmentationMode: "single-line" },
-  ]);
-});
-
-test("an answer below the threshold, of the wrong length, or with letters is not accepted", async () => {
-  const cases: Record<string, readonly { text: string; confidence: number }[]> = {
-    "below 0.99": [{ text: "12345", confidence: 0.989 }, { text: "12345", confidence: 0.98 }, { text: "12345", confidence: 0.5 }],
-    "four digits": [{ text: "1234", confidence: 1 }, { text: "1234", confidence: 1 }, { text: "1234", confidence: 1 }],
-    "six digits": [{ text: "123456", confidence: 1 }, { text: "123456", confidence: 1 }, { text: "123456", confidence: 1 }],
-    "letters only": [{ text: "ABCDE", confidence: 1 }, { text: "ABCDE", confidence: 1 }, { text: "ABCDE", confidence: 1 }],
-  };
-  for (const [name, results] of Object.entries(cases)) {
-    assert.equal(await solve(MEGA_CAPTCHA_FAMILY, mega(), results).answer, null, name);
+test("an answer of the wrong length or with letters is not accepted at full confidence", async () => {
+  for (const text of ["1234", "123456", "ABCDE"]) {
+    assert.equal(await solve(MEGA_CAPTCHA_FAMILY, mega(), [{ text, confidence: 1 }]).answer, null, text);
   }
 });
 
-test("Taishin accepts a confidence of exactly 0.5 and prefers the first strategy on a tie", async () => {
-  const { engine, answer } = solve(TAISHIN_CAPTCHA_FAMILY, taishin(), [
-    { text: "123456", confidence: 0.5 },
-    { text: "654321", confidence: 0.5 },
-  ]);
-  assert.equal(await answer, "123456");
-  assert.deepEqual(engine.calls, [
-    { imagePreprocessing: [], ocrPageSegmentationMode: "single-word" },
-    { imagePreprocessing: ["remove-interference-lines"], ocrPageSegmentationMode: "single-word" },
-  ]);
+test("a Taishin page without a declared length still needs six digits", async () => {
   assert.equal(await solve(TAISHIN_CAPTCHA_FAMILY, taishin({ expectedLength: undefined }), [
-    { text: "123456", confidence: 0.49 },
-    { text: "1234567", confidence: 0.99 },
-  ]).answer, null, "a page without a declared length still needs six digits");
+    { text: "1234567", confidence: 1 },
+  ]).answer, null);
 });
 
 function scriptedSpeechEngine(texts: readonly string[]): SpeechRecognitionEngine {

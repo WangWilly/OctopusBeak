@@ -94,14 +94,16 @@ after(async () => { await browser.close(); });
 
 /**
  * One login page every provider adapter below can resolve: SinoPac's #imgCode,
- * Yuanta Bank's GOTP image, and a field SinoPac and Post select by name that
- * also sits under the contract's target rectangle for generic typing.
+ * Post's .codes_img image, Yuanta Bank's GOTP image, each at its bank's natural
+ * size, and a field SinoPac and Post select by name that also sits under the
+ * contract's target rectangle for generic typing.
  */
 const CAPTCHA_LOGIN_PAGE = `<body style="margin:0">
   <input id="login_captcha" name="captcha"
     style="position:absolute;left:1px;top:1px;width:10px;height:10px;margin:0;padding:0;border:0;box-sizing:border-box">
   <img id="imgCode" src="${pngDataUrl(120, 40)}" width="120" height="40" style="position:absolute;left:40px;top:40px">
   <img src="/GOTP.png" width="120" height="40" style="position:absolute;left:40px;top:120px">
+  <div class="codes_img"><img src="${pngDataUrl(142, 48)}" width="142" height="48" style="position:absolute;left:40px;top:200px"></div>
 </body>`;
 
 async function waitFor(predicate: () => Promise<boolean>, timeoutMs = 5_000) {
@@ -129,7 +131,7 @@ for (const providerId of ["sinopac", "post", "einvoice", "yuanta-bank"] as const
     const originalCwd = process.cwd();
     const store = new PGliteStore(await createTestPGlite("operational"));
     const page = await openSyntheticPage(browser, CAPTCHA_LOGIN_PAGE, [
-      { path: "/GOTP.png", contentType: "image/png", body: solidPng(120, 40) },
+      { path: "/GOTP.png", contentType: "image/png", body: solidPng(180, 50) },
     ]);
     try {
       const provider = createPgliteOperationalProvider(store);

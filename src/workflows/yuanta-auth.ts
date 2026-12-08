@@ -170,18 +170,9 @@ export function yuantaBankCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    imagePreprocessing: ["remove-interference-lines"],
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      {
-        ocrPageSegmentationMode: "single-word",
-      },
-      {
-        imagePreprocessing: [],
-        ocrOutputStage: "grayscale",
-        ocrPageSegmentationMode: "single-line",
-      },
-    ],
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.99,
     expectedAnswerLength: 6,
     challengeImageRegion: {
       id: "captcha-image",

@@ -7,7 +7,8 @@ import type {
   PreviewWrite,
   PreviewWriteReceipt,
 } from "../../ledger/pglite/preview-financial-data.ts";
-import type { TextRecognitionEngine } from "../automation/server/text-captcha-solver.ts";
+import type { ChallengeCharacterSet } from "../automation/human-assistance.ts";
+import type { DdddocrRecognizer } from "../automation/server/ddddocr-recognition.ts";
 import { createWorkflowExecutor } from "../automation/workflow-executor.ts";
 import type { WorkflowRunEvent } from "../automation/run-event.ts";
 import { classifyFailure } from "../automation/failure-classification.ts";
@@ -25,18 +26,17 @@ export function blankPng(width: number, height: number): Buffer {
   return PNG.sync.write(png);
 }
 
-export type OcrCall = Readonly<{ imagePreprocessing: readonly string[]; ocrPageSegmentationMode: string | undefined; ocrCharacterSegmentation?: string }>;
+export type RecognizerCall = Readonly<{ image: Buffer; charset: ChallengeCharacterSet }>;
 
-export function scriptedOcrEngine(results: readonly Readonly<{ text: string; confidence: number }>[]): TextRecognitionEngine & { calls: OcrCall[] } {
-  const calls: OcrCall[] = [];
+export function scriptedRecognizer(results: readonly Readonly<{ text: string; confidence: number }>[]): DdddocrRecognizer & { calls: RecognizerCall[] } {
+  const calls: RecognizerCall[] = [];
   return {
     calls,
-    async recognize(_image, _charset, imagePreprocessing, ocrPageSegmentationMode, _outputStage, ocrCharacterSegmentation) {
+    async recognize(image, charset) {
       const result = results[calls.length];
-      calls.push({ imagePreprocessing: imagePreprocessing ?? [], ocrPageSegmentationMode,
-        ...(ocrCharacterSegmentation === undefined ? {} : { ocrCharacterSegmentation }) });
-      if (!result) throw new Error(`OCR call ${calls.length} has no scripted result`);
-      return result;
+      calls.push({ image, charset });
+      if (!result) throw new Error(`Recognition ${calls.length} has no scripted result`);
+      return { ...result, characterConfidences: [] };
     },
   };
 }

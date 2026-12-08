@@ -154,21 +154,12 @@ async function inspectCaptchaImageSource(
 ): Promise<CaptchaImageSource | null> {
   return descriptor.image.evaluate(async (node, { key, waitForLoadMs }) => {
     if (!(node instanceof HTMLImageElement)) return null;
-    // A visible, CSS-sized image can still have no decoded pixels. Wait only
-    // while it is loading; broken/unsupported sources continue to fail closed.
-    if (waitForLoadMs > 0 && !node.complete) {
-      await new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer);
-          node.removeEventListener("load", finish);
-          node.removeEventListener("error", finish);
-          resolve();
-        };
-        const timer = setTimeout(finish, waitForLoadMs);
-        node.addEventListener("load", finish, { once: true });
-        node.addEventListener("error", finish, { once: true });
-        if (node.complete) finish();
-      });
+    // A visible, CSS-sized image can still have no decoded pixels, and an
+    // image whose source the page has not assigned yet reports complete. Wait
+    // for pixels; a source that never decodes still fails closed.
+    const deadline = Date.now() + waitForLoadMs;
+    while (!(node.complete && node.naturalWidth > 0) && Date.now() < deadline) {
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
     }
     const windowRecord = window as typeof window & Record<string, unknown>;
     const existingMarker = windowRecord[key];

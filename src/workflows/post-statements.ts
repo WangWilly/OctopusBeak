@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   POST_CAPTCHA_IMAGE_SELECTOR,
+  POST_CAPTCHA_IMAGE_SEMANTIC_ID,
   POST_CAPTCHA_INPUT_SELECTOR,
   POST_CAPTCHA_INPUT_SEMANTIC_ID,
   POST_CAPTCHA_STAGE_ID,
@@ -253,20 +254,14 @@ export function postCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    imagePreprocessing: ["remove-interference-lines"],
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.95,
     expectedAnswerLength: 4,
     challengeImageRegion: {
       id: "captcha-image",
       label: "CAPTCHA image",
-      semanticId: "post.login.captcha-image",
+      semanticId: POST_CAPTCHA_IMAGE_SEMANTIC_ID,
       locator: page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(),
     },
     completion: { mode: "inline", targetIds: ["captcha-input"] },

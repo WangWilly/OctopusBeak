@@ -476,6 +476,8 @@ test("post: the sign-in transaction is denied while the home page's own transact
 for (const { bank: id, site, size } of [
   { bank: "fubon", site: fubonSite, size: [160, 30] },
   { bank: "sinopac", site: sinopacSite, size: [120, 41] },
+  { bank: "hncb", site: hncbSite, size: [80, 30] },
+  { bank: "post", site: postSite, size: [200, 45] },
 ]) {
   test(`${id}: an image of another natural size fails the capture, as the production source owner refuses it`, async () => {
     const log = [];

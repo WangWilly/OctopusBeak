@@ -44,6 +44,37 @@ test("provider capture waits for a visible CAPTCHA image's pending network respo
   } finally { await browser.close(); }
 });
 
+test("provider capture waits for a visible CAPTCHA image whose source the page assigns late", async () => {
+  const browser = await launchCheckBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <img id="captcha" width="120" height="40">
+      <script>setTimeout(() => { document.getElementById("captcha").src = "${solidPngDataUrl(10)}"; }, 300);</script>
+    `, { waitUntil: "load" });
+    assert.deepEqual(await page.locator("#captcha").evaluate((node) => ({
+      complete: (node as HTMLImageElement).complete,
+      width: (node as HTMLImageElement).naturalWidth,
+    })), { complete: true, width: 0 }, "an image without a source reports complete before it has pixels");
+    const owner = createLoadedCaptchaSourceOwner({
+      id: "late-source",
+      naturalWidth: 120,
+      naturalHeight: 40,
+      withPage: async (_session, action) => action(page),
+      resolveImage: async () => ({
+        image: page.locator("#captcha"),
+        rect: (await page.locator("#captcha").boundingBox())!,
+        pageUrl: page.url(), frameUrl: page.url(), frameName: "top", markerKey: "test-image-marker",
+        scope: page,
+      }),
+    });
+    const capture = await owner.capture("session", {} as HumanAssistanceContract);
+    assert.ok(capture, "the capture waits for the late source's pixels");
+    assert.equal(capture.fingerprint.naturalWidth, 120);
+    assert.equal(await owner.isCurrent("session", {} as HumanAssistanceContract, capture), true);
+  } finally { await browser.close(); }
+});
+
 function solidPngDataUrl(red: number) {
   const png = new PNG({ width: 120, height: 40 });
   for (let offset = 0; offset < png.data.length; offset += 4) {

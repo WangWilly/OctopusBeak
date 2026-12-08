@@ -5,8 +5,17 @@ import {
   FUBON_CAPTCHA_NATURAL_HEIGHT,
   FUBON_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/fubon-captcha.ts";
+import {
+  HNCB_CAPTCHA_IMAGE_SELECTOR,
+  HNCB_CAPTCHA_NATURAL_HEIGHT,
+  HNCB_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/hncb-captcha.ts";
 import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
-import { POST_CAPTCHA_IMAGE_SELECTOR } from "../../src/lib/automation/post-captcha.ts";
+import {
+  POST_CAPTCHA_IMAGE_SELECTOR,
+  POST_CAPTCHA_NATURAL_HEIGHT,
+  POST_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/post-captcha.ts";
 import {
   SINOPAC_CAPTCHA_IMAGE_SELECTOR,
   SINOPAC_CAPTCHA_NATURAL_HEIGHT,
@@ -14,7 +23,12 @@ import {
 } from "../../src/lib/automation/sinopac-captcha.ts";
 import { strictSourceText } from "../../src/lib/automation/source-text.ts";
 import type { WorkflowBrowserPort } from "../../src/lib/automation/workflow-executor.ts";
-import { YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR, YUANTA_BANK_MAIN_FRAME_NAME } from "../../src/lib/automation/yuanta-captcha.ts";
+import {
+  YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR,
+  YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT,
+  YUANTA_BANK_CAPTCHA_NATURAL_WIDTH,
+  YUANTA_BANK_MAIN_FRAME_NAME,
+} from "../../src/lib/automation/yuanta-captcha.ts";
 import { createFeibSource } from "../../src/lib/preview-sources/feib-source.ts";
 import { createFirstbankSource } from "../../src/lib/preview-sources/firstbank-source.ts";
 import { createKgibankSource } from "../../src/lib/preview-sources/kgibank-source.ts";
@@ -29,7 +43,7 @@ import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-so
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
-import { HNCB_CAPTCHA_IMAGE_SELECTOR, HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
+import { HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
 import { POST_HOME_URL } from "../../src/workflows/post-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
@@ -187,7 +201,8 @@ async function captureYuantaBank(browser: WorkflowBrowserPort, signal: AbortSign
   return browser.withPage(async (page) => {
     await page.goto(YUANTA_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
     const image = page.frameLocator(`frame[name="${YUANTA_BANK_MAIN_FRAME_NAME}"]`).locator(YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR);
-    return { image: await naturalSizePng(image, "Yuanta Bank", signal) };
+    const size = { width: YUANTA_BANK_CAPTCHA_NATURAL_WIDTH, height: YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(image, "Yuanta Bank", signal, size) };
   });
 }
 
@@ -210,22 +225,20 @@ async function captureSinopac(browser: WorkflowBrowserPort, signal: AbortSignal)
   });
 }
 
-/** Production screenshots the image's CSS box (80x30) because HNCB has no source owner; the corpus keeps the natural pixels. */
 async function captureHncb(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
   return browser.withPage(async (page) => {
     await page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
-    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal) };
+    const size = { width: HNCB_CAPTCHA_NATURAL_WIDTH, height: HNCB_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal, size) };
   });
 }
 
-/**
- * Production screenshots the image's CSS box (200x45) because Post has no source owner; the corpus keeps the natural
- * pixels. The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open.
- */
+/** The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open. */
 async function capturePost(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
   return browser.withPage(async (page) => {
     await page.goto(POST_HOME_URL, { waitUntil: "domcontentloaded", signal });
-    return { image: await naturalSizePng(page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(), "Chunghwa Post", signal) };
+    const size = { width: POST_CAPTCHA_NATURAL_WIDTH, height: POST_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(), "Chunghwa Post", signal, size) };
   });
 }
 
@@ -378,8 +391,9 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
   hncb: {
     id: "hncb",
     displayName: "Hua Nan Commercial Bank",
-    // hncbCaptchaAssistanceStage declares the charset but no answer length or OCR plan.
     charset: "digits",
+    // hncbCaptchaAssistanceStage expectedAnswerLength.
+    declaredLength: { value: 4, authority: "source" },
     method: "calibration-reader",
     // The page's only POST before sign-in is its Login.json lookup; sign-in posts LoginForm to /netbank/servlet/TrxDispatcher.
     denyRules: [{ name: "hncb-netbank-post", method: "POST", path: /^\/netbank\/(?!pages\/jsp\/Login\/html\/Login\.json$)/u }],

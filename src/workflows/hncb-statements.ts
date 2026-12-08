@@ -45,12 +45,15 @@ import {
 import type { ProviderResponseDeclaration } from "./provider-response.ts";
 import { collectHncbCreditCards, playwrightHncbCardPages } from "./hncb-credit-card.ts";
 import { signIn, type FormPlan } from "./sign-in.ts";
+import {
+  HNCB_CAPTCHA_IMAGE_SELECTOR,
+  HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
+  HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
+} from "../lib/automation/hncb-captcha.ts";
 import { admitDeposit, stageCanonicalDeposits, type DepositAdmission } from "./canonical-deposit-staging.ts";
 
 export const HNCB_ENTRY_URL =
   "https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private";
-
-export const HNCB_CAPTCHA_IMAGE_SELECTOR = "#code_Cap";
 
 const hncbInputSchema = z.object({
   accountFilters: z.array(z.string()).default([]),
@@ -320,7 +323,7 @@ export function hncbCaptchaAssistanceStage(
       {
         id: "captcha-input",
         label: "CAPTCHA input",
-        semanticId: "hncb.login.captcha-input",
+        semanticId: HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
         modes: ["click", "type"],
         locator: page.locator("#TrxCaptchaKey"),
       },
@@ -334,12 +337,14 @@ export function hncbCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    ocrPageSegmentationMode: "single-word",
-    solverConfidenceThreshold: 0.8,
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.5,
+    expectedAnswerLength: 4,
     challengeImageRegion: {
       id: "captcha-image",
       label: "CAPTCHA image",
-      semanticId: "hncb.login.captcha-image",
+      semanticId: HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
       locator: page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR),
     },
     completion: { mode: "inline", targetIds: ["captcha-input"] },

@@ -1174,7 +1174,7 @@ The typed host-side result of routing one CAPTCHA Challenge Round: the solver ac
 _Avoid_: Retry log marker, error-message matching, inferred process failure
 
 **Yuanta Bank login CAPTCHA**:
-The single supported CAPTCHA family on the Yuanta Bank login workflow: a grid-background image whose answer is exactly six decimal digits. Captures with a plain background, a different geometry, or a five-digit answer are not Yuanta Bank calibration or acceptance evidence and must not influence its solver policy.
+The single supported CAPTCHA family on the Yuanta Bank login workflow: a grid-background image whose answer is exactly six decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.99. Captures with a plain background, a different geometry, or a five-digit answer are not Yuanta Bank calibration or acceptance evidence and must not influence its solver policy.
 _Avoid_: Yuanta five-digit CAPTCHA, mixed-provider CAPTCHA corpus
 
 **Yuanta Trade login audio verification**:
@@ -1182,7 +1182,7 @@ The single supported CAPTCHA family on the Yuanta Trade login workflow: a first-
 _Avoid_: Yuanta Trade image-selection solver, mixed-mode Yuanta Trade CAPTCHA corpus
 
 **Bank SinoPac login CAPTCHA**:
-The single supported CAPTCHA family on the Bank SinoPac login workflow: a 120-by-40-pixel image whose answer is exactly six decimal digits and whose glyphs are crossed by multiple colored straight interference lines. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+The single supported CAPTCHA family on the Bank SinoPac login workflow: a 120-by-40-pixel image whose answer is exactly six decimal digits and whose glyphs are crossed by multiple colored straight interference lines. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.6. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Bank SinoPac CAPTCHA, mixed-layout Bank SinoPac CAPTCHA corpus
 
 **E-Invoice login CAPTCHA**:
@@ -1190,15 +1190,23 @@ The single supported CAPTCHA family on the E-Invoice login workflow: a 150-by-40
 _Avoid_: Unrestricted E-Invoice CAPTCHA, mixed-layout E-Invoice CAPTCHA corpus
 
 **Taipei Fubon login CAPTCHA**:
-The supported local-solver CAPTCHA family on the Taipei Fubon Bank login workflow: a 158-by-30-pixel white-background image whose answer is exactly six decimal digits rendered as colored, variably tilted glyphs without an interference-line requirement. Automatic submission requires OCR Agreement from at least two distinct provider-declared preprocessing strategies; missing agreement fails closed. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
-_Avoid_: Repeated identical Fubon OCR attempt, confidence-only Fubon submission, mixed-layout Fubon CAPTCHA corpus
+The supported local-solver CAPTCHA family on the Taipei Fubon Bank login workflow: a 158-by-30-pixel white-background image whose answer is exactly six decimal digits rendered as colored, variably tilted glyphs without an interference-line requirement. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+_Avoid_: Repeated identical Fubon OCR attempt, lowered Fubon confidence threshold, mixed-layout Fubon CAPTCHA corpus
+
+**Hua Nan Bank login CAPTCHA**:
+The single supported CAPTCHA family on the Hua Nan Bank login workflow: a 100-by-50-pixel image whose answer is exactly four decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.5. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+_Avoid_: On-screen Hua Nan Bank CAPTCHA screenshot, mixed-layout Hua Nan Bank CAPTCHA corpus
+
+**Chunghwa Post login CAPTCHA**:
+The single supported CAPTCHA family on the Chunghwa Post iPost login workflow: a 142-by-48-pixel image whose answer is exactly four decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.95. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+_Avoid_: On-screen iPost CAPTCHA screenshot, mixed-layout iPost CAPTCHA corpus
 
 **Taishin Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the Taishin Bank preview source: a 120-by-36-pixel image whose answer is exactly six decimal digits. Automatic submission requires confidence at or above 0.5 from the best of two declared strategies. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+The calibrated CAPTCHA family on the Taishin Bank preview source: a 120-by-36-pixel image whose answer is exactly six decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Taishin CAPTCHA, mixed-layout Taishin CAPTCHA corpus
 
 **Mega Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the Mega Bank preview source: a 100-by-49-pixel image whose answer is exactly five decimal digits. Automatic submission requires confidence at or above 0.99 from the best of three declared strategies; an unaccepted challenge may be replaced by an In-page CAPTCHA Refresh. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+The calibrated CAPTCHA family on the Mega Bank preview source: a 100-by-49-pixel image whose answer is exactly five decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.85; an unaccepted challenge may be replaced by an In-page CAPTCHA Refresh. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Mega CAPTCHA, lowered Mega confidence threshold, mixed-layout Mega CAPTCHA corpus
 
 **Next Bank login CAPTCHA**:
@@ -1206,24 +1214,24 @@ The supported CAPTCHA family on the Next Bank preview source: the audio challeng
 _Avoid_: Next Bank image OCR, a non-five-digit Next Bank audio answer
 
 **Rakuten Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the Rakuten Bank preview source: a 152-by-60-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires OCR Agreement between the declared whole-image and per-character readings; missing agreement or a capture outside the family's dimensions, answer length, or character set fails closed.
-_Avoid_: Confidence-only Rakuten submission, repeated identical Rakuten OCR attempt, mixed-layout Rakuten CAPTCHA corpus
+The calibrated CAPTCHA family on the Rakuten Bank preview source: a 152-by-60-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.65; an unaccepted reading or a capture outside the family's dimensions, answer length, or character set fails closed.
+_Avoid_: Lowered Rakuten confidence threshold, repeated identical Rakuten OCR attempt, mixed-layout Rakuten CAPTCHA corpus
 
 **KGI Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the KGI Bank preview source: a 98-by-25-pixel image whose answer is exactly six decimal digits. Three declared whole-image strategies compare the generic preprocessing with two dark-foreground preparations. Automatic submission requires OCR Agreement or confidence at or above 0.99, and conflicting eligible answers are rejected. A capture outside the family's dimensions, answer length, or character set fails closed.
+The calibrated CAPTCHA family on the KGI Bank preview source: a 98-by-25-pixel image whose answer is exactly six decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.99. A capture outside the family's dimensions, answer length, or character set fails closed.
 _Avoid_: Unrestricted KGI CAPTCHA submission, lowered KGI confidence threshold, mixed-layout KGI CAPTCHA corpus
 
 **First Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the First Bank preview source: a 67-by-29-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires confidence at or above 0.97 from the best of three declared whole-image strategies, including dark-foreground extraction. An unaccepted challenge or a capture outside the family's dimensions, answer length, or character set fails closed.
+The calibrated CAPTCHA family on the First Bank preview source: a 67-by-29-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.7. An unaccepted challenge or a capture outside the family's dimensions, answer length, or character set fails closed.
 _Avoid_: Unrestricted First Bank CAPTCHA submission, lowered First Bank confidence threshold, mixed-layout First Bank CAPTCHA corpus
 
 **Far Eastern International Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the Far Eastern International Bank preview source: a 100-by-30-pixel image whose answer is exactly six decimal digits. Automatic submission requires confidence at or above 0.97 from one declared whole-image strategy. An unaccepted challenge or a capture outside the family's dimensions, answer length, or character set fails closed.
+The calibrated CAPTCHA family on the Far Eastern International Bank preview source: a 100-by-30-pixel image whose answer is exactly six decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.99. An unaccepted challenge or a capture outside the family's dimensions, answer length, or character set fails closed.
 _Avoid_: Unrestricted FEIB CAPTCHA submission, lowered FEIB confidence threshold, mixed-layout FEIB CAPTCHA corpus
 
 **O-Bank login CAPTCHA**:
-The calibrated CAPTCHA family on the O-Bank preview source: a 152-by-60-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires OCR Agreement between its declared whole-image and per-character teal-foreground readings. Confidence alone never permits submission, and a capture outside the family's dimensions, answer length, or character set fails closed.
-_Avoid_: Confidence-only O-Bank submission, unrestricted O-Bank CAPTCHA submission, mixed-layout O-Bank CAPTCHA corpus
+The calibrated CAPTCHA family on the O-Bank preview source: a 152-by-60-pixel image whose answer is exactly four uppercase letters or decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.99, and a capture outside the family's dimensions, answer length, or character set fails closed.
+_Avoid_: Lowered O-Bank confidence threshold, unrestricted O-Bank CAPTCHA submission, mixed-layout O-Bank CAPTCHA corpus
 
 **Verification challenge presence**:
 The judgment, made at a workflow-declared verification point, of whether the challenge actually appears. When the challenge is absent the run proceeds without solving; a present challenge goes to its solver route.

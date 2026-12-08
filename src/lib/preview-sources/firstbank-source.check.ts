@@ -11,7 +11,7 @@ import {
   type FirstbankQueryAccount,
   type FirstbankSignInOutcome,
 } from "./firstbank-source.ts";
-import { blankPng, depositCollection, runPreviewSource, scriptedOcrEngine } from "./preview-source-harness.ts";
+import { blankPng, depositCollection, runPreviewSource, scriptedRecognizer } from "./preview-source-harness.ts";
 import { calibratedCaptchaSolver, FIRSTBANK_CAPTCHA_FAMILY } from "./preview-captcha.ts";
 import { withPreviewStore } from "./preview-store-harness.ts";
 import { PREVIEW_SOURCE_INSTITUTIONS } from "./source-id.ts";
@@ -486,13 +486,13 @@ test("production refuses an unsupported First Bank capture without sign-in or lo
 });
 
 test("First Bank submits once after calibrated acceptance and never submits a low-confidence answer", async () => {
-  for (const confidence of [0.97, 0.969]) {
+  for (const confidence of [0.7, 0.699]) {
     const fake = fakePage({ image: blankPng(67, 29) });
-    const engine = scriptedOcrEngine([{ text: "AB12", confidence }, { text: "", confidence: 0 }, { text: "", confidence: 0 }]);
+    const recognizer = scriptedRecognizer([{ text: "AB12", confidence }]);
     const result = await runPreviewSource(createFirstbankSource({ page: fake.opener,
-      solveCaptcha: calibratedCaptchaSolver(FIRSTBANK_CAPTCHA_FAMILY, engine) }), credentials, undefined, ["deposit"]);
-    assert.equal(fake.calls.filter((call) => call.startsWith("signIn:")).length, confidence >= 0.97 ? 1 : 0);
-    if (confidence < 0.97) {
+      solveCaptcha: calibratedCaptchaSolver(FIRSTBANK_CAPTCHA_FAMILY, recognizer) }), credentials, undefined, ["deposit"]);
+    assert.equal(fake.calls.filter((call) => call.startsWith("signIn:")).length, confidence >= 0.7 ? 1 : 0);
+    if (confidence < 0.7) {
       assert.equal(result.errorCode, "verification-failed");
       assert.deepEqual(fake.calls, ["captcha"]);
       assert.equal(result.writes.length, 0);

@@ -1202,22 +1202,9 @@ export function fubonCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    ocrPageSegmentationMode: "single-word",
-    ocrAttemptPlan: [
-      {
-        imagePreprocessing: [],
-        ocrPageSegmentationMode: "single-word",
-      },
-      {
-        imagePreprocessing: ["fubon-luminance-foreground"],
-        ocrPageSegmentationMode: "single-word",
-      },
-      {
-        imagePreprocessing: ["fubon-min-channel-foreground"],
-        ocrPageSegmentationMode: "single-word",
-      },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.9,
     expectedAnswerLength: 6,
     challengeImageRegion: {
       id: "captcha-image",

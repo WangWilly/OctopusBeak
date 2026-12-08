@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PreviewProduct } from "../../ledger/pglite/preview-financial-data.ts";
-import { blankPng, depositCollection, productCollections, runPreviewSource, scriptedOcrEngine } from "./preview-source-harness.ts";
+import { blankPng, depositCollection, productCollections, runPreviewSource, scriptedRecognizer } from "./preview-source-harness.ts";
 import { calibratedCaptchaSolver, RAKUTEN_CAPTCHA_FAMILY } from "./preview-captcha.ts";
 import { createRakutenSource, playwrightRakutenPage, type RakutenCapture, type RakutenPage, type RakutenPageOpener, type RakutenSignInOutcome } from "./rakuten-source.ts";
 import { PreviewSourceFailure } from "./source-kit.ts";
@@ -245,12 +245,12 @@ test("the default calibrated solver refuses an unsupported capture before sign-i
   assert.ok(result.events.some((event) => event.code === "solver-challenge-unsupported"));
 });
 
-test("Rakuten signs in only on calibrated agreement and submits nothing on disagreement", async () => {
-  for (const [other, accepted] of [["AB29", true], ["AB28", false], ["", false]] as const) {
+test("Rakuten signs in only at its calibrated confidence and submits nothing below it", async () => {
+  for (const [text, confidence, accepted] of [["AB29", 0.65, true], ["AB29", 0.649, false], ["AB2", 1, false]] as const) {
     const fake = fakePage();
-    const engine = scriptedOcrEngine([{ text: "AB29", confidence: 1 }, { text: other, confidence: 1 }]);
+    const recognizer = scriptedRecognizer([{ text, confidence }]);
     const result = await runPreviewSource(createRakutenSource({ page: fake.opener,
-      solveCaptcha: calibratedCaptchaSolver(RAKUTEN_CAPTCHA_FAMILY, engine) }), credentials);
+      solveCaptcha: calibratedCaptchaSolver(RAKUTEN_CAPTCHA_FAMILY, recognizer) }), credentials);
     assert.equal(fake.calls.filter((c) => c.startsWith("signIn:")).length, accepted ? 1 : 0);
     if (!accepted) {
       assert.equal(result.errorCode, "verification-failed");
