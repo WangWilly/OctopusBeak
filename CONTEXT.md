@@ -1181,10 +1181,6 @@ _Avoid_: Yuanta Trade image-selection solver, mixed-mode Yuanta Trade CAPTCHA co
 The single supported CAPTCHA family on the Bank SinoPac login workflow: a 120-by-40-pixel image whose answer is exactly six decimal digits and whose glyphs are crossed by multiple colored straight interference lines. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.6. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Bank SinoPac CAPTCHA, mixed-layout Bank SinoPac CAPTCHA corpus
 
-**E-Invoice login CAPTCHA**:
-The single supported CAPTCHA family on the E-Invoice login workflow: a 150-by-40-pixel image whose answer is exactly five decimal digits and whose interference appears along the lower part of the image. A capture with different dimensions, answer length, character set, or interference layout is unsupported and must not be submitted automatically.
-_Avoid_: Unrestricted E-Invoice CAPTCHA, mixed-layout E-Invoice CAPTCHA corpus
-
 **Taipei Fubon login CAPTCHA**:
 The supported local-solver CAPTCHA family on the Taipei Fubon Bank login workflow: a 158-by-30-pixel white-background image whose answer is exactly six decimal digits rendered as colored, variably tilted glyphs without an interference-line requirement. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Repeated identical Fubon OCR attempt, lowered Fubon confidence threshold, mixed-layout Fubon CAPTCHA corpus
