@@ -12,7 +12,7 @@ The Local Verification Solver may bundle a Pretrained CAPTCHA Recognizer next to
 - The answer comes from greedy CTC restricted to the challenge's charset. Its Solve Confidence is the lowest character probability. ddddocr's own confidence averages over blank frames and does not separate right from wrong answers.
 - One recognition blocks its thread for about 30 to 70 ms, so the solver must not run it on the Electron main thread.
 - Each CAPTCHA family picks Tesseract strategies, recognizer models, or both by calibration against the maintainer's labels, under the same `evaluate` gate.
-- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). They land with the first family that uses them.
+- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository, and the packaged App includes a model only once a family's plan uses it.
 
 Models trained on a provider's own challenges and general-purpose heavyweight OCR stay out of the local solver. They remain in the Remote Verification Solver's scope.
 
