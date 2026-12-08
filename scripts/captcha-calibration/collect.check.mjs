@@ -200,6 +200,24 @@ function sinopacSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
+function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "netbank.hncb.com.tw" || method !== "GET") return null;
+    if (url.pathname === "/netbank/servlet/TrxDispatcher") {
+      return html(`<html><body><form name="LoginForm" id="LoginForm_post" method="post" action="/netbank/servlet/TrxDispatcher">
+        <input id="USERIDTEXT"><input id="NICKNAME"><input id="password" type="password"><input id="TrxCaptchaKey">
+        <img id="code_Cap" width="80" height="30">
+        <ul><li id="WannaLogin"><a href="javascript:void( 0 )" onclick="return false;">登入</a></li></ul>
+        <script>${beforeImage}.finally(() => { document.getElementById("code_Cap").src = "/netbank/pages/jsp/html/CaptchaImage_2.jsp"; });</script>
+      </form></body></html>`);
+    }
+    if (url.pathname === "/netbank/pages/jsp/html/CaptchaImage_2.jsp") {
+      return { status: 200, contentType: "image/png", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function obankSite(image) {
   return (method, url, body) => {
     if (url.host !== "www.o-bank.com") return null;
@@ -273,6 +291,7 @@ const BANK_CASES = [
   { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
   { bank: "fubon", inputFormat: "patterned PNG", site: fubonSite, image: () => patternPng(158, 30), size: [158, 30], mediaType: "image/png", exactPixels: true },
   { bank: "sinopac", inputFormat: "patterned PNG", site: sinopacSite, image: () => patternPng(120, 40), size: [120, 40], mediaType: "image/png", exactPixels: true },
+  { bank: "hncb", inputFormat: "patterned PNG", site: hncbSite, image: () => patternPng(100, 50), size: [100, 50], mediaType: "image/png", exactPixels: true },
 ];
 
 for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
@@ -340,6 +359,8 @@ const DENIED_CASES = [
     site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
   { bank: "sinopac", rule: "sinopac-mma-post", path: "/MemberPortal/Member/MMALogin.aspx", body: "__VIEWSTATE=v&ctl00%24ctl00%24ContentPlaceHolder1%24DefaultContent%24sino_keyword3=",
     site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
+  { bank: "hncb", rule: "hncb-netbank-post", path: "/netbank/servlet/TrxDispatcher", body: "trx=com.lb.wibc.trx.Login&state=login&TrxCaptchaKey=0000",
+    site: async (beforeImage) => hncbSite(patternPng(100, 50), { beforeImage }) },
 ];
 
 for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
@@ -397,6 +418,14 @@ test("sinopac: sign-in and CAPTCHA-validation posts are denied while the menu an
     assert.equal(post("mma.sinopac.com", path), "sinopac-mma-post", `${path} is denied`);
   for (const [host, path] of [["mma.sinopac.com", "/Shared/ws_WebMenu.ashx"], ["mma.sinopac.com", "/Shared/ws_Adv.ashx"], ["dmp.sinopac.com", "/DMP_SA/API/"]])
     assert.equal(post(host, path), null, `${path} is allowed`);
+});
+
+test("hncb: the sign-in post is denied while the login page's Login.json lookup is allowed", () => {
+  const post = (path) => deniedRule("hncb", "netbank.hncb.com.tw", "POST", path, "x");
+  for (const path of ["/netbank/servlet/TrxDispatcher", "/netbank/pages/jsp/Login/html/Login.json/x", "/netbank/servlet/Other"])
+    assert.equal(post(path), "hncb-netbank-post", `${path} is denied`);
+  assert.equal(post("/netbank/pages/jsp/Login/html/Login.json"), null, "the login page's Login.json lookup is allowed");
+  assert.equal(deniedRule("hncb", "netbank.hncb.com.tw", "GET", "/netbank/servlet/TrxDispatcher"), null, "the login page itself is a GET");
 });
 
 for (const { bank: id, site, size } of [

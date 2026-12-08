@@ -28,10 +28,11 @@ import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-so
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
+import { HNCB_CAPTCHA_IMAGE_SELECTOR, HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -205,6 +206,14 @@ async function captureSinopac(browser: WorkflowBrowserPort, signal: AbortSignal)
   });
 }
 
+/** Production screenshots the image's CSS box (80x30) because HNCB has no source owner; the corpus keeps the natural pixels. */
+async function captureHncb(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
+  return browser.withPage(async (page) => {
+    await page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
+    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal) };
+  });
+}
+
 export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, CalibrationBankSpec>> = {
   mega: {
     id: "mega",
@@ -333,5 +342,15 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // form back to /MemberPortal/Member/MMALogin.aspx after sending the credentials and CAPTCHA to /ws/member/login/ws_validatecaptcha.ashx.
     denyRules: [{ name: "sinopac-mma-post", method: "POST", path: /^\/(?:MemberPortal|ws|Share)\//u }],
     capture: captureSinopac,
+  },
+  hncb: {
+    id: "hncb",
+    displayName: "Hua Nan Commercial Bank",
+    // hncbCaptchaAssistanceStage declares the charset but no answer length or OCR plan.
+    charset: "digits",
+    method: "calibration-reader",
+    // The page's only POST before sign-in is its Login.json lookup; sign-in posts LoginForm to /netbank/servlet/TrxDispatcher.
+    denyRules: [{ name: "hncb-netbank-post", method: "POST", path: /^\/netbank\/(?!pages\/jsp\/Login\/html\/Login\.json$)/u }],
+    capture: captureHncb,
   },
 };
