@@ -4,7 +4,7 @@ import test from "node:test";
 import type { PreviewHttpRequest } from "./browser-http.ts";
 import { createObankSource, obankDate } from "./obank-source.ts";
 import type { PreviewTimeDepositCollection, PreviewWrite } from "../../ledger/pglite/preview-financial-data.ts";
-import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedOcrEngine, type FakeRoute } from "./preview-source-harness.ts";
+import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedRecognizer, type FakeRoute } from "./preview-source-harness.ts";
 import { calibratedCaptchaSolver, OBANK_CAPTCHA_FAMILY } from "./preview-captcha.ts";
 import type { PreviewWorkflowContext } from "./workflow.ts";
 import { withPreviewStore } from "./preview-store-harness.ts";
@@ -194,13 +194,13 @@ test("an unsupported O-Bank capture fails before credential sealing or sign-in",
   assert.ok(result.events.some((event) => event.code === "solver-challenge-unsupported"));
 });
 
-test("O-Bank calibrated disagreement stops before credentials, while agreement signs in once", async () => {
-  for (const [second, accepted] of [["AB12", true], ["AB13", false], ["", false]] as const) {
+test("O-Bank signs in once at its calibrated confidence and stops before credentials below it", async () => {
+  for (const [text, confidence, accepted] of [["AB12", 0.99, true], ["AB12", 0.989, false], ["AB1", 1, false]] as const) {
     const http = fakeHttpOpener(routes({}, {}, {
       "common/CMN01001/010": () => jsonResponse(envelope({ img: `data:image/png;base64,${blankPng(152, 60).toString("base64")}` })),
     }));
-    const engine = scriptedOcrEngine([{ text: "AB12", confidence: 1 }, { text: second, confidence: 1 }]);
-    const result = await runPreviewSource(createObankSource({ http, solveCaptcha: calibratedCaptchaSolver(OBANK_CAPTCHA_FAMILY, engine) }), credentials);
+    const recognizer = scriptedRecognizer([{ text, confidence }]);
+    const result = await runPreviewSource(createObankSource({ http, solveCaptcha: calibratedCaptchaSolver(OBANK_CAPTCHA_FAMILY, recognizer) }), credentials);
     assert.equal(http.requests.filter((request) => request.url.endsWith("/submitCredentials")).length, accepted ? 1 : 0);
     if (!accepted) {
       assert.equal(result.errorCode, "verification-failed");

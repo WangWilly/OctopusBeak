@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PreviewHttpOpener } from "./browser-http.ts";
-import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedOcrEngine, type FakeRoute } from "./preview-source-harness.ts";
+import { blankPng, fakeHttpOpener, jsonResponse, runPreviewSource, depositCollection, scriptedRecognizer, type FakeRoute } from "./preview-source-harness.ts";
 import { createKgibankSource, type KgibankLoginForm, type KgibankLoginSignal, type KgibankSessionOpener } from "./kgibank-source.ts";
 import { calibratedCaptchaSolver, KGIBANK_CAPTCHA_FAMILY } from "./preview-captcha.ts";
 
@@ -127,15 +127,13 @@ test("a calibrated KGI rejection reads one challenge and never submits or logs o
     form.calls.push("captcha");
     return { image: blankPng(98, 25), charset: "digits", expectedLength: 6 };
   };
-  const engine = scriptedOcrEngine([
-    { text: "123456", confidence: 1 }, { text: "654321", confidence: 1 }, { text: "", confidence: 0 },
-  ]);
+  const recognizer = scriptedRecognizer([{ text: "123456", confidence: 0.989 }]);
   const result = await runPreviewSource(createKgibankSource({
-    open: session(http, form), solveCaptcha: calibratedCaptchaSolver(KGIBANK_CAPTCHA_FAMILY, engine),
+    open: session(http, form), solveCaptcha: calibratedCaptchaSolver(KGIBANK_CAPTCHA_FAMILY, recognizer),
   }), credentials);
   assert.equal(result.errorCode, "verification-failed");
   assert.deepEqual(form.calls, ["captcha"]);
-  assert.equal(engine.calls.length, 3);
+  assert.equal(recognizer.calls.length, 1);
   assert.equal(http.requests.length, 0);
   assert.equal(result.writes.length, 0);
 });
