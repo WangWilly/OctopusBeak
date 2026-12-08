@@ -24,6 +24,7 @@ const LOGIN_REQUEST = [
   /\/AuthenticationAdapter\/sendAndReceive$/u,
   /\/nib\/cardctl\/BeforeAX\.jsp$/iu,
   /\/B2C\/B2CLoginServlet$/u,
+  /\/ws\/member\/login\/ws_validatecaptcha\.ashx$/iu,
 ];
 
 let browser;
@@ -180,6 +181,25 @@ function fubonSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
+function sinopacSite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "mma.sinopac.com" || method !== "GET") return null;
+    if (url.pathname === "/MemberPortal/Member/MMALogin.aspx") {
+      return html(`<html><body><form name="aspnetForm" id="aspnetForm" method="post" action="MMALogin.aspx">
+        <input class="selectable"><input class="selectable"><input class="selectable" type="password">
+        <input id="ctl00_ctl00_ContentPlaceHolder1_DefaultContent_sino_keyword3">
+        <img id="imgCode" name="imgCode" width="100" height="35">
+        <a id="MMA_Login" onclick="return false;">登入</a>
+        <script>${beforeImage}.finally(() => { document.getElementById("imgCode").src = "/Share/OnlineService/ValidateNumber.ashx?1"; });</script>
+      </form></body></html>`);
+    }
+    if (url.pathname === "/Share/OnlineService/ValidateNumber.ashx") {
+      return { status: 200, contentType: isPng(image) ? "image/png" : "image/jpeg", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function obankSite(image) {
   return (method, url, body) => {
     if (url.host !== "www.o-bank.com") return null;
@@ -252,6 +272,7 @@ const BANK_CASES = [
   { bank: "yuantabank", inputFormat: "JPEG", site: yuantabankSite, image: () => jpeg(180, 50), size: [180, 50], mediaType: "image/png" },
   { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
   { bank: "fubon", inputFormat: "patterned PNG", site: fubonSite, image: () => patternPng(158, 30), size: [158, 30], mediaType: "image/png", exactPixels: true },
+  { bank: "sinopac", inputFormat: "patterned PNG", site: sinopacSite, image: () => patternPng(120, 40), size: [120, 40], mediaType: "image/png", exactPixels: true },
 ];
 
 for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
@@ -315,10 +336,14 @@ const DENIED_CASES = [
     site: async (beforeImage) => yuantabankSite(await jpeg(180, 50), { beforeImage }) },
   { bank: "fubon", rule: "fubon-login-servlet", path: "/B2C/B2CLoginServlet", body: "loginType=m1&action=login&userCaptcha=000000",
     site: async (beforeImage) => fubonSite(patternPng(158, 30), { beforeImage }) },
+  { bank: "sinopac", rule: "sinopac-mma-post", path: "/ws/member/login/ws_validatecaptcha.ashx", body: "CustId=A&UserCode=B&UserPWD=C&Captcha=000000&source=NETBANK",
+    site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
+  { bank: "sinopac", rule: "sinopac-mma-post", path: "/MemberPortal/Member/MMALogin.aspx", body: "__VIEWSTATE=v&ctl00%24ctl00%24ContentPlaceHolder1%24DefaultContent%24sino_keyword3=",
+    site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
 ];
 
 for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
-  test(`${id}: a denied request is aborted before it leaves the browser and stops the collection`, async () => {
+  test(`${id}: a denied POST ${path} is aborted before it leaves the browser and stops the collection`, async () => {
     const bank = CALIBRATION_BANK_SPECS[id];
     const port = fakeBrowserPort(await site(`fetch('${path}', { method: 'POST', body: ${JSON.stringify(body)} })`), bank.contextOptions);
     const corpusDirectory = await mkdtemp(join(tmpdir(), "captcha-collect-denied-"));
@@ -335,8 +360,9 @@ for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
       }),
       (error) => error instanceof DeniedRequestError && error.denied.rule === rule && error.denied.path === path,
     );
-    assert.ok(port.sent.some(({ url }) => url.endsWith(path)), "the page attempted the login post");
-    assert.ok(![...port.served, ...port.unexpected].some((line) => line.endsWith(path)), "the guard aborted it before any other route saw it");
+    assert.ok(port.sent.some(({ method, url }) => method === "POST" && url.endsWith(path)), "the page attempted the login post");
+    assert.ok(![...port.served, ...port.unexpected].some((line) => line.startsWith("POST ") && line.endsWith(path)),
+      "the guard aborted it before any other route saw it");
     assert.deepEqual(await readCaptures(corpusDirectory), []);
   });
 }
@@ -365,19 +391,31 @@ test("fubon: sign-in posts are denied while the login-state check and the sessio
   assert.equal(deniedRule("fubon", "ebank.taipeifubon.com.tw", "GET", "/B2C/captchaImage"), null);
 });
 
-test("fubon: an image of another natural size fails the capture, as the production source owner refuses it", async () => {
-  const bank = CALIBRATION_BANK_SPECS.fubon;
-  const log = [];
-  const result = await collectCorpus({
-    bank, count: 1, delayMs: 0,
-    corpusDirectory: await mkdtemp(join(tmpdir(), "captcha-collect-fubon-size-")),
-    browser: fakeBrowserPort(fubonSite(patternPng(160, 30))),
-    signal: new AbortController().signal,
-    sleep: async () => {}, log: (line) => log.push(line),
-  });
-  assert.deepEqual(result, { captured: 0, failed: 1 });
-  assert.match(log.join("\n"), /failed: UnexpectedCaptchaSizeError/u);
+test("sinopac: sign-in and CAPTCHA-validation posts are denied while the menu and advert lookups are allowed", () => {
+  const post = (host, path) => deniedRule("sinopac", host, "POST", path, "x");
+  for (const path of ["/MemberPortal/Member/MMALogin.aspx", "/ws/member/login/ws_validatecaptcha.ashx", "/Share/OnlineService/ValidateNumber.ashx"])
+    assert.equal(post("mma.sinopac.com", path), "sinopac-mma-post", `${path} is denied`);
+  for (const [host, path] of [["mma.sinopac.com", "/Shared/ws_WebMenu.ashx"], ["mma.sinopac.com", "/Shared/ws_Adv.ashx"], ["dmp.sinopac.com", "/DMP_SA/API/"]])
+    assert.equal(post(host, path), null, `${path} is allowed`);
 });
+
+for (const { bank: id, site, size } of [
+  { bank: "fubon", site: fubonSite, size: [160, 30] },
+  { bank: "sinopac", site: sinopacSite, size: [120, 41] },
+]) {
+  test(`${id}: an image of another natural size fails the capture, as the production source owner refuses it`, async () => {
+    const log = [];
+    const result = await collectCorpus({
+      bank: CALIBRATION_BANK_SPECS[id], count: 1, delayMs: 0,
+      corpusDirectory: await mkdtemp(join(tmpdir(), `captcha-collect-${id}-size-`)),
+      browser: fakeBrowserPort(site(patternPng(...size))),
+      signal: new AbortController().signal,
+      sleep: async () => {}, log: (line) => log.push(line),
+    });
+    assert.deepEqual(result, { captured: 0, failed: 1 });
+    assert.match(log.join("\n"), /failed: UnexpectedCaptchaSizeError/u);
+  });
+}
 
 test("three consecutive capture failures stop the collection", async () => {
   const bank = CALIBRATION_BANK_SPECS.mega;

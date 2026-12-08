@@ -6,6 +6,11 @@ import {
   FUBON_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/fubon-captcha.ts";
 import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
+import {
+  SINOPAC_CAPTCHA_IMAGE_SELECTOR,
+  SINOPAC_CAPTCHA_NATURAL_HEIGHT,
+  SINOPAC_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/sinopac-captcha.ts";
 import { strictSourceText } from "../../src/lib/automation/source-text.ts";
 import type { WorkflowBrowserPort } from "../../src/lib/automation/workflow-executor.ts";
 import { YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR, YUANTA_BANK_MAIN_FRAME_NAME } from "../../src/lib/automation/yuanta-captcha.ts";
@@ -23,9 +28,10 @@ import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-so
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
+import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -191,6 +197,14 @@ async function captureFubon(browser: WorkflowBrowserPort, signal: AbortSignal): 
   });
 }
 
+async function captureSinopac(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
+  return browser.withPage(async (page) => {
+    await page.goto(SINOPAC_LOGIN_URL, { waitUntil: "domcontentloaded", signal });
+    const size = { width: SINOPAC_CAPTCHA_NATURAL_WIDTH, height: SINOPAC_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(SINOPAC_CAPTCHA_IMAGE_SELECTOR), "SinoPac", signal, size) };
+  });
+}
+
 export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, CalibrationBankSpec>> = {
   mega: {
     id: "mega",
@@ -306,5 +320,18 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
       },
     ],
     capture: captureFubon,
+  },
+  sinopac: {
+    id: "sinopac",
+    displayName: "Bank SinoPac",
+    charset: "digits",
+    // sinopacCaptchaAssistanceStage expectedAnswerLength.
+    declaredLength: { value: 6, authority: "source" },
+    method: "calibration-reader",
+    preprocessing: ["remove-interference-lines"],
+    // The page's own POSTs before sign-in go to /Shared/ (menu and adverts) and third-party analytics. Sign-in posts the
+    // form back to /MemberPortal/Member/MMALogin.aspx after sending the credentials and CAPTCHA to /ws/member/login/ws_validatecaptcha.ashx.
+    denyRules: [{ name: "sinopac-mma-post", method: "POST", path: /^\/(?:MemberPortal|ws|Share)\//u }],
+    capture: captureSinopac,
   },
 };
