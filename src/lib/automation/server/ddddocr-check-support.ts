@@ -1,3 +1,5 @@
+import { PNG } from "pngjs";
+
 type ProtoField = number[];
 
 function varint(value: number): number[] {
@@ -54,4 +56,41 @@ export function constantLogitsOnnxModel(inputName: string, logits: readonly (rea
     ...message(7, graph),
     ...message(8, integer(2, 13)),
   ]);
+}
+
+const DIGIT_GLYPHS: Record<string, readonly string[]> = {
+  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+  "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+  "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+  "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+};
+
+const GLYPH_SCALE = 6;
+const GLYPH_MARGIN = GLYPH_SCALE * 2;
+
+/** A synthetic PNG of black block digits on white, which the shipped ddddocr model reads. */
+export function blockDigitsPng(digits: string): Buffer {
+  const width = digits.length * 6 * GLYPH_SCALE + GLYPH_MARGIN * 2;
+  const png = new PNG({ width, height: 7 * GLYPH_SCALE + GLYPH_MARGIN * 2 });
+  png.data.fill(255);
+  [...digits].forEach((digit, position) => {
+    DIGIT_GLYPHS[digit]!.forEach((row, glyphY) => {
+      [...row].forEach((bit, glyphX) => {
+        if (bit !== "1") return;
+        const left = GLYPH_MARGIN + (position * 6 + glyphX) * GLYPH_SCALE;
+        const top = GLYPH_MARGIN + glyphY * GLYPH_SCALE;
+        for (let y = top; y < top + GLYPH_SCALE; y += 1) {
+          png.data.fill(0, (y * width + left) * 4, (y * width + left + GLYPH_SCALE) * 4);
+        }
+      });
+    });
+  });
+  for (let alpha = 3; alpha < png.data.length; alpha += 4) png.data[alpha] = 255;
+  return PNG.sync.write(png);
 }

@@ -12,7 +12,7 @@ The Local Verification Solver may bundle a Pretrained CAPTCHA Recognizer next to
 - The answer comes from greedy CTC restricted to the challenge's charset. Its Solve Confidence is the lowest character probability. ddddocr's own confidence averages over blank frames and does not separate right from wrong answers.
 - One recognition blocks its thread for about 30 to 70 ms, so the solver must not run it on the Electron main thread.
 - Each CAPTCHA family picks Tesseract strategies, the recognizer, or both by calibration against the maintainer's labels, under the same `evaluate` gate.
-- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository. A Forge ignore rule keeps the model out of the packaged App until a family's plan uses it.
+- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository, and the packaged App ships them.
 
 Models trained on a provider's own challenges and general-purpose heavyweight OCR stay out of the local solver. They remain in the Remote Verification Solver's scope.
 
@@ -24,6 +24,14 @@ The repository keeps one model, `common-alnum-fp16.onnx`. It is ddddocr 1.6.1's 
 - Float16 storage halves the file and changed no answer. Int8 weights gave files of about 5 MB, but they changed 1 to 11 of the 887 answers.
 - The cut sets a charset limit. The model reads only digits and ASCII letters, which covers both answer charsets today. A CAPTCHA family whose answers need any other character must rebuild from `common.onnx` with that character's classes kept.
 - `common_old.onnx` is no longer kept. One model leaves one file to package, load, and calibrate. `common.onnx` is the one without quantization, so the wasm backend gives the Python reference's answer on every labelled image. The cost is coverage on two banks. The full-grid recommendation fell from 100% to 92% on Mega and from 99.5% to 98.4% on Rakuten. Taishin, which also used `common_old.onnx`, keeps 100% with `common.onnx`.
+
+## Where inference runs
+
+The App's solver runs the recognizer in a worker thread (`ddddocr-worker-recognizer.ts`). Each process has at most one such worker. It starts on the first ddddocr attempt, loads the model once, and stops when the App quits.
+
+- A recognition fails when the worker exits, throws, or gives no answer within 30 seconds. Every recognition waiting on that worker fails with it, and the next one starts a new worker.
+- The calibration tool runs the recognizer in its own thread, because nothing else needs that thread during a calibration.
+- A local solver built without a recognizer still fails a ddddocr attempt. Only the App's shared solver injects the worker.
 
 ## Considered options
 

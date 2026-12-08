@@ -44,6 +44,7 @@ export default defineConfig({
         preload: "electron/preload.ts",
         "app-workflow-worker": "electron/app-workflow-worker.ts",
         "pglite-view-worker": "electron/pglite-view-worker.ts",
+        "ddddocr-worker": "src/lib/automation/server/ddddocr-worker-entry.ts",
       },
       formats: ["cjs"],
       fileName: (_format, name) => `${name}.cjs`,

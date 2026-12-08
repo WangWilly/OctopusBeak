@@ -67,6 +67,7 @@ import { createExchangeRateScheduler, createScheduledCollectionScheduler } from 
 import { requestNotificationTarget, takeNotificationTarget } from "./notification-target.ts";
 import type { NotificationTarget } from "../src/lib/desktop/api.ts";
 import { startScheduledCollection } from "../src/lib/automation/server/scheduled-collection.ts";
+import { appDdddocrRecognizer } from "../src/lib/automation/server/ddddocr-worker-recognizer.ts";
 import {
   collectionNotification,
   type CollectionResult,
@@ -165,15 +166,9 @@ applyOctopusBeakAppIdentity(app);
 // the first and quits before it opens either.
 const ownsUserData = app.requestSingleInstanceLock();
 if (!ownsUserData) app.quit();
-process.env.OCTOPUSBEAK_SPEECH_MODEL_DIR = path.join(
-  projectRoot(),
-  "src",
-  "lib",
-  "automation",
-  "server",
-  "models",
-  "sherpa-onnx-paraformer-zh-small",
-);
+const bundledModelsRoot = path.join(projectRoot(), "src", "lib", "automation", "server", "models");
+process.env.OCTOPUSBEAK_SPEECH_MODEL_DIR = path.join(bundledModelsRoot, "sherpa-onnx-paraformer-zh-small");
+process.env.OCTOPUSBEAK_DDDDOCR_MODEL_DIR = path.join(bundledModelsRoot, "ddddocr");
 // Automation shutdown records each run's outcome through the ledger, so the
 // ledger close waits for it this long before going ahead.
 /** What an Error report says about this install (ADR 0081): the same fields as the usage ping. */
@@ -203,6 +198,7 @@ const orderedQuit = createOrderedQuit({
       automationDesktopService?.close();
     }
     if (automationRuntime?.hasActive()) await automationRuntime.shutdown();
+    await appDdddocrRecognizer.close();
   },
   cleanupWaitMs: QUIT_CLEANUP_WAIT_MS,
   closeDatabase: async () => {

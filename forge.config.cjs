@@ -34,8 +34,6 @@ module.exports = {
       // That entry never loads onnxruntime-web's other dependencies, and no
       // other production package needs them (scripts/forge-config.check.mjs).
       /^[/\\]node_modules[/\\](?:protobufjs|@protobufjs[/\\][^/\\]+|flatbuffers|long|platform|guid-typescript|@types[/\\]node|undici-types)[/\\]/u,
-      // ADR 0165: a ddddocr model enters the App only with the CAPTCHA family plan that uses it.
-      /^[/\\]src[/\\]lib[/\\]automation[/\\]server[/\\]models[/\\]ddddocr(?:$|[/\\])/u,
       /^\/docs($|\/)/,
       /^\/downloads($|\/)/,
       /^\/playground($|\/)/,

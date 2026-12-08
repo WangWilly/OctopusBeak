@@ -1,5 +1,6 @@
 import type { WorkflowContext } from "../workflow-executor.ts";
 import { tesseractTextRecognitionEngine } from "./text-captcha-solver.ts";
+import { createDdddocrWorkerRecognizer } from "./ddddocr-worker-recognizer.ts";
 import { defaultSherpaSpeechRecognitionConfig } from "./speech-recognition.ts";
 
 /** Synthetic inputs only; executed inside the packaged automation worker. */
@@ -16,9 +17,19 @@ export async function verifyPackagedRecognition(context: WorkflowContext): Promi
     drawing.fillText("123456", 20, 75);
     return canvas.toDataURL("image/png").split(",")[1]!;
   }));
-  const recognition = await tesseractTextRecognitionEngine.recognize(Buffer.from(image, "base64"), "digits");
+  const digits = Buffer.from(image, "base64");
+  const recognition = await tesseractTextRecognitionEngine.recognize(digits, "digits");
   if (recognition.text.replace(/\D/g, "") !== "123456") {
     throw new Error("Packaged OCR fixture did not recognize the synthetic digits.");
+  }
+
+  const ddddocr = createDdddocrWorkerRecognizer();
+  try {
+    if ((await ddddocr.recognize(digits, "digits")).text !== "123456") {
+      throw new Error("Packaged ddddocr worker did not recognize the synthetic digits.");
+    }
+  } finally {
+    await ddddocr.close();
   }
 
   const sherpaModule = await import("sherpa-onnx-node");
