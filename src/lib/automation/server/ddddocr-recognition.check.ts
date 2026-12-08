@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { crc32 } from "node:zlib";
+import { join } from "node:path";
 import test from "node:test";
 import { PNG, type ColorType } from "pngjs";
+import { constantLogitsOnnxModel } from "./ddddocr-check-support.ts";
 import {
   convertToLuminance,
+  createDdddocrRecognizer,
   ddddocrSymbolGroups,
   decodeCaptchaPng,
   decodeConstrained,
@@ -174,3 +178,63 @@ test("softmax runs per frame and refuses output that does not split into frames"
   });
   assert.throws(() => softmaxFrames(new Float32Array(5), 2), /does not split into frames of 2 classes/);
 });
+
+const LOGIT = 10;
+const oneHot = (entry: string) => MODEL_CHARSET.map((candidate, index) =>
+  (entry === "blank" ? index === 0 : candidate === entry) ? LOGIT : 0);
+
+function modelFiles(directory: string, charset: readonly string[]) {
+  const files = { modelPath: join(directory, "model.onnx"), charsetPath: join(directory, "charset.json") };
+  const logits = ["blank", "1", "1", "blank", "a", "A", "7", "blank"].map(oneHot);
+  writeFileSync(files.modelPath, constantLogitsOnnxModel("pixels", logits));
+  writeFileSync(files.charsetPath, JSON.stringify(charset));
+  return files;
+}
+
+function withDirectory(run: (directory: string) => Promise<void>) {
+  return async () => {
+    const directory = mkdtempSync(join(tmpdir(), "octopusbeak-ddddocr-"));
+    try {
+      await run(directory);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+}
+
+test("the recognizer feeds the session's own input name and decodes its output", withDirectory(async (directory) => {
+  const recognizer = createDdddocrRecognizer(modelFiles(directory, MODEL_CHARSET));
+  const image = syntheticPng(6, 12, 8);
+  const [alphanumeric, digits] = await Promise.all([
+    recognizer.recognize(image, "alphanumeric"),
+    recognizer.recognize(image, "digits"),
+  ]);
+  assert.equal(alphanumeric.text, "1A7");
+  assert.equal(digits.text, "17");
+  for (const recognition of [alphanumeric, digits]) {
+    assert.equal(recognition.confidence, Math.min(...recognition.characterConfidences));
+    assert.ok(recognition.confidence > 0.99);
+  }
+}));
+
+test("a charset that does not match the model's classes is refused", withDirectory(async (directory) => {
+  const recognizer = createDdddocrRecognizer(modelFiles(directory, MODEL_CHARSET.slice(0, -1)));
+  await assert.rejects(recognizer.recognize(syntheticPng(2, 4, 4), "digits"), /8 classes for a charset of 7/);
+}));
+
+test("a charset file that is not a JSON array of strings is refused", withDirectory(async (directory) => {
+  const files = modelFiles(directory, MODEL_CHARSET);
+  writeFileSync(files.charsetPath, JSON.stringify({ charset: MODEL_CHARSET }));
+  await assert.rejects(
+    createDdddocrRecognizer(files).recognize(syntheticPng(2, 4, 4), "digits"),
+    /JSON array of strings/,
+  );
+}));
+
+test("a failed model load is retried on the next recognition", withDirectory(async (directory) => {
+  const files = { modelPath: join(directory, "late.onnx"), charsetPath: modelFiles(directory, MODEL_CHARSET).charsetPath };
+  const recognizer = createDdddocrRecognizer(files);
+  await assert.rejects(recognizer.recognize(syntheticPng(2, 4, 4), "digits"), { code: "ENOENT" });
+  writeFileSync(files.modelPath, readFileSync(join(directory, "model.onnx")));
+  assert.equal((await recognizer.recognize(syntheticPng(2, 4, 4), "digits")).text, "17");
+}));

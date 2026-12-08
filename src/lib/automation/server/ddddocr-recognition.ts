@@ -1,12 +1,24 @@
+import { readFile } from "node:fs/promises";
 import { PNG } from "pngjs";
+import type { InferenceSession } from "onnxruntime-web";
 import type { ChallengeCharacterSet } from "../human-assistance.ts";
 import { normalizeCaptchaText } from "./text-captcha-solver.ts";
+
+/** A ddddocr OCR model and the JSON charset (an array of strings) its output classes index. */
+export type DdddocrModelFiles = {
+  modelPath: string;
+  charsetPath: string;
+};
 
 export type DdddocrRecognition = {
   text: string;
   /** The lowest character confidence; 0 when nothing was read. */
   confidence: number;
   characterConfidences: number[];
+};
+
+export type DdddocrRecognizer = {
+  recognize(image: Buffer, charset: ChallengeCharacterSet): Promise<DdddocrRecognition>;
 };
 
 /**
@@ -356,5 +368,84 @@ export function decodeConstrained(probabilities: FrameProbabilities, groups: Sym
     text: symbols.join(""),
     confidence: characterConfidences.length > 0 ? Math.min(...characterConfidences) : 0,
     characterConfidences,
+  };
+}
+
+type LoadedModel = {
+  ort: typeof import("onnxruntime-web");
+  session: InferenceSession;
+  groups: Record<ChallengeCharacterSet, SymbolGroups>;
+  classes: number;
+};
+
+async function readModelCharset(charsetPath: string): Promise<string[]> {
+  const parsed: unknown = JSON.parse(await readFile(charsetPath, "utf8"));
+  if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
+    throw new Error("A ddddocr charset file must hold a JSON array of strings.");
+  }
+  return parsed;
+}
+
+async function loadModel(files: DdddocrModelFiles): Promise<LoadedModel> {
+  const [ort, model, modelCharset] = await Promise.all([
+    import("onnxruntime-web"),
+    readFile(files.modelPath),
+    readModelCharset(files.charsetPath),
+  ]);
+  ort.env.wasm.numThreads = 1;
+  const session = await ort.InferenceSession.create(
+    new Uint8Array(model.buffer, model.byteOffset, model.byteLength),
+    { executionProviders: ["wasm"], logSeverityLevel: 3 },
+  );
+  return {
+    ort,
+    session,
+    groups: {
+      digits: ddddocrSymbolGroups(modelCharset, "digits"),
+      alphanumeric: ddddocrSymbolGroups(modelCharset, "alphanumeric"),
+    },
+    classes: modelCharset.length,
+  };
+}
+
+async function classProbabilities(model: LoadedModel, image: Buffer): Promise<FrameProbabilities> {
+  const input = preprocessDdddocrImage(image);
+  const [inputName] = model.session.inputNames;
+  const [outputName] = model.session.outputNames;
+  if (!inputName || !outputName) throw new Error("The ddddocr model must declare an input and an output.");
+  const outputs = await model.session.run({
+    [inputName]: new model.ort.Tensor("float32", input.data, [1, 1, input.height, input.width]),
+  });
+  const output = outputs[outputName]!;
+  const classes = output.dims.at(-1);
+  if (output.type !== "float32" || classes !== model.classes) {
+    throw new Error(
+      `The ddddocr model returned ${output.type} output with ${classes} classes for a charset of ${model.classes}.`,
+    );
+  }
+  return softmaxFrames(output.data as Float32Array, classes);
+}
+
+/**
+ * The on-device ddddocr recognizer. Its ONNX session loads on the first
+ * recognition and stays for the recognizer's lifetime. Each run executes
+ * synchronously in this thread's WebAssembly instance and blocks its event loop.
+ */
+export function createDdddocrRecognizer(files: DdddocrModelFiles): DdddocrRecognizer {
+  let loaded: Promise<LoadedModel> | null = null;
+
+  function model(): Promise<LoadedModel> {
+    loaded ??= loadModel(files).catch((error: unknown) => {
+      loaded = null;
+      throw error;
+    });
+    return loaded;
+  }
+
+  return {
+    async recognize(image, charset) {
+      const current = await model();
+      return decodeConstrained(await classProbabilities(current, image), current.groups[charset]);
+    },
   };
 }
