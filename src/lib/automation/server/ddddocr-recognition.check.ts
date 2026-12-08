@@ -272,8 +272,11 @@ const ANSWER_SYMBOLS: Record<ChallengeCharacterSet, string> = {
   alphanumeric: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
 };
 
-test("the shipped charset can read every symbol of each answer charset", () => {
+test("the shipped charset is exactly the blank and the 62 ASCII letters and digits, so it reads every answer symbol", () => {
   const charset: string[] = JSON.parse(readFileSync(ddddocrModelFiles(SHIPPED_MODELS).charsetPath, "utf8"));
+  assert.equal(charset[0], "", "the blank stays at index 0");
+  assert.deepEqual([...charset.slice(1)].sort(), [..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"].sort(),
+    "a lost case changes answers even though every answer symbol still has a class");
   for (const answerCharset of CHALLENGE_CHARACTER_SETS) {
     const symbols = ddddocrSymbolGroups(charset, answerCharset).map(({ symbol }) => symbol).join("");
     assert.equal(symbols, ANSWER_SYMBOLS[answerCharset], `${answerCharset} needs the model to keep these classes`);

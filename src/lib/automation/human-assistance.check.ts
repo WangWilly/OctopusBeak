@@ -86,6 +86,14 @@ test("a ddddocr strategy carries no other field, and a Tesseract strategy carrie
   }
 });
 
+test("a strategy key set to undefined counts as absent, as the optional types allow", () => {
+  const contract = createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
+    { recognizer: "ddddocr", imagePreprocessing: undefined },
+    { imagePreprocessing: [], ocrOutputStage: undefined },
+  ] } as unknown as HumanAssistanceContractInput, 1);
+  assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }, { imagePreprocessing: [] }]);
+});
+
 test("the strategy type rejects mixed and retired recognizer fields at compile time", () => {
   const mixed: readonly CaptchaOcrAttemptStrategy[] = [
     // @ts-expect-error A ddddocr strategy cannot carry a Tesseract setting.

@@ -481,7 +481,8 @@ export function createHumanAssistanceContract(
           `Invalid human assistance contract: unknown OCR attempt recognizer ${String(recognizer)}.`,
         );
       }
-      const settings = Object.keys(strategy).filter((key) => key !== "recognizer");
+      // A key set to undefined is the same as an absent one, as the optional types treat it.
+      const settings = Object.keys(strategy).filter((key) => key !== "recognizer" && (strategy as Record<string, unknown>)[key] !== undefined);
       const unknownSetting = settings.find((key) => !TESSERACT_OCR_ATTEMPT_SETTINGS.includes(key));
       if (strategy.recognizer === "ddddocr") {
         if (settings.length > 0) {
