@@ -60,6 +60,8 @@ const augustTransitUnbilled = row("2026/08/15", "Synthetic Transit", "45", { sta
 const augustTransitBilled = row("2026/08/15", "SYNTHETIC TRANSIT TPE", "46", { status: "billed", period: "2026-08" });
 const augustOtherCardBilled = row("2026/08/15", "Synthetic Parking", "60", { status: "billed", period: "2026-08" }, otherCard);
 const augustOtherCardTaxi = row("2026/08/10", "Synthetic Taxi", "200", { status: "unbilled" }, otherCard);
+// A card-verification charge too small to round to one New Taiwan dollar.
+const augustCardCheck = { ...row("2026/08/18", "Synthetic Card Check", "0", { status: "unbilled" }), foreignCurrency: "USD", foreignAmount: "0.01" };
 
 const settled = (period: string, cycleStart: string, cycleEnd: string, dueDate: string, balance: string) => ({
   period, cycleStart, cycleEnd, issueDate: cycleEnd, dueDate, currency: "TWD", balance, minimumPayment: "10",
@@ -170,6 +172,15 @@ test("a cancelled unbilled authorization is withdrawn, not recorded as cancelled
     const third = await commitPGliteCanonicalCreditCardCapture(store, command("vanished-3", "2026/08/22", [julyCoffee, julyBooks]));
     assert.equal(third.withdrawnTransactionCount, 0, "a withdrawn member is no longer expected");
     assert.deepEqual(await transitions(store, "withdrawn"), ["Synthetic Hotel Deposit"]);
+  });
+});
+
+test("a zero-value row moves no money, so it is left out and the rest of the capture commits", async () => {
+  await withStore(async (store) => {
+    await commitPGliteCanonicalCreditCardCapture(store, command("zero-1", "2026/08/20", [julyCoffee, julyBooks, augustCardCheck]));
+    assert.deepEqual(await current(store), ["Synthetic Books", "Synthetic Coffee"]);
+    const next = await commitPGliteCanonicalCreditCardCapture(store, command("zero-2", "2026/08/21", [julyCoffee, julyBooks]));
+    assert.equal(next.withdrawnTransactionCount, 0, "a row that was never admitted is never withdrawn");
   });
 });
 
