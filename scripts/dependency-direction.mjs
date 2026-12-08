@@ -12,7 +12,6 @@ export const SERVER_ONLY_PACKAGES = Object.freeze([
   "playwright",
   "playwright-core",
   "@electric-sql/pglite",
-  "tesseract.js",
   "sherpa-onnx-node",
   "mpg123-decoder",
   "onnxruntime-web",
