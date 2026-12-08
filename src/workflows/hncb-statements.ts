@@ -47,8 +47,10 @@ import { collectHncbCreditCards, playwrightHncbCardPages } from "./hncb-credit-c
 import { signIn, type FormPlan } from "./sign-in.ts";
 import { admitDeposit, stageCanonicalDeposits, type DepositAdmission } from "./canonical-deposit-staging.ts";
 
-const BANK_ENTRY_URL =
+export const HNCB_ENTRY_URL =
   "https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private";
+
+export const HNCB_CAPTCHA_IMAGE_SELECTOR = "#code_Cap";
 
 const hncbInputSchema = z.object({
   accountFilters: z.array(z.string()).default([]),
@@ -283,7 +285,7 @@ function normalizedPathname(pathname: string): string {
  */
 export function isHncbLoginEntryUrl(url: string): boolean {
   try {
-    const expected = new URL(BANK_ENTRY_URL);
+    const expected = new URL(HNCB_ENTRY_URL);
     const actual = new URL(url);
     return (
       actual.origin === expected.origin &&
@@ -301,7 +303,7 @@ async function fillLoginForm(
 ): Promise<void> {
   const { page } = scope;
   if (!isHncbLoginEntryUrl(page.url()))
-    await scope.withSignal((signal) => page.goto(BANK_ENTRY_URL, { waitUntil: "domcontentloaded", signal }));
+    await scope.withSignal((signal) => page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal }));
   await scope.withSignal((signal) => page.locator("#USERIDTEXT").fill(credentials.hncb_user_id, { signal }));
   await scope.withSignal((signal) => page.locator("#NICKNAME").fill(credentials.hncb_account, { signal }));
   await scope.withSignal((signal) => page.locator("#password").fill(credentials.hncb_password, { signal }));
@@ -338,7 +340,7 @@ export function hncbCaptchaAssistanceStage(
       id: "captcha-image",
       label: "CAPTCHA image",
       semanticId: "hncb.login.captcha-image",
-      locator: page.locator("#code_Cap"),
+      locator: page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR),
     },
     completion: { mode: "inline", targetIds: ["captcha-input"] },
     focus: {

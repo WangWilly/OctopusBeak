@@ -297,7 +297,7 @@ async function waitForLoginFrame(
  * has observed the authenticated state. In particular, do not activate a
  * deposit/card/loan menu or resolve a protected href while unauthenticated.
  */
-async function openFubonLoginForm(scope: FrameScope): Promise<void> {
+export async function openFubonLoginForm(scope: FrameScope): Promise<void> {
   const { page } = scope;
   await scope.withSignal((signal) => page.goto(FUBON_ENTRY_URL, { waitUntil: "domcontentloaded", signal }));
   if (hasFubonDuplicateLoginTerminal(page)) {

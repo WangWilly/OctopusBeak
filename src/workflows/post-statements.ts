@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  POST_CAPTCHA_IMAGE_SELECTOR,
   POST_CAPTCHA_INPUT_SELECTOR,
   POST_CAPTCHA_INPUT_SEMANTIC_ID,
   POST_CAPTCHA_STAGE_ID,
@@ -37,7 +38,7 @@ import type { VerificationStage } from "../lib/automation/verification-stage.ts"
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
 import { isRecord } from "./json-record.ts";
 
-const HOME_URL = "https://ipost.post.gov.tw/pst/home.html";
+export const POST_HOME_URL = "https://ipost.post.gov.tw/pst/home.html";
 const INDEX_URL = "https://ipost.post.gov.tw/pst/index.html";
 const DISPATCHER_PATH = "/pst/EsoafDispatcher";
 
@@ -266,7 +267,7 @@ export function postCaptchaAssistanceStage(
       id: "captcha-image",
       label: "CAPTCHA image",
       semanticId: "post.login.captcha-image",
-      locator: page.locator(".codes_img img:visible").first(),
+      locator: page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(),
     },
     completion: { mode: "inline", targetIds: ["captcha-input"] },
     focus: {
@@ -324,7 +325,7 @@ export function postSignInPlan(credentials: PostCredentials): FormPlan {
     fill: async (scope) => {
       const { page } = scope;
       if (!postLoginEntryUrl(page.url()))
-        await scope.withSignal((signal) => page.goto(HOME_URL, { waitUntil: "domcontentloaded", signal }));
+        await scope.withSignal((signal) => page.goto(POST_HOME_URL, { waitUntil: "domcontentloaded", signal }));
       await scope.withSignal((signal) =>
         page.locator("#cifID").waitFor({ state: "visible", timeout: 60_000, signal }));
       await dismissPostNotice(scope);
@@ -367,7 +368,7 @@ export function postSignInPlan(credentials: PostCredentials): FormPlan {
 export function postLoginEntryUrl(href: string): boolean {
   try {
     const current = new URL(href);
-    const entry = new URL(HOME_URL);
+    const entry = new URL(POST_HOME_URL);
     return (
       current.origin === entry.origin && current.pathname === entry.pathname
     );
