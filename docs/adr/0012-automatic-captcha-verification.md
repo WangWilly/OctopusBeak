@@ -1,6 +1,6 @@
 # Automatic CAPTCHA verification (solve + judge)
 
-Status: accepted; human actor superseded by [ADR 0039](0039-solver-only-verification.md)
+Status: accepted; human actor superseded by [ADR 0039](0039-solver-only-verification.md); its local OCR model is the ddddocr recognizer alone since [ADR 0166](0166-the-local-solver-reads-text-captchas-with-ddddocr-only.md)
 
 ADR 0039 removed the development-only `human` Verification Actor, its `LIBRETTO_CLOUD_*_VERIFICATION_ACTOR` overrides, and Assist. `solver` is the only actor, in every build. The text below records the original two-actor decision. Its solver rules, the confidence threshold, privacy, and fail-closed behavior remain in force.
 
