@@ -240,13 +240,11 @@ function billTrades(response: CathayPreviewResponse, bill: Bill): readonly Trade
       const amount = exactDecimal(trade.amount, `${field} amount`);
       const currency = currencyCode(trade.currency, `${field} currency`, CURRENCY_ALIASES);
       if (currency !== "TWD") fail("unexpected-response", `${field} names ${currency} inside the NT-dollar bill`);
+      const consumeDate = day(text(trade.consumeDate, `${field} consumeDate`), `${field} consumeDate`);
+      const description = optionalText(trade.transDesc);
+      // A zero amount moves no money, so the trade is left out, but only after its other fields pass.
       if (isZeroDecimal(amount)) return [];
-      return [{
-        statementKey: bill.billingPeriod,
-        consumeDate: day(text(trade.consumeDate, `${field} consumeDate`), `${field} consumeDate`),
-        amount,
-        description: optionalText(trade.transDesc),
-      }];
+      return [{ statementKey: bill.billingPeriod, consumeDate, amount, description }];
     });
   });
 }
