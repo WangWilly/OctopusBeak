@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { PNG } from "pngjs";
 import type { InferenceSession } from "onnxruntime-web";
 import type { ChallengeCharacterSet } from "../human-assistance.ts";
-import { normalizeCaptchaText } from "./text-captcha-solver.ts";
+import { normalizeCaptchaText } from "./captcha-text.ts";
 
 /** A ddddocr OCR model and the JSON charset (an array of strings) its output classes index. */
 export type DdddocrModelFiles = {

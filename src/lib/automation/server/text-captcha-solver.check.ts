@@ -7,7 +7,6 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   createTesseractWorker,
   meanSymbolConfidence,
-  normalizeCaptchaText,
   TESSERACT_CACHE_PATH,
   tesseractPageSegmentationMode,
   tesseractWhitelist,
@@ -58,16 +57,6 @@ test("an empty OCR result yields a zero-confidence answer", async () => {
     challengeKind: "text-captcha",
   });
   assert.deepEqual(result, { answer: "", confidence: 0 });
-});
-
-test("normalizeCaptchaText keeps only alphanumeric characters, uppercased", () => {
-  assert.equal(normalizeCaptchaText("aB1-2 c\n"), "AB12C");
-  assert.equal(normalizeCaptchaText(""), "");
-  assert.equal(normalizeCaptchaText("!@#$"), "");
-});
-
-test("normalizeCaptchaText enforces a digits-only answer for digit challenges", () => {
-  assert.equal(normalizeCaptchaText("2O-3 eight", "digits"), "23");
 });
 
 test("tesseractWhitelist maps a named set to tesseract's whitelist string", () => {

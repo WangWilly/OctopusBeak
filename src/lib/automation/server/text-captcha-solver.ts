@@ -11,6 +11,7 @@ import type {
 } from "../human-assistance.ts";
 import type { VerificationSolver, VerificationSolverResult } from "./verification-solver.ts";
 import { preprocessCaptchaImage } from "./captcha-preprocess.ts";
+import { normalizeCaptchaText } from "./captcha-text.ts";
 import { recognizeRakutenCharacters } from "./character-captcha.ts";
 
 export type TextRecognitionEngine = {
@@ -52,14 +53,6 @@ export function meanSymbolConfidence(page: Page): number | null {
   if (confidences.length === 0) return null;
   return confidences.reduce((sum, confidence) => sum + confidence, 0) /
     confidences.length;
-}
-
-export function normalizeCaptchaText(
-  text: string,
-  charset: ChallengeCharacterSet = "alphanumeric",
-): string {
-  if (charset === "digits") return text.replace(/[^0-9]/g, "");
-  return text.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
 
 function clampConfidence(value: number): number {

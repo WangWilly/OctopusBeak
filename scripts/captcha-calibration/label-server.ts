@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { normalizeCaptchaText } from "../../src/lib/automation/server/text-captcha-solver.ts";
+import { normalizeCaptchaText } from "../../src/lib/automation/server/captcha-text.ts";
 import { preprocessCaptchaImage } from "../../src/lib/automation/server/captcha-preprocess.ts";
 import type { CalibrationBankSpec } from "./banks.ts";
 import {
