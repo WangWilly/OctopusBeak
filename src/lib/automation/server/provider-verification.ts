@@ -8,10 +8,21 @@ import {
   SINOPAC_CAPTCHA_NATURAL_WIDTH,
 } from "../sinopac-captcha.ts";
 import {
+  POST_CAPTCHA_IMAGE_SELECTOR,
+  POST_CAPTCHA_IMAGE_SEMANTIC_ID,
   POST_CAPTCHA_INPUT_SELECTOR,
   POST_CAPTCHA_INPUT_SEMANTIC_ID,
+  POST_CAPTCHA_NATURAL_HEIGHT,
+  POST_CAPTCHA_NATURAL_WIDTH,
   POST_CAPTCHA_STAGE_ID,
 } from "../post-captcha.ts";
+import {
+  HNCB_CAPTCHA_IMAGE_SELECTOR,
+  HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
+  HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
+  HNCB_CAPTCHA_NATURAL_HEIGHT,
+  HNCB_CAPTCHA_NATURAL_WIDTH,
+} from "../hncb-captcha.ts";
 import {
   YUANTA_TRADE_AUDIO_PATH,
   YUANTA_TRADE_AUDIO_SEMANTIC_ID,
@@ -162,6 +173,18 @@ function sinopacCaptchaContract(contract: HumanAssistanceContract) {
   ) && contract.challengeImageRegion?.semanticId === SINOPAC_CAPTCHA_IMAGE_SEMANTIC_ID;
 }
 
+function hncbCaptchaContract(contract: HumanAssistanceContract) {
+  return contract.targets.some(
+    (target) => target.semanticId === HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
+  ) && contract.challengeImageRegion?.semanticId === HNCB_CAPTCHA_IMAGE_SEMANTIC_ID;
+}
+
+function postCaptchaContract(contract: HumanAssistanceContract) {
+  return contract.stageId === POST_CAPTCHA_STAGE_ID
+    && contract.targets.some((target) => target.semanticId === POST_CAPTCHA_INPUT_SEMANTIC_ID)
+    && contract.challengeImageRegion?.semanticId === POST_CAPTCHA_IMAGE_SEMANTIC_ID;
+}
+
 function yuantaBankCaptchaContract(contract: HumanAssistanceContract) {
   return contract.targets.some(
     (target) => target.semanticId === YUANTA_BANK_CAPTCHA_INPUT_SEMANTIC_ID,
@@ -243,11 +266,13 @@ async function resolveYuantaCaptchaImage(
   };
 }
 
-async function resolveSinopacCaptchaImage(
+/** The one visible image `selector` matches in the page's top document. */
+async function resolvePageCaptchaImage(
   page: ViewerPageAccess,
-  _contract: HumanAssistanceContract,
+  selector: string,
+  markerKey: string,
 ): Promise<CaptchaImageDescriptor | null> {
-  const images = page.locator(SINOPAC_CAPTCHA_IMAGE_SELECTOR);
+  const images = page.locator(selector);
   const count = await images.count().catch(() => 0);
   if (count !== 1) return null;
   const image = images.first();
@@ -262,7 +287,7 @@ async function resolveSinopacCaptchaImage(
     pageUrl,
     frameUrl: pageUrl,
     frameName: "top",
-    markerKey: "__octopusBeakSinopacCaptchaPageMarker",
+    markerKey,
     scope: page,
   };
 }
@@ -324,9 +349,23 @@ function createAdapters(
   const sinopacSourceOwner = createLoadedCaptchaSourceOwner({
     id: SINOPAC_CAPTCHA_IMAGE_SEMANTIC_ID,
     withPage,
-    resolveImage: resolveSinopacCaptchaImage,
+    resolveImage: (page) => resolvePageCaptchaImage(page, SINOPAC_CAPTCHA_IMAGE_SELECTOR, "__octopusBeakSinopacCaptchaPageMarker"),
     naturalWidth: SINOPAC_CAPTCHA_NATURAL_WIDTH,
     naturalHeight: SINOPAC_CAPTCHA_NATURAL_HEIGHT,
+  });
+  const hncbSourceOwner = createLoadedCaptchaSourceOwner({
+    id: HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
+    withPage,
+    resolveImage: (page) => resolvePageCaptchaImage(page, HNCB_CAPTCHA_IMAGE_SELECTOR, "__octopusBeakHncbCaptchaPageMarker"),
+    naturalWidth: HNCB_CAPTCHA_NATURAL_WIDTH,
+    naturalHeight: HNCB_CAPTCHA_NATURAL_HEIGHT,
+  });
+  const postSourceOwner = createLoadedCaptchaSourceOwner({
+    id: POST_CAPTCHA_IMAGE_SEMANTIC_ID,
+    withPage,
+    resolveImage: (page) => resolvePageCaptchaImage(page, POST_CAPTCHA_IMAGE_SELECTOR, "__octopusBeakPostCaptchaPageMarker"),
+    naturalWidth: POST_CAPTCHA_NATURAL_WIDTH,
+    naturalHeight: POST_CAPTCHA_NATURAL_HEIGHT,
   });
   const yuantaSourceOwner = createLoadedCaptchaSourceOwner({
     id: YUANTA_BANK_CAPTCHA_IMAGE_SEMANTIC_ID,
@@ -336,6 +375,12 @@ function createAdapters(
   return [
     {
       id: "post",
+      capabilityOwner: {
+        id: postSourceOwner.id,
+        capabilities: ["challenge-image"],
+        owns: postCaptchaContract,
+        sourceOwner: postSourceOwner,
+      },
       owns: contract => contract.stageId === POST_CAPTCHA_STAGE_ID
         && contract.targets.some(target => target.semanticId === POST_CAPTCHA_INPUT_SEMANTIC_ID),
       inspectCompletion: async () => false,
@@ -370,6 +415,17 @@ function createAdapters(
       owns: (contract) => contract.targets.some(
         (target) => target.semanticId === FUBON_CAPTCHA_INPUT_SEMANTIC_ID,
       ),
+      inspectCompletion: async () => false,
+    },
+    {
+      id: "hncb",
+      capabilityOwner: {
+        id: hncbSourceOwner.id,
+        capabilities: ["challenge-image"],
+        owns: hncbCaptchaContract,
+        sourceOwner: hncbSourceOwner,
+      },
+      owns: (contract) => contract.targets.some((target) => target.semanticId === HNCB_CAPTCHA_INPUT_SEMANTIC_ID),
       inspectCompletion: async () => false,
     },
     {

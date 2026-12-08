@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   POST_CAPTCHA_IMAGE_SELECTOR,
+  POST_CAPTCHA_IMAGE_SEMANTIC_ID,
   POST_CAPTCHA_INPUT_SELECTOR,
   POST_CAPTCHA_INPUT_SEMANTIC_ID,
   POST_CAPTCHA_STAGE_ID,
@@ -266,7 +267,7 @@ export function postCaptchaAssistanceStage(
     challengeImageRegion: {
       id: "captcha-image",
       label: "CAPTCHA image",
-      semanticId: "post.login.captcha-image",
+      semanticId: POST_CAPTCHA_IMAGE_SEMANTIC_ID,
       locator: page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(),
     },
     completion: { mode: "inline", targetIds: ["captcha-input"] },

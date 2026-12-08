@@ -5,8 +5,17 @@ import {
   FUBON_CAPTCHA_NATURAL_HEIGHT,
   FUBON_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/fubon-captcha.ts";
+import {
+  HNCB_CAPTCHA_IMAGE_SELECTOR,
+  HNCB_CAPTCHA_NATURAL_HEIGHT,
+  HNCB_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/hncb-captcha.ts";
 import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
-import { POST_CAPTCHA_IMAGE_SELECTOR } from "../../src/lib/automation/post-captcha.ts";
+import {
+  POST_CAPTCHA_IMAGE_SELECTOR,
+  POST_CAPTCHA_NATURAL_HEIGHT,
+  POST_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/post-captcha.ts";
 import {
   SINOPAC_CAPTCHA_IMAGE_SELECTOR,
   SINOPAC_CAPTCHA_NATURAL_HEIGHT,
@@ -29,7 +38,7 @@ import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-so
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
-import { HNCB_CAPTCHA_IMAGE_SELECTOR, HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
+import { HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
 import { POST_HOME_URL } from "../../src/workflows/post-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
@@ -210,22 +219,20 @@ async function captureSinopac(browser: WorkflowBrowserPort, signal: AbortSignal)
   });
 }
 
-/** Production screenshots the image's CSS box (80x30) because HNCB has no source owner; the corpus keeps the natural pixels. */
 async function captureHncb(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
   return browser.withPage(async (page) => {
     await page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
-    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal) };
+    const size = { width: HNCB_CAPTCHA_NATURAL_WIDTH, height: HNCB_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal, size) };
   });
 }
 
-/**
- * Production screenshots the image's CSS box (200x45) because Post has no source owner; the corpus keeps the natural
- * pixels. The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open.
- */
+/** The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open. */
 async function capturePost(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
   return browser.withPage(async (page) => {
     await page.goto(POST_HOME_URL, { waitUntil: "domcontentloaded", signal });
-    return { image: await naturalSizePng(page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(), "Chunghwa Post", signal) };
+    const size = { width: POST_CAPTCHA_NATURAL_WIDTH, height: POST_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(), "Chunghwa Post", signal, size) };
   });
 }
 
