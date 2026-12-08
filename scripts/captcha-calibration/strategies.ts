@@ -3,6 +3,7 @@ import {
   CAPTCHA_OCR_PAGE_SEGMENTATION_MODES,
   DDDDOCR_MODELS,
   type CaptchaOcrAttemptStrategy,
+  type DdddocrModel,
 } from "../../src/lib/automation/human-assistance.ts";
 
 export type CalibrationStrategy = Readonly<{ label: string; strategy: CaptchaOcrAttemptStrategy }>;
@@ -24,3 +25,24 @@ export const STRATEGY_GRID: readonly CalibrationStrategy[] = [...PREPROCESSING_O
     label: `rec=ddddocr-${ddddocrModel}`,
     strategy: { recognizer: "ddddocr", ddddocrModel },
   }))];
+
+/** The recognizer a strategy runs: Tesseract, or one ddddocr model. */
+export type CalibrationEngine = "tesseract" | `ddddocr-${DdddocrModel}`;
+
+export const CALIBRATION_ENGINES: readonly CalibrationEngine[] = [
+  "tesseract",
+  ...DDDDOCR_MODELS.map((model) => `ddddocr-${model}` as const),
+];
+
+export function isCalibrationEngine(value: string): value is CalibrationEngine {
+  return (CALIBRATION_ENGINES as readonly string[]).includes(value);
+}
+
+export function engineOf({ strategy }: CalibrationStrategy): CalibrationEngine {
+  return strategy.recognizer === "ddddocr" ? `ddddocr-${strategy.ddddocrModel}` : "tesseract";
+}
+
+/** The strategy grid restricted to one engine, in grid order. */
+export function engineGrid(engine: CalibrationEngine): readonly CalibrationStrategy[] {
+  return STRATEGY_GRID.filter((strategy) => engineOf(strategy) === engine);
+}

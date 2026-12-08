@@ -8,7 +8,7 @@ import {
   formatEvaluation,
   wilsonUpperBound,
 } from "./evaluate.ts";
-import { STRATEGY_GRID } from "./strategies.ts";
+import { CALIBRATION_ENGINES, engineGrid, STRATEGY_GRID } from "./strategies.ts";
 
 const [A, B, C] = STRATEGY_GRID;
 const GRID = [A, B, C];
@@ -128,6 +128,17 @@ test("agreement-only appears once per strategy set and every pair and triple is 
   const pairs = size * (size - 1) / 2;
   const triples = size * (size - 1) * (size - 2) / 6;
   assert.equal(configurations().length, size * 12 + (pairs + triples) * (12 + 1 + 12));
+});
+
+test("each engine's grid holds only its own strategies, and the engines partition the grid", () => {
+  const tesseract = engineGrid("tesseract");
+  assert.ok(tesseract.every(({ strategy }) => strategy.recognizer === undefined));
+  assert.ok(tesseract.some(({ strategy }) => strategy.ocrCharacterSegmentation === "rakuten-four-slots"), "the four-slot pipeline runs Tesseract");
+  assert.deepEqual(engineGrid("ddddocr-common").map(({ label }) => label), ["rec=ddddocr-common"]);
+  assert.deepEqual(engineGrid("ddddocr-common-old").map(({ label }) => label), ["rec=ddddocr-common-old"]);
+  const labels = CALIBRATION_ENGINES.flatMap((engine) => engineGrid(engine).map(({ label }) => label));
+  assert.deepEqual([...labels].sort(), STRATEGY_GRID.map(({ label }) => label).sort());
+  assert.equal(configurations(engineGrid("ddddocr-common")).length, 12, "one strategy has only its confidence-only thresholds");
 });
 
 function recommendationRows() {
