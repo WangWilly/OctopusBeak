@@ -21,7 +21,6 @@ import {
 import {
   statementGridQueryShortfalls,
   statementGridZeroValueRowCounts,
-  type CreditCardStatementGridBucket,
   type CreditCardStatementGridShortfall,
 } from "../ledger/canonical/credit-card-query-inventory.ts";
 import type {
@@ -1507,6 +1506,36 @@ function summarizeFubonForeignEvidence(
   };
 }
 
+/** The grid a row was served in, and the billing status that grid implies. */
+function fubonGridPlacement(
+  row: CsvRow,
+): Pick<FubonCreditCardCaptureInput["transactions"][number], "billingStatus" | "queryBucket"> {
+  const queriedPeriod = collapseSourceWhitespace(row.statement_period);
+  if (!queriedPeriod) throw new Error("Fubon credit-card row is missing its queried statement period.");
+  return {
+    billingStatus: row.statement_period === "unbilled" ? "unbilled" : "billed",
+    queryBucket: queriedPeriod === "unbilled"
+      ? { kind: "unbilled" }
+      : { kind: "statement", period: queriedPeriod },
+  };
+}
+
+/**
+ * A row whose TWD amount is exactly zero moves no money, so it has no
+ * direction and is left out of the capture. Its other fields are checked as an
+ * admitted row's are, so an unsupported value still cancels the capture.
+ */
+function isZeroValueRow(row: CsvRow): boolean {
+  const booked = exactFubonAmount(row.twd_amount ?? "", "booked amount");
+  if (!/^[+-]?0+(?:\.0+)?$/u.test(booked.signed)) return false;
+  isoFubonDate(row.consume_date ?? "", "consume date");
+  isoFubonDate(row.posting_date ?? "", "posting date");
+  fubonForeignEvidenceForRow(row);
+  if (!collapseSourceWhitespace(row.description))
+    throw new Error("Fubon credit-card row is missing its transaction description.");
+  return true;
+}
+
 function canonicalTransactionForRow(
   row: CsvRow,
   instrumentKey: string,
@@ -1517,14 +1546,8 @@ function canonicalTransactionForRow(
   const consumeDate = isoFubonDate(row.consume_date ?? "", "consume date");
   const postingDate = isoFubonDate(row.posting_date ?? "", "posting date");
   const booked = exactFubonAmount(row.twd_amount ?? "", "booked amount");
-  if (/^[+-]?0(?:\.0+)?$/u.test(booked.signed))
-    throw new Error("Fubon zero-value credit-card rows cannot establish direction.");
   const foreignEvidence = fubonForeignEvidenceForRow(row);
-  const queriedPeriod = collapseSourceWhitespace(row.statement_period);
-  if (!queriedPeriod) throw new Error("Fubon credit-card row is missing its queried statement period.");
-  const queryBucket: CreditCardStatementGridBucket = queriedPeriod === "unbilled"
-    ? { kind: "unbilled" }
-    : { kind: "statement", period: queriedPeriod };
+  const { billingStatus, queryBucket } = fubonGridPlacement(row);
   const sourceRecordKey = fubonCanonicalDigest("fubon-credit-row-v2", [
     statementKey,
     sourceScopeKey ?? null,
@@ -1551,19 +1574,17 @@ function canonicalTransactionForRow(
     foreignCurrency: foreignEvidence.foreignCurrency,
     foreignAmount: foreignEvidence.foreignAmount?.amount ?? null,
     description: collapseSourceWhitespace(row.description),
-    billingStatus: row.statement_period === "unbilled" ? "unbilled" : "billed",
+    billingStatus,
     queryBucket,
     ...(statementKey ? { statementKey } : {}),
     ...(sourceScopeKey ? { sourceScopeKey } : {}),
   };
 }
 
-function instrumentForRows(
-  instrumentKey: string,
+function instrumentRoleForRows(
   cardKey: string,
   rows: readonly CsvRow[],
-  evidenceSourceRecordKey: string,
-): FubonCreditCardCaptureInput["instruments"][number] {
+): FubonCreditCardCaptureInput["instruments"][number]["role"] {
   const roles = new Set<FubonCreditCardCaptureInput["instruments"][number]["role"]>();
   for (const row of rows) {
     const label = collapseSourceWhitespace(row.card_label);
@@ -1576,7 +1597,16 @@ function instrumentForRows(
     throw new Error(
       `Fubon card ${cardKey} lacks one unambiguous source-evidenced instrument role.`,
     );
-  const role = [...roles][0]!;
+  return [...roles][0]!;
+}
+
+function instrumentForRows(
+  instrumentKey: string,
+  cardKey: string,
+  rows: readonly CsvRow[],
+  evidenceSourceRecordKey: string,
+): FubonCreditCardCaptureInput["instruments"][number] {
+  const role = instrumentRoleForRows(cardKey, rows);
   return {
     instrumentKey,
     cardMask: /^\d{4}$/u.test(cardKey) ? `****${cardKey}` : undefined,
@@ -1861,6 +1891,8 @@ export function buildFubonCanonicalCreditCardCaptures(options: {
     rows.some((row) => !/^\d{4}$/u.test(cardKeyForRow(row))),
   ))
     throw new Error("Fubon canonical admission requires an explicit four-digit card key for every row.");
+  const zeroValueRows = new Set(allRows.filter(isZeroValueRow));
+  const admittedRows = allRows.filter((row) => !zeroValueRows.has(row));
 
   const identityInput: FubonCreditCardCaptureInput["identity"] =
     {
@@ -1893,7 +1925,7 @@ export function buildFubonCanonicalCreditCardCaptures(options: {
   const periodRanks = new Map(
     orderedSummaries.map((summary, index) => [summary.period, index]),
   );
-  const transactionDescriptors = allRows.map((row, inputIndex) => {
+  const transactionDescriptors = admittedRows.map((row, inputIndex) => {
     const groupKey = rowsByInstrument.rowGroupKeys.get(row);
     const instrumentKey = groupKey ? instrumentKeys.get(groupKey) : undefined;
     if (!instrumentKey) throw new Error("Fubon transaction card instrument is missing.");
@@ -2045,15 +2077,18 @@ export function buildFubonCanonicalCreditCardCaptures(options: {
       options.unbilledRows.length,
     ),
   ];
-  const instruments = [...rowsByInstrument.groups.entries()].map(([groupKey, rows]) => {
+  const instruments = [...rowsByInstrument.groups.entries()].flatMap(([groupKey, rows]) => {
     const instrumentKey = instrumentKeys.get(groupKey)!;
     const cardKey = cardKeyForRow(rows[0]!);
     const firstTransaction = transactions.find(
       (transaction) => transaction.instrumentKey === instrumentKey,
     );
-    if (!firstTransaction)
-      throw new Error("Fubon card instrument lacks a transaction role evidence row.");
-    return instrumentForRows(instrumentKey, cardKey, rows, firstTransaction.sourceRecordKey);
+    if (firstTransaction)
+      return [instrumentForRows(instrumentKey, cardKey, rows, firstTransaction.sourceRecordKey)];
+    // A card whose only rows are zero-value is not listed, but its rows still
+    // have to name one role.
+    instrumentRoleForRows(cardKey, rows);
+    return [];
   });
   const capture: FubonCreditCardCaptureInput = {
     captureId: `${options.captureId}:${fubonCanonicalDigest(
@@ -2074,7 +2109,11 @@ export function buildFubonCanonicalCreditCardCaptures(options: {
         periodRowCounts,
         unbilledRowCount: options.unbilledRows.length,
         recordCount: transactions.length,
-        zeroValueRowCounts: statementGridZeroValueRowCounts(FUBON_STATEMENT_GRID, capturedPeriods, []),
+        zeroValueRowCounts: statementGridZeroValueRowCounts(
+          FUBON_STATEMENT_GRID,
+          capturedPeriods,
+          [...zeroValueRows].map(fubonGridPlacement),
+        ),
         settledSummaryEvidencePresent: true,
         grids,
       },

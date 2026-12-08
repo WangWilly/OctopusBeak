@@ -973,7 +973,6 @@ export function isAdmittedFubonCreditCardCapture(
   return value !== null && typeof value === "object" && VALIDATED_CAPTURES.has(value);
 }
 
-export const admitFubonCreditCardCaptureEvidence = admitFubonCreditCardCapture;
 export const isValidatedFubonCreditCardCapture = isAdmittedFubonCreditCardCapture;
 
 function opaqueFubonSpineToken(label: string, value: unknown): `sha256:${string}` {

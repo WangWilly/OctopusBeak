@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import {
+  admitFubonCreditCardCapture,
+  FubonCreditCardAdmissionError,
+} from "../ledger/canonical/fubon-credit-card-admission.ts";
 import { createTestPGlite } from "../ledger/pglite/baseline-test-template.ts";
 import { commitPGliteCanonicalCreditCardCapture } from "../ledger/pglite/credit-card.ts";
 import { PGliteStore } from "../ledger/pglite/transaction.ts";
@@ -204,4 +208,17 @@ test("a grid count that does not account for the zero-value row is still rejecte
     const miscounted = grids.map((grid, gridIndex) => gridIndex === index ? { ...grid, sourceDeclaredRowCount: declared } : grid);
     assert.throws(() => build(statementRows, unbilledRows, miscounted), /drifted/u, `grid ${index} declaring ${declared} rows`);
   }
+});
+
+test("admission rejects zero-value counts that do not account for the rows left out", () => {
+  const capture = build([coffee, books, billedCardCheck], [refund, unbilledCardCheck]);
+  assert.deepEqual(capture.scope.completeness.zeroValueRowCounts, [1, 0, 0, 0, 0, 0, 1]);
+  const readmit = (zeroValueRowCounts: readonly number[]) => admitFubonCreditCardCapture({
+    ...capture,
+    scope: { ...capture.scope, completeness: { ...capture.scope.completeness, zeroValueRowCounts } },
+    statements: capture.statements.map((statement) => ({ ...statement, minimumPayment: statement.minimumPayment ?? undefined })),
+  });
+  assert.equal(readmit([1, 0, 0, 0, 0, 0, 1]).transactions.length, 3);
+  for (const counts of [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 2], [2, 0, 0, 0, 0, 0, 1], [0, 1, 0, 0, 0, 0, 1]])
+    assert.throws(() => readmit(counts), FubonCreditCardAdmissionError, counts.join(","));
 });
