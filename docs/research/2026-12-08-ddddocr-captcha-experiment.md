@@ -2,7 +2,7 @@
 
 Evidence recorded on 2026-12-08. The corpora are private and outside the repository at `~/OctopusBeakCalibration/<bank>`. The maintainer labelled every image by hand. No agent assigned a label or opened an image. The scripts reported counts. Six disagreements went to the maintainer, who corrected four labels, as Label review describes. No bank request or sign-in was sent.
 
-[On-device recognizers for the text-CAPTCHA solver](2026-12-08-on-device-captcha-recognizers.md) lists ddddocr as the only CAPTCHA-trained candidate. This experiment measures it.
+[On-device recognizers for the text-CAPTCHA solver](2026-12-08-on-device-captcha-recognizers.md) lists ddddocr as the only CAPTCHA-trained candidate. This experiment measures it on the nine corpora the maintainer labelled.
 
 ## Setup
 
@@ -21,6 +21,7 @@ Evidence recorded on 2026-12-08. The corpora are private and outside the reposit
 | Rakuten | 183 | 49.7% | 169 / 176 | 89.6% / 96.7% | 87.1% (2.3%) | 92.7% (1.5%) |
 | O-Bank | 60 | 40.0% | 51 / 52 | 48.3% / 68.3% | 51.5% (4.5%) | 71.6% (4.0%) |
 | Next Bank image | 60 | no configuration passes | 45 / 49 | 35.0% / 43.3% | 33.0% (7.9%) | 47.3% (5.3%) |
+| Yuanta Bank | 80 | no configuration passes | 69 / 69 | 65.0% / 73.8% | 65.9% (3.9%) | 73.7% (2.9%) |
 | KGI | 122 | 95.1% | 121 / 121 | 100% / 100% | 98.3% (0.7%) | 98.2% (0.0%) |
 | First Bank | 62 | 91.9% | 62 / 62 | 100% / 100% | 97.4% (0.0%) | 97.1% (0.0%) |
 | Taishin | 60 | 98.3% | 60 / 60 | 100% / 100% | 97.1% (0.0%) | 97.0% (0.0%) |
@@ -28,11 +29,13 @@ Evidence recorded on 2026-12-08. The corpora are private and outside the reposit
 
 The weak Tesseract families gain the most. Mega rises from 28.5% to about 96%, Rakuten from 49.7% to about 93%, and O-Bank from 40% to about 72%. The strong families stay at or near full coverage.
 
+The Yuanta Bank stage declares no in-page refresh, so a round ends after one challenge whether its answer is wrong or missing. Its shipped plan, replayed from the cached Tesseract candidates, submits an answer for 65 of 80 images, and 14 of those are wrong, so 51 of 80 rounds would succeed. The replay covers the plan's two `remove-interference-lines` strategies at confidence 0.9. Its third strategy, grayscale output without preprocessing, is not in the cache. ddddocr reads 69 of 80 correctly with either model.
+
 The Wilson 95% upper bounds of the false-accept rate at the in-sample gate are 4.5% (KGI) to 15.5% (Next Bank). The samples are too small to show a true rate below 2%, which is also true of the Tesseract families.
 
 ## Findings
 
-- `common.onnx` is better on Rakuten, O-Bank, and Next Bank. `common_old.onnx` is better on Mega. Neither model is better everywhere.
+- `common.onnx` is better on Rakuten, O-Bank, Next Bank, and Yuanta Bank. `common_old.onnx` is better on Mega. Neither model is better everywhere.
 - ddddocr's own `confidence` is the mean of the highest probability over every frame, blank frames included. With it, no threshold passes the gate on O-Bank or Next Bank, and Mega's in-sample coverage falls to 89% with `common_old.onnx`. The minimum character probability of the constrained decoding is the usable signal.
 - ddddocr's `set_ranges` drops characters outside the range after choosing the best character from its 8,210-symbol set. It does not choose within the range. The constrained decoding chooses within the range, and it gives equal or more exact answers on every bank.
 - Accepting whenever the two models give the same answer, with no threshold, accepts 80% to 100% of each corpus. It accepted 7 wrong answers on O-Bank and 4 on Next Bank, so model agreement alone is not a safe acceptance rule.
@@ -44,6 +47,5 @@ On six images, both models and the recommended Tesseract configuration gave the 
 ## Limits
 
 - The Python package is the reference. The App would run a TypeScript port on `onnxruntime-web`, which needs its own per-image parity check against these results.
-- Yuanta Bank is not included. Its 80 captures have no confirmed labels yet.
 - No live sign-in has submitted a ddddocr answer.
 - The Tesseract strategy grid for Rakuten, KGI, and First Bank includes bank-specific foreground extraction. ddddocr used the raw image.
