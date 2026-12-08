@@ -282,9 +282,71 @@ test("a missing currency fails the product before its write", async () => {
   failsBeforeWrite(await run({ "/twrbm-card/qu041/010": () => ok({ allItems: [{ ...REALTIME[1], isDoubleCoinCard: true }] }) }), /missing-currency/u, "a dual-currency authorization without a currency");
 });
 
-test("a malformed or zero amount fails the product before its write", async () => {
+test("a malformed amount fails the product before its write", async () => {
   failsBeforeWrite(await run({ "/twrbm-card/qu002/010": () => billsBody({ billed: [{ purchaseDt: "090126", ntAmt: "12a", cardNoSuffixFour: "1111" }] }) }), /malformed-amount/u, "a malformed bill row");
-  failsBeforeWrite(await run({ "/twrbm-card/qu041/010": () => ok({ allItems: [{ ...REALTIME[0], txnAmt: "0" }] }) }), /malformed-amount/u, "a zero authorization");
+});
+
+// A card-verification charge too small to round to one dollar, on a card that no other row names.
+const ZERO_BILLED = { purchaseDt: "091226", postingDt: "091326", description: "卡片驗證", ntAmt: "0", cardNoSuffixFour: "4444" };
+const ZERO_UNBILLED = { purchaseDt: "20261007", postingDt: "20261008", description: "卡片驗證", purchaseAmt: "0.00", cardNoSuffixFour: "4444" };
+const ZERO_REALTIME = { txnDate: "20261016", txnAmt: "-0", merchName: "CARD CHECK", cardNoSuffixFour: "4444" };
+const BILLED_TWD = [
+  { purchaseDt: "090126", postingDt: "090326", description: "全聯", ntAmt: "500", cardNoSuffixFour: "1111", authCode: "A11111" },
+  { purchaseDt: "000000", postingDt: "091026", description: "繳款", ntAmt: "-8000" },
+];
+
+function cardFeeds(billed: readonly unknown[], unbilled: readonly unknown[], realtime: readonly unknown[]): Record<string, ResourceRoute> {
+  return {
+    "/twrbm-card/qu002/010": () => billsBody({ billed: [...billed] }),
+    "/twrbm-card/qu006/011": ({ rqData }) => {
+      const rows = rqData.curCode === "TWD" ? unbilled : [];
+      return ok({ allItems: rows, displayPaging: false, totalRow: String(rows.length) });
+    },
+    "/twrbm-card/qu041/010": () => ok({ allItems: realtime, displayPaging: false, totalRow: String(realtime.length) }),
+  };
+}
+
+test("a zero-value card row is left out, and every other row, card, direction, and balance stays as it was", async () => {
+  const collections: Array<[string, readonly unknown[], readonly unknown[], readonly unknown[]]> = [
+    ["both signs", BILLED_TWD, UNBILLED_TWD, REALTIME],
+    ["one sign", [BILLED_TWD[0]], [UNBILLED_TWD[0]], REALTIME],
+  ];
+  for (const [name, billed, unbilled, realtime] of collections) {
+    const without = credit((await run(cardFeeds(billed, unbilled, realtime))).writes);
+    const withZero = credit((await run(cardFeeds([ZERO_BILLED, ...billed], [ZERO_UNBILLED, ...unbilled], [ZERO_REALTIME, ...realtime]))).writes);
+    assert.deepEqual(withZero, without, name);
+  }
+});
+
+test("a zero-value card row with an unsupported field, or a malformed amount, still fails the product", async () => {
+  const cases: Array<[string, Record<string, ResourceRoute>, RegExp]> = [
+    ["a billed row without a date", cardFeeds([{ ...ZERO_BILLED, purchaseDt: "000000", postingDt: "" }], [], []), /unexpected-response.*no purchase or posting date/u],
+    ["an unbilled row without a calendar date", cardFeeds([], [{ ...ZERO_UNBILLED, purchaseDt: "20261399", postingDt: "" }], []), /unexpected-response.*no purchase or posting date/u],
+    ["an authorization at no clock time", cardFeeds([], [], [{ ...ZERO_REALTIME, txnDateTime: "2026/10/16 25:00:00" }]), /unexpected-response.*not a time/u],
+    ["an authorization without a currency code", cardFeeds([], [], [{ ...ZERO_REALTIME, curCode: "" }]), /missing-currency/u],
+    ["a dual-currency authorization without a currency", cardFeeds([], [], [{ ...ZERO_REALTIME, isDoubleCoinCard: true }]), /missing-currency/u],
+    ["a billed amount that is not a decimal", cardFeeds([{ ...ZERO_BILLED, ntAmt: "0e0" }], [], []), /malformed-amount/u],
+    ["an empty unbilled amount", cardFeeds([], [{ ...ZERO_UNBILLED, purchaseAmt: "" }], []), /malformed-amount/u],
+    ["an authorization amount that is not a decimal", cardFeeds([], [], [{ ...ZERO_REALTIME, txnAmt: "0.0.0" }]), /malformed-amount/u],
+  ];
+  for (const [name, overrides, reason] of cases) failsBeforeWrite(await run(overrides), reason, name);
+});
+
+test("a zero-value card row still counts toward its list's totalRow, so a missing row is still caught", async () => {
+  const listed = (totalRow: string) => ({ "/twrbm-card/qu041/010": () => ok({ allItems: [ZERO_REALTIME, REALTIME[0]], displayPaging: false, totalRow }) });
+  const counted = credit((await run(listed("2"))).writes);
+  assert.deepEqual(counted.accounts[0]!.purchases.filter((row) => row.posting.status === "pending").map((row) => row.description), ["7-ELEVEN"]);
+  failsBeforeWrite(await run(listed("3")), /incomplete-data.*2 of 3/u, "a list missing a real row");
+  failsBeforeWrite(await run(listed("1")), /incomplete-data.*2 of 1/u, "a row count that leaves the zero-value row out");
+  const paged = (second: readonly unknown[]) => ({
+    "/twrbm-card/qu006/011": ({ rqData }: Envelope) => ok(rqData.curCode === "TWD"
+      ? { allItems: [ZERO_UNBILLED], displayPaging: "Y", pageCount: "1", totalRow: "2" }
+      : { allItems: [], displayPaging: false }),
+    "/twrbm-card/qu006/015": () => ok({ allItems: second }),
+  });
+  const pagedOk = credit((await run(paged([UNBILLED_TWD[0]]))).writes);
+  assert.deepEqual(pagedOk.accounts[0]!.purchases.filter((row) => row.posting.status === "posted" && row.posting.billing === "unbilled").map((row) => row.description), ["誠品"]);
+  failsBeforeWrite(await run(paged([])), /incomplete-data.*1 of 2/u, "a paged list whose second page lost its row");
 });
 
 test("a missing balance operand fails the product instead of writing zero", async () => {
