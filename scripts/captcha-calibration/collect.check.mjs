@@ -218,6 +218,26 @@ function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
+function postSite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "ipost.post.gov.tw" || method !== "GET") return null;
+    if (url.pathname === "/pst/home.html") {
+      return html(`<html><body>
+        <div id="tab1"><input id="cifID"><div id="userID_1_Input"><input></div><div id="userPWD_1_Input"><input type="password"></div>
+          <input name="captcha" type="tel" maxlength="4">
+          <div class="codes_img"><img width="200" height="45"><a href="#" class="codes_replace">更換</a></div>
+          <div class="loginbtn"><a>登入</a></div></div>
+        <div style="position: fixed; inset: 0; background: #fffc"><button class="css_btn_class" ng-click="closeBox()">關閉</button></div>
+        <script>${beforeImage}.finally(() => { document.querySelector(".codes_img img").src = "jcaptcha?uuid=1"; });</script>
+      </body></html>`);
+    }
+    if (url.pathname === "/pst/jcaptcha") {
+      return { status: 200, contentType: isPng(image) ? "image/png" : "image/jpeg", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function obankSite(image) {
   return (method, url, body) => {
     if (url.host !== "www.o-bank.com") return null;
@@ -292,6 +312,7 @@ const BANK_CASES = [
   { bank: "fubon", inputFormat: "patterned PNG", site: fubonSite, image: () => patternPng(158, 30), size: [158, 30], mediaType: "image/png", exactPixels: true },
   { bank: "sinopac", inputFormat: "patterned PNG", site: sinopacSite, image: () => patternPng(120, 40), size: [120, 40], mediaType: "image/png", exactPixels: true },
   { bank: "hncb", inputFormat: "patterned PNG", site: hncbSite, image: () => patternPng(100, 50), size: [100, 50], mediaType: "image/png", exactPixels: true },
+  { bank: "post", inputFormat: "patterned PNG", site: postSite, image: () => patternPng(142, 48), size: [142, 48], mediaType: "image/png", exactPixels: true },
 ];
 
 for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
@@ -348,6 +369,13 @@ for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat
   });
 }
 
+function esoafBody(txnCode, bizCode) {
+  return JSON.stringify({
+    header: { InputVOClass: "com.systex.jbranch.app.server.post.login.LOGINInputVO", TxnCode: txnCode, BizCode: bizCode, StampTime: true, BranchID: "000" },
+    body: { pageCount: 50 },
+  });
+}
+
 const DENIED_CASES = [
   { bank: "taishin", rule: "taishin-login", path: "/TIBNetBank/svc/web/login/login",
     site: async (beforeImage) => taishinSite(solidPng(90, 35), { beforeImage }) },
@@ -361,6 +389,8 @@ const DENIED_CASES = [
     site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
   { bank: "hncb", rule: "hncb-netbank-post", path: "/netbank/servlet/TrxDispatcher", body: "trx=com.lb.wibc.trx.Login&state=login&TrxCaptchaKey=0000",
     site: async (beforeImage) => hncbSite(patternPng(100, 50), { beforeImage }) },
+  { bank: "post", rule: "post-esoaf-transaction", path: "/pst/EsoafDispatcher", body: esoafBody("LOGIN", "loginInquire"),
+    site: async (beforeImage) => postSite(patternPng(142, 48), { beforeImage }) },
 ];
 
 for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
@@ -426,6 +456,17 @@ test("hncb: the sign-in post is denied while the login page's Login.json lookup 
     assert.equal(post(path), "hncb-netbank-post", `${path} is denied`);
   assert.equal(post("/netbank/pages/jsp/Login/html/Login.json"), null, "the login page's Login.json lookup is allowed");
   assert.equal(deniedRule("hncb", "netbank.hncb.com.tw", "GET", "/netbank/servlet/TrxDispatcher"), null, "the login page itself is a GET");
+});
+
+test("post: the sign-in transaction is denied while the home page's own transactions are allowed", () => {
+  const post = (path, body) => deniedRule("post", "ipost.post.gov.tw", "POST", path, body);
+  for (const [txn, biz] of [["I18N", "inquireAll"], ["LOGIN", "getPublicKey"], ["LOGIN", "getHomeAnnouncement"], ["SITEMAP", "inquireInfoConfList"],
+    ["ANNOUNCEMENT", "getAdvertise"], ["ANNOUNCEMENT", "getAnnouncement"], ["CMFPG000", "getServerTime"]])
+    assert.equal(post("/pst/EsoafDispatcher", esoafBody(txn, biz)), null, `${txn}/${biz} is allowed`);
+  for (const [txn, biz] of [["LOGIN", "loginInquire"], ["LOGIN", "getServerTime"], ["CMFPG000", "getPublicKey"]])
+    assert.equal(post("/pst/EsoafDispatcher", esoafBody(txn, biz)), "post-esoaf-transaction", `${txn}/${biz} is denied`);
+  assert.equal(post("/pst/EsoafDispatcher", "x"), "post-esoaf-transaction");
+  assert.equal(post("/pst/SessionServlet", "x"), "post-pst-post");
 });
 
 for (const { bank: id, site, size } of [

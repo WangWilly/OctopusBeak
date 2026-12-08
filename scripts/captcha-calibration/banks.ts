@@ -6,6 +6,7 @@ import {
   FUBON_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/fubon-captcha.ts";
 import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
+import { POST_CAPTCHA_IMAGE_SELECTOR } from "../../src/lib/automation/post-captcha.ts";
 import {
   SINOPAC_CAPTCHA_IMAGE_SELECTOR,
   SINOPAC_CAPTCHA_NATURAL_HEIGHT,
@@ -29,10 +30,11 @@ import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workf
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
 import { HNCB_CAPTCHA_IMAGE_SELECTOR, HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
+import { POST_HOME_URL } from "../../src/workflows/post-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb", "post"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -214,6 +216,32 @@ async function captureHncb(browser: WorkflowBrowserPort, signal: AbortSignal): P
   });
 }
 
+/**
+ * Production screenshots the image's CSS box (200x45) because Post has no source owner; the corpus keeps the natural
+ * pixels. The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open.
+ */
+async function capturePost(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
+  return browser.withPage(async (page) => {
+    await page.goto(POST_HOME_URL, { waitUntil: "domcontentloaded", signal });
+    return { image: await naturalSizePng(page.locator(POST_CAPTCHA_IMAGE_SELECTOR).first(), "Chunghwa Post", signal) };
+  });
+}
+
+/** The EsoafDispatcher transactions iPost's home page sends before sign-in, as TxnCode and BizCode pairs. */
+const POST_PRE_LOGIN_TRANSACTIONS = [
+  ["I18N", "inquireAll"],
+  ["LOGIN", "getPublicKey"],
+  ["LOGIN", "getHomeAnnouncement"],
+  ["SITEMAP", "inquireInfoConfList"],
+  ["ANNOUNCEMENT", "getAdvertise"],
+  ["ANNOUNCEMENT", "getAnnouncement"],
+  ["CMFPG000", "getServerTime"],
+] as const;
+
+const POST_PRE_LOGIN_TRANSACTION = new RegExp(`^(?![\\s\\S]*"TxnCode":"(?:${
+  POST_PRE_LOGIN_TRANSACTIONS.map(([txn, biz]) => `${txn}","BizCode":"${biz}`).join("|")
+})")`, "u");
+
 export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, CalibrationBankSpec>> = {
   mega: {
     id: "mega",
@@ -352,5 +380,20 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // The page's only POST before sign-in is its Login.json lookup; sign-in posts LoginForm to /netbank/servlet/TrxDispatcher.
     denyRules: [{ name: "hncb-netbank-post", method: "POST", path: /^\/netbank\/(?!pages\/jsp\/Login\/html\/Login\.json$)/u }],
     capture: captureHncb,
+  },
+  post: {
+    id: "post",
+    displayName: "Chunghwa Post",
+    charset: "digits",
+    // postCaptchaAssistanceStage expectedAnswerLength.
+    declaredLength: { value: 4, authority: "source" },
+    method: "calibration-reader",
+    preprocessing: ["remove-interference-lines"],
+    // Sign-in is the LOGIN/loginInquire transaction, so every other transaction and every other POST under /pst/ is denied.
+    denyRules: [
+      { name: "post-esoaf-transaction", method: "POST", path: /^\/pst\/EsoafDispatcher$/u, body: POST_PRE_LOGIN_TRANSACTION },
+      { name: "post-pst-post", method: "POST", path: /^\/pst\/(?!EsoafDispatcher$)/u },
+    ],
+    capture: capturePost,
   },
 };
