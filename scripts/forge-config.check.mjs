@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -182,6 +182,30 @@ test("Forge keeps only the onnxruntime-web files its Node entry loads, and they 
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("Forge drops onnxruntime-web's unused dependencies, which no other production package needs", async () => {
+  const lock = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8")).packages;
+  const production = Object.entries(lock).filter(([path, meta]) => path.startsWith("node_modules/") && !meta.dev);
+  const rules = forgeConfig.packagerConfig.ignore.filter((rule) => rule instanceof RegExp);
+  const dropped = production
+    .map(([path]) => path.slice("node_modules/".length))
+    .filter((name) => rules.some((rule) => rule.test(`/node_modules/${name}/package.json`)));
+  assert.deepEqual(dropped.filter((name) => !name.startsWith("@protobufjs/")).sort(), [
+    "@types/node", "flatbuffers", "guid-typescript", "long", "platform", "protobufjs", "undici-types",
+  ]);
+  assert.ok(dropped.some((name) => name.startsWith("@protobufjs/")), "protobufjs helpers are dropped");
+  for (const name of dropped) {
+    const dependents = production
+      .filter(([, meta]) => name in { ...meta.dependencies, ...meta.optionalDependencies, ...meta.peerDependencies })
+      .map(([path]) => path.slice("node_modules/".length));
+    assert.deepEqual(
+      dependents.filter((dependent) => dependent !== "onnxruntime-web" && !dropped.includes(dependent)),
+      [],
+      `${name} is needed only inside onnxruntime-web's dependencies`,
+    );
+  }
+  assert.deepEqual(await packagedFilesUnder(dropped), [], "none of their files are packaged");
 });
 
 test("Forge DMG uses the OctopusBeak volume icon and branded drag-to-install window", () => {

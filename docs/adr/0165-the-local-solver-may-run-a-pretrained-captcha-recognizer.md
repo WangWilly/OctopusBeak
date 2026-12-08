@@ -2,7 +2,7 @@
 
 Status: accepted
 
-The Local Verification Solver read text CAPTCHAs only with Tesseract, because no suitable neural recognizer existed when its scope was set. Tesseract plans cover under half of the Mega, Rakuten, O-Bank, and Yuanta Bank challenges at the `evaluate` gate. ddddocr's `common_old.onnx` and `common.onnx` (MIT) were trained on generated CAPTCHAs and need no labels. Under cross-validation they covered about 96% of Mega, 93% of Rakuten, 72% of O-Bank, and 74% of Yuanta Bank ([experiment](../research/2026-12-08-ddddocr-captcha-experiment.md)).
+The Local Verification Solver read text CAPTCHAs only with Tesseract, because no suitable neural recognizer existed when its scope was set. Tesseract plans cover under half of the Mega, Rakuten, O-Bank, and Yuanta Bank challenges at the `evaluate` gate. ddddocr's `common_old.onnx` and `common.onnx` (MIT) were trained on generated CAPTCHAs and need no labels. At the in-sample `evaluate` gate they covered 100% of Mega, 96.7% of Rakuten, 68.3% of O-Bank, and 73.8% of Yuanta Bank. Under cross-validation, the held-out false-accept rate stayed at or below 2% on Mega and Rakuten and reached 2.9% on Yuanta Bank and 4.0% on O-Bank ([experiment](../research/2026-12-08-ddddocr-captcha-experiment.md)).
 
 ## Decision
 
@@ -12,7 +12,7 @@ The Local Verification Solver may bundle a Pretrained CAPTCHA Recognizer next to
 - The answer comes from greedy CTC restricted to the challenge's charset. Its Solve Confidence is the lowest character probability. ddddocr's own confidence averages over blank frames and does not separate right from wrong answers.
 - One recognition blocks its thread for about 30 to 70 ms, so the solver must not run it on the Electron main thread.
 - Each CAPTCHA family picks Tesseract strategies, recognizer models, or both by calibration against the maintainer's labels, under the same `evaluate` gate.
-- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository, and the packaged App includes a model only once a family's plan uses it.
+- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository. A Forge ignore rule keeps each model out of the packaged App until a family's plan uses it.
 
 Models trained on a provider's own challenges and general-purpose heavyweight OCR stay out of the local solver. They remain in the Remote Verification Solver's scope.
 
