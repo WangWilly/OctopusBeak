@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { constantLogitsOnnxModel } from "../../src/lib/automation/server/ddddocr-check-support.ts";
-import { ddddocrModelFiles } from "../../src/lib/automation/server/ddddocr-recognition.ts";
+import { createDdddocrRecognizer, ddddocrModelFiles } from "../../src/lib/automation/server/ddddocr-recognition.ts";
 import { CALIBRATION_BANK_SPECS } from "./banks.ts";
-import { DDDDOCR_MODEL_DIRECTORY, ddddocrRecognizers, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
+import { DDDDOCR_MODEL_DIRECTORY, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
 import { STRATEGY_GRID } from "./strategies.ts";
 import { temporaryCorpus } from "./check-fixtures.mjs";
 
@@ -86,7 +86,10 @@ test("a prelabel rerun adds each ddddocr model's candidate to existing entries a
       two: { confirmed: unreadable },
     },
   });
-  const ddddocr = ddddocrRecognizers(await syntheticDdddocrModels({ common: "12345", "common-old": "54321" }));
+  const models = await syntheticDdddocrModels({ common: "12345", "common-old": "54321" });
+  // The synthetic files are not the shipped ones, so they load without the shipped digests.
+  const ddddocr = Object.fromEntries(["common", "common-old"].map((model) =>
+    [model, createDdddocrRecognizer({ ...ddddocrModelFiles(models, model), sha256: undefined })]));
   await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine: fakeEngine(), ddddocr });
 
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
@@ -109,10 +112,11 @@ test("a prelabel rerun adds each ddddocr model's candidate to existing entries a
 test("each ddddocr model reads its own file and charset from the repository", async () => {
   for (const [model, stem] of [["common", "common"], ["common-old", "common_old"]]) {
     const files = ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY, model);
-    assert.deepEqual(files, {
+    assert.deepEqual({ modelPath: files.modelPath, charsetPath: files.charsetPath }, {
       modelPath: join(DDDDOCR_MODEL_DIRECTORY, `${stem}.onnx`),
       charsetPath: join(DDDDOCR_MODEL_DIRECTORY, `${stem}.charset.json`),
     });
+    assert.match(`${files.sha256.model} ${files.sha256.charset}`, /^[0-9a-f]{64} [0-9a-f]{64}$/, "both files are pinned");
     await access(files.modelPath);
     await access(files.charsetPath);
   }

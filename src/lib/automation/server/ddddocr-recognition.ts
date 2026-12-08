@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
@@ -5,21 +6,46 @@ import type { InferenceSession } from "onnxruntime-web";
 import type { ChallengeCharacterSet, DdddocrModel } from "../human-assistance.ts";
 import { normalizeCaptchaText } from "./captcha-text.ts";
 
-/** A ddddocr OCR model and the JSON charset (an array of strings) its output classes index. */
+/**
+ * A ddddocr OCR model and the JSON charset (an array of strings) its output
+ * classes index. With digests, loading refuses files that are not that pair:
+ * both shipped charsets have 8210 entries, so a class count cannot tell them apart.
+ */
 export type DdddocrModelFiles = {
   modelPath: string;
   charsetPath: string;
+  sha256?: { model: string; charset: string };
 };
 
-const DDDDOCR_MODEL_FILE_STEMS: Record<DdddocrModel, string> = {
-  common: "common",
-  "common-old": "common_old",
+const DDDDOCR_SHIPPED_FILES: Record<DdddocrModel, { stem: string; sha256: { model: string; charset: string } }> = {
+  common: {
+    stem: "common",
+    sha256: {
+      model: "33b5cd351ee94e73a6bf8fa18c415ed8b819b3ffd342e267c30d8ad8334e34e8",
+      charset: "11b671485343fdae79ae8cf90889dc5a6e9bc1a8c4baa69a2f2ae0dd61fea6f9",
+    },
+  },
+  "common-old": {
+    stem: "common_old",
+    sha256: {
+      model: "b8f2ad9cbc1f2e3922a6cb9459e30824e7e2467f3fb4fd61420640e34ea0bf68",
+      charset: "342d871c34fd467420cd39b58a4624b505da53114e77a69b43b48b8a3ee1b24d",
+    },
+  },
 };
 
 /** A model's files in a folder laid out like `models/ddddocr`, which keeps ddddocr's own file names. */
 export function ddddocrModelFiles(directory: string, model: DdddocrModel): DdddocrModelFiles {
-  const stem = DDDDOCR_MODEL_FILE_STEMS[model];
-  return { modelPath: join(directory, `${stem}.onnx`), charsetPath: join(directory, `${stem}.charset.json`) };
+  const { stem, sha256 } = DDDDOCR_SHIPPED_FILES[model];
+  return { modelPath: join(directory, `${stem}.onnx`), charsetPath: join(directory, `${stem}.charset.json`), sha256 };
+}
+
+function assertDigest(bytes: Uint8Array, expected: string | undefined, path: string): void {
+  if (expected === undefined) return;
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== expected) {
+    throw new Error(`${path} has SHA-256 ${actual}, not the ${expected} its ddddocr model pairing expects.`);
+  }
 }
 
 export type DdddocrRecognition = {
@@ -390,8 +416,10 @@ type LoadedModel = {
   classes: number;
 };
 
-async function readModelCharset(charsetPath: string): Promise<string[]> {
-  const parsed: unknown = JSON.parse(await readFile(charsetPath, "utf8"));
+async function readModelCharset(charsetPath: string, sha256: string | undefined): Promise<string[]> {
+  const bytes = await readFile(charsetPath);
+  assertDigest(bytes, sha256, charsetPath);
+  const parsed: unknown = JSON.parse(bytes.toString("utf8"));
   if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
     throw new Error("A ddddocr charset file must hold a JSON array of strings.");
   }
@@ -402,8 +430,9 @@ async function loadModel(files: DdddocrModelFiles): Promise<LoadedModel> {
   const [ort, model, modelCharset] = await Promise.all([
     import("onnxruntime-web"),
     readFile(files.modelPath),
-    readModelCharset(files.charsetPath),
+    readModelCharset(files.charsetPath, files.sha256?.charset),
   ]);
+  assertDigest(model, files.sha256?.model, files.modelPath);
   ort.env.wasm.numThreads = 1;
   const session = await ort.InferenceSession.create(
     new Uint8Array(model.buffer, model.byteOffset, model.byteLength),
