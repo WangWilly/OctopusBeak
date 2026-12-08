@@ -1122,7 +1122,7 @@ The automated producer behind a `solver` Verification Actor, which reads a verif
 _Avoid_: Workflow-side solver, generic input scanner
 
 **Local verification solver**:
-The first-release client-resident Verification Solver. It may preserve source-image fidelity, apply deterministic provider-declared preprocessing, and generate candidates with the bundled Tesseract OCR runtime, a local vision runtime, and a local speech recogniser, but it does not ship provider-trained models, custom neural recognizers, PaddleOCR, or another heavyweight OCR runtime. When those lightweight methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
+The first-release client-resident Verification Solver. It may preserve source-image fidelity, apply deterministic provider-declared preprocessing, and generate candidates with the bundled Tesseract OCR runtime and a local speech recogniser, but it does not ship provider-trained models, custom neural recognizers, PaddleOCR, or another heavyweight OCR runtime. When those lightweight methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
 _Avoid_: Client-side provider model, client-side fine-tuning runtime
 
 **Remote verification solver**:
