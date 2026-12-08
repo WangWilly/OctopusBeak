@@ -758,7 +758,7 @@ const freezeDeep = <T>(value: T, seen = new WeakSet<object>()): T => {
   return Object.freeze(value);
 };
 
-export function admitEsunCreditCardCapture(
+function admitEsunCreditCardCapture(
   capture: EsunCreditCardCaptureInput,
 ): EsunCreditCardValidatedCapture {
   if (capture === null || typeof capture !== "object")
@@ -903,7 +903,6 @@ export function isAdmittedEsunCreditCardCapture(
   return value !== null && typeof value === "object" && VALIDATED_CAPTURES.has(value);
 }
 
-export const admitEsunCreditCardCaptureEvidence = admitEsunCreditCardCapture;
 export const isValidatedEsunCreditCardCapture = isAdmittedEsunCreditCardCapture;
 
 function normalizeSourceRowDate(value: string): string {
@@ -945,6 +944,21 @@ function sourceRowForeignEvidence(row: EsunCreditCardSourceRow): {
     currency: currency(foreignCurrency, "Foreign currency"),
     amount: exactAmount(foreignAmount, "Foreign amount"),
   };
+}
+
+/**
+ * A row whose TWD amount is exactly zero moves no money, so it has no
+ * direction and is left out of the capture. Its other fields are checked as an
+ * admitted row's are, so an unsupported value still cancels the capture.
+ */
+function isZeroValueRow(row: EsunCreditCardSourceRow): boolean {
+  if (signedAmount(row.twdAmount, "TWD amount").sign !== "zero") return false;
+  normalizeSourceRowDate(row.consumeDate);
+  sourceRowBillingStatus(row);
+  sourceRowForeignEvidence(row);
+  currency(row.paymentCurrency || "TWD", "Payment currency");
+  text(row.description, "Transaction description");
+  return true;
 }
 
 function sourceRowBaseIdentity(
@@ -1148,9 +1162,8 @@ export function buildEsunCanonicalCreditCardCapture(
     ...options.statementRows,
     ...(options.unbilledRows ?? []),
   ];
-  const allRows = sourceRows.filter((row) => signedAmount(row.twdAmount, "TWD amount").sign !== "zero");
   const instrumentsByKey = new Map<string, `${number}${number}${number}${number}`>();
-  for (const row of allRows) {
+  for (const row of sourceRows) {
     const instrumentKey = text(row.instrumentKey, "Card instrument key");
     if (!/^esun_instrument_[A-Za-z0-9_-]{20,}$/u.test(instrumentKey))
       fail("E.SUN source row requires an opaque projected instrument key.");
@@ -1160,9 +1173,14 @@ export function buildEsunCanonicalCreditCardCapture(
       fail("E.SUN projected instrument identity conflicts with its display mask.");
     instrumentsByKey.set(instrumentKey, cardKey);
   }
+  const admittedRows = sourceRows.filter((row) => !isZeroValueRow(row));
+  const admittedInstrumentKeys = new Set(admittedRows.map((row) => text(row.instrumentKey, "Card instrument key")));
+  for (const instrumentKey of [...instrumentsByKey.keys()]) {
+    if (!admittedInstrumentKeys.has(instrumentKey)) instrumentsByKey.delete(instrumentKey);
+  }
   const startDate = sourceDate(options.startDate, "Capture start date");
   const endDate = sourceDate(options.endDate, "Capture end date");
-  const descriptors = allRows.map((row, inputIndex) => {
+  const descriptors = admittedRows.map((row, inputIndex) => {
     const cardKey = sourceRowCardKey(row);
     const instrumentKey = text(row.instrumentKey, "Card instrument key");
     return {
@@ -1278,7 +1296,7 @@ export function buildEsunCanonicalCreditCardCapture(
         billedRowCount: billedRows.length,
         unbilledRowCount: unbilledRows.length,
         recordCount: transactions.length,
-        zeroValueRowCount: sourceRows.length - allRows.length,
+        zeroValueRowCount: sourceRows.length - admittedRows.length,
         cardRowCounts,
         settledSummaryEvidencePresent: statements.length > 0,
       },

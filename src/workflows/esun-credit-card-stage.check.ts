@@ -3,6 +3,7 @@ import test from "node:test";
 import { productCollectionHandle, type ProductStageRequest } from "../lib/automation/product-collection.ts";
 import { strictSourceText } from "../lib/automation/source-text.ts";
 import type { CreditCardMonthTimeline } from "../ledger/canonical/credit-card-query-inventory.ts";
+import { EsunCreditCardAdmissionError } from "../ledger/canonical/esun-credit-card-admission.ts";
 import { PGLITE_CANONICAL_CREDIT_CARD_COMMIT_COMMAND } from "../ledger/pglite/workflow-client.ts";
 import {
   esunCurrentUsedCreditFromSummaryResponse,
@@ -123,6 +124,14 @@ test("a complete twelve- or thirteen-month E.SUN source stages one canonical car
       ["credit-card", PGLITE_CANONICAL_CREDIT_CARD_COMMIT_COMMAND],
     ]);
   }
+});
+
+test("a rejected capture keeps the admission rule that rejected it in its cause chain", async () => {
+  const { staged, error } = await stage({ ...completeSource, rows: [{ ...billedRow, foreignAmount: "" }, unbilledRow] });
+  assert.deepEqual(staged, []);
+  const chain: unknown[] = [];
+  for (let current: unknown = error; current instanceof Error; current = current.cause) chain.push(current);
+  assert.ok(chain.some((entry) => entry instanceof EsunCreditCardAdmissionError), "failure diagnostics can name the rule");
 });
 
 test("E.SUN validates the current used credit before it stages the card and the balance together", async () => {
