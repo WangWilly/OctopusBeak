@@ -1,4 +1,13 @@
 import { PNG } from "pngjs";
+import type { ChallengeCharacterSet } from "../human-assistance.ts";
+import { normalizeCaptchaText } from "./text-captcha-solver.ts";
+
+export type DdddocrRecognition = {
+  text: string;
+  /** The lowest character confidence; 0 when nothing was read. */
+  confidence: number;
+  characterConfidences: number[];
+};
 
 /**
  * An 8-bit image in Pillow's four-bytes-per-pixel layout. A grayscale PNG
@@ -19,7 +28,18 @@ export type InputTensor = {
   data: Float32Array;
 };
 
+/** Row-major per-frame class probabilities. */
+export type FrameProbabilities = {
+  frames: number;
+  classes: number;
+  values: Float64Array;
+};
+
+/** The answer symbols in code-point order, each with the model classes it sums. */
+export type SymbolGroups = ReadonlyArray<{ symbol: string; indices: readonly number[] }>;
+
 const DDDDOCR_INPUT_HEIGHT = 64;
+const BLANK_CLASS = 0;
 
 const PNG_COLOR_TYPE_MODES: Partial<Record<number, PillowImage["mode"]>> = {
   0: "RGB",
@@ -253,4 +273,88 @@ export function preprocessDdddocrImage(png: Buffer): InputTensor {
   const data = new Float32Array(luminance.length);
   for (let index = 0; index < luminance.length; index += 1) data[index] = luminance[index]! / 255;
   return { width, height: DDDDOCR_INPUT_HEIGHT, data };
+}
+
+/** Softmax over each frame's classes, from logits laid out frame-major as `reshape(-1, classes)`. */
+export function softmaxFrames(logits: ArrayLike<number>, classes: number): FrameProbabilities {
+  const frames = logits.length / classes;
+  if (!Number.isInteger(frames)) {
+    throw new Error(`ddddocr output of ${logits.length} values does not split into frames of ${classes} classes.`);
+  }
+  const values = new Float64Array(logits.length);
+  for (let frame = 0; frame < frames; frame += 1) {
+    const start = frame * classes;
+    let max = -Infinity;
+    for (let index = start; index < start + classes; index += 1) max = Math.max(max, logits[index]!);
+    let total = 0;
+    for (let index = start; index < start + classes; index += 1) {
+      values[index] = Math.exp(logits[index]! - max);
+      total += values[index]!;
+    }
+    for (let index = start; index < start + classes; index += 1) values[index]! /= total;
+  }
+  return { frames, classes, values };
+}
+
+/**
+ * Group the model classes whose single character normalizes to one answer
+ * symbol, so upper and lower case of a letter share a group under
+ * `alphanumeric`. The blank class and multi-character entries never group.
+ */
+export function ddddocrSymbolGroups(
+  modelCharset: readonly string[],
+  charset: ChallengeCharacterSet,
+): SymbolGroups {
+  const groups = new Map<string, number[]>();
+  modelCharset.forEach((entry, index) => {
+    if (index === BLANK_CLASS || Array.from(entry).length !== 1) return;
+    const symbol = normalizeCaptchaText(entry, charset);
+    if (symbol.length !== 1) return;
+    const indices = groups.get(symbol);
+    if (indices) indices.push(index);
+    else groups.set(symbol, [index]);
+  });
+  return [...groups.keys()].sort().map((symbol) => ({ symbol, indices: groups.get(symbol)! }));
+}
+
+/**
+ * Greedy CTC over the blank plus the allowed symbol groups. Each frame is
+ * renormalized over those columns; a character's confidence is the highest
+ * frame probability in its run, and the answer's is the lowest character's.
+ */
+export function decodeConstrained(probabilities: FrameProbabilities, groups: SymbolGroups): DdddocrRecognition {
+  const symbols: string[] = [];
+  const characterConfidences: number[] = [];
+  const columns = new Float64Array(groups.length + 1);
+  let previous = BLANK_CLASS;
+  for (let frame = 0; frame < probabilities.frames; frame += 1) {
+    const row = frame * probabilities.classes;
+    columns[0] = probabilities.values[row + BLANK_CLASS]!;
+    let total = columns[0];
+    groups.forEach((group, position) => {
+      let sum = 0;
+      for (const index of group.indices) sum += probabilities.values[row + index]!;
+      columns[position + 1] = sum;
+      total += sum;
+    });
+    let best = 0;
+    for (let column = 0; column < columns.length; column += 1) {
+      columns[column]! /= total;
+      if (columns[column]! > columns[best]!) best = column;
+    }
+    const probability = columns[best]!;
+    if (best !== BLANK_CLASS && best !== previous) {
+      symbols.push(groups[best - 1]!.symbol);
+      characterConfidences.push(probability);
+    } else if (best !== BLANK_CLASS) {
+      const last = characterConfidences.length - 1;
+      characterConfidences[last] = Math.max(characterConfidences[last]!, probability);
+    }
+    previous = best;
+  }
+  return {
+    text: symbols.join(""),
+    confidence: characterConfidences.length > 0 ? Math.min(...characterConfidences) : 0,
+    characterConfidences,
+  };
 }

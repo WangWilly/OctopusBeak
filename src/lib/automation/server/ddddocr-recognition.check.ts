@@ -5,9 +5,13 @@ import test from "node:test";
 import { PNG, type ColorType } from "pngjs";
 import {
   convertToLuminance,
+  ddddocrSymbolGroups,
   decodeCaptchaPng,
+  decodeConstrained,
   preprocessDdddocrImage,
   resizeLanczos,
+  softmaxFrames,
+  type FrameProbabilities,
 } from "./ddddocr-recognition.ts";
 
 type PillowCase = {
@@ -86,4 +90,87 @@ test("a PNG Pillow would not open as 8-bit L, LA, RGB, or RGBA is refused", () =
   png.data.fill(200);
   const sixteenBit = PNG.sync.write(png, { colorType: 2, inputColorType: 6, inputHasAlpha: true, bitDepth: 16 });
   assert.throws(() => preprocessDdddocrImage(sixteenBit), /color type 2 at depth 16/);
+});
+
+const MODEL_CHARSET = ["", "1", "a", "A", "中", "7", "a\u0301", "ab"];
+
+function frames(...rows: Record<string, number>[]): FrameProbabilities {
+  const classes = MODEL_CHARSET.length;
+  const values = new Float64Array(rows.length * classes);
+  rows.forEach((row, frame) => {
+    for (const [entry, probability] of Object.entries(row)) {
+      const index = entry === "blank" ? 0 : MODEL_CHARSET.indexOf(entry);
+      assert.ok(index > 0 || entry === "blank", `${entry} is in the test charset`);
+      values[frame * classes + index] = probability;
+    }
+  });
+  return { frames: rows.length, classes, values };
+}
+
+const ALPHANUMERIC = ddddocrSymbolGroups(MODEL_CHARSET, "alphanumeric");
+const DIGITS = ddddocrSymbolGroups(MODEL_CHARSET, "digits");
+
+test("symbol groups merge letter cases and skip the blank and multi-character entries", () => {
+  assert.deepEqual(ALPHANUMERIC, [
+    { symbol: "1", indices: [1] },
+    { symbol: "7", indices: [5] },
+    { symbol: "A", indices: [2, 3] },
+  ]);
+  assert.deepEqual(DIGITS, [
+    { symbol: "1", indices: [1] },
+    { symbol: "7", indices: [5] },
+  ]);
+});
+
+test("blanks and repeats collapse, and a blank between repeats keeps both", () => {
+  const recognition = decodeConstrained(
+    frames(
+      { blank: 1 },
+      { "1": 0.75, blank: 0.25 },
+      { "1": 0.875, blank: 0.125 },
+      { blank: 1 },
+      { "1": 0.5, blank: 0.25, "7": 0.25 },
+      { "7": 0.625, blank: 0.375 },
+      { "7": 1 },
+    ),
+    DIGITS,
+  );
+  assert.deepEqual(recognition, { text: "117", confidence: 0.5, characterConfidences: [0.875, 0.5, 1] });
+});
+
+test("upper and lower case share one group under alphanumeric", () => {
+  const frame = { blank: 0.375, a: 0.25, A: 0.25, "中": 0.125 };
+  assert.deepEqual(decodeConstrained(frames(frame), ALPHANUMERIC), {
+    text: "A",
+    confidence: 0.5 / 0.875,
+    characterConfidences: [0.5 / 0.875],
+  });
+  assert.equal(decodeConstrained(frames(frame), DIGITS).text, "");
+});
+
+test("each frame renormalizes over the blank and the allowed groups", () => {
+  const recognition = decodeConstrained(frames({ blank: 0.125, "1": 0.25, "中": 0.625 }), DIGITS);
+  assert.deepEqual(recognition, { text: "1", confidence: 0.25 / 0.375, characterConfidences: [0.25 / 0.375] });
+});
+
+test("a tie between the blank and a symbol reads as blank", () => {
+  assert.equal(decodeConstrained(frames({ blank: 0.5, "1": 0.5 }), DIGITS).text, "");
+});
+
+test("an all-blank reading is empty with zero confidence", () => {
+  assert.deepEqual(decodeConstrained(frames({ blank: 1 }, { blank: 0.75, "中": 0.25 }), ALPHANUMERIC), {
+    text: "",
+    confidence: 0,
+    characterConfidences: [],
+  });
+});
+
+test("softmax runs per frame and refuses output that does not split into frames", () => {
+  const probabilities = softmaxFrames(new Float32Array([0, Math.log(3), 5, 5]), 2);
+  assert.equal(probabilities.frames, 2);
+  [0.25, 0.75, 0.5, 0.5].forEach((expected, index) => {
+    const actual = probabilities.values[index]!;
+    assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} is close to ${expected}`);
+  });
+  assert.throws(() => softmaxFrames(new Float32Array(5), 2), /does not split into frames of 2 classes/);
 });
