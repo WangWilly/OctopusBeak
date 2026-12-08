@@ -427,6 +427,26 @@ test("a planned solve breaks equal-confidence ties by declaration order", async 
   assert.deepEqual(injected, ["111111"]);
 });
 
+test("a more confident answer of the wrong shape never displaces a valid one", async () => {
+  const injected: string[] = [];
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 6,
+    confidenceThreshold: 0.9,
+    solver: {
+      async solve({ attempt }) {
+        return attempt === 1 ? { answer: "123456", confidence: 0.92 } : { answer: "12345", confidence: 0.99 };
+      },
+    },
+    captureChallengeImage: async () => image,
+    injectAnswer: async (answer) => { injected.push(answer); },
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR],
+  });
+  assert.deepEqual(outcome, { status: "solved" });
+  assert.deepEqual(injected, ["123456"]);
+});
+
 test("matching answers below the threshold are never submitted", async () => {
   const injected: string[] = [];
   const outcome = await solveVerificationChallenge({

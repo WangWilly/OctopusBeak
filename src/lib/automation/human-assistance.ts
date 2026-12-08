@@ -110,7 +110,7 @@ function copyOcrAttemptStrategy(strategy: CaptchaOcrAttemptStrategy): CaptchaOcr
 }
 
 /** Identifies the recognition a strategy runs. */
-export function ocrAttemptFingerprint(strategy: CaptchaOcrAttemptStrategy): string {
+function ocrAttemptFingerprint(strategy: CaptchaOcrAttemptStrategy): string {
   return JSON.stringify({ recognizer: strategy.recognizer });
 }
 
