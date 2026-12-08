@@ -264,9 +264,9 @@ test("SinoPac freshness rejects a CAPTCHA replaced after capture", () =>
 
 const YUANTA_IMAGE_RECT = { x: 200, y: 20, width: 96, height: 28 };
 
-const yuantaBankRoutes = (frameBody: string): SyntheticRoute[] => [
+const yuantaBankRoutes = (frameBody: string, naturalWidth = 180): SyntheticRoute[] => [
   { path: "/main", contentType: "text/html", body: frameBody },
-  { path: "/GOTP.png", contentType: "image/png", body: solidPng(180, 50) },
+  { path: "/GOTP.png", contentType: "image/png", body: solidPng(naturalWidth, 50) },
 ];
 
 const yuantaBankFrame = loginForm(`
@@ -285,6 +285,14 @@ test("Yuanta Bank captures the main frame's GOTP image at natural size and submi
     assert.deepEqual(pngSize(result.solver.inputs[0]!.image!), { width: 180, height: 50 });
     assert.equal(result.submitted?.get("gcode"), "654321");
     assert.equal(requests.filter((path) => path === "/GOTP.png").length, 0, "capture never refetches the CAPTCHA URL");
+  }));
+
+test("Yuanta Bank refuses a CAPTCHA of any other natural size", () =>
+  withProviderPage(framedPage(YUANTA_BANK_MAIN_FRAME_NAME, "/main"), yuantaBankRoutes(yuantaBankFrame, 179), async ({ page }) => {
+    const result = await solveAndSubmit(page, yuantaBankContract(), "654321", YUANTA_BANK_MAIN_FRAME_NAME);
+    assert.deepEqual(result.outcome, { kind: "failed" });
+    assert.equal(result.solver.inputs.length, 0);
+    assert.equal(result.submitted, undefined);
   }));
 
 test("Yuanta Bank freshness rejects a moved image and a reloaded frame", () =>

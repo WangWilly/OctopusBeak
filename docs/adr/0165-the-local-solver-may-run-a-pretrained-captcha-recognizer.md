@@ -27,11 +27,11 @@ The repository keeps one model, `common-alnum-fp16.onnx`. It is ddddocr 1.6.1's 
 
 ## Where inference runs
 
-The App's solver runs the recognizer in a worker thread (`ddddocr-worker-recognizer.ts`). Each process has at most one such worker. It starts on the first ddddocr attempt, loads the model once, and stops when the App quits.
+The App's solver runs the recognizer in a worker thread (`ddddocr-worker-recognizer.ts`). The main process has at most one such worker, and so does each workflow worker thread that solves a preview source's CAPTCHA, because preview sources solve inside that thread. A worker starts on its thread's first ddddocr attempt and loads the model once. It stops when the App quits or when its thread ends.
 
 - A recognition fails when the worker exits, throws, or gives no answer within 30 seconds. Every recognition waiting on that worker fails with it, and the next one starts a new worker.
 - The calibration tool runs the recognizer in its own thread, because nothing else needs that thread during a calibration.
-- A local solver built without a recognizer still fails a ddddocr attempt. Only the App's shared solver injects the worker.
+- A local solver built without a recognizer still fails a ddddocr attempt. The App's shared solver and the preview sources' calibrated solver inject the worker.
 
 ## Considered options
 

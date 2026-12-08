@@ -150,7 +150,7 @@ The recommendation is the configuration with the highest coverage among those wi
 
 Phase 2 turns a recommendation into a production solver for one preview source. `TAISHIN_CAPTCHA_FAMILY`, `MEGA_CAPTCHA_FAMILY`, `RAKUTEN_CAPTCHA_FAMILY`, `FIRSTBANK_CAPTCHA_FAMILY`, `KGIBANK_CAPTCHA_FAMILY`, `OBANK_CAPTCHA_FAMILY`, and `FEIB_CAPTCHA_FAMILY` show the result. Each runs one ddddocr attempt, and [the ddddocr plan record](../research/2026-12-08-ddddocr-bank-plans.md) gives each threshold with its measurements. A `PreviewCaptchaFamily` plan admits only `{ recognizer: "ddddocr" }` attempts.
 
-1. Copy the recommended declaration, or a configuration you choose from the evaluate output, into a `PreviewCaptchaFamily` in `src/lib/preview-sources/preview-captcha.ts`.
+1. Run `evaluate <bank> --engine ddddocr`, because a `PreviewCaptchaFamily` accepts only ddddocr attempts. Copy its recommended declaration, or a configuration you choose from its output, into a `PreviewCaptchaFamily` in `src/lib/preview-sources/preview-captcha.ts`.
 2. Add the family entry to `CONTEXT.md`, and record the measured numbers under `docs/research/`.
 3. Pass `calibratedCaptchaSolver(family)` as the source's default `solveCaptcha`, and get the answer through `solveChallengeRound`.
 

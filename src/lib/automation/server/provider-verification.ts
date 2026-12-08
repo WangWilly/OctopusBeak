@@ -37,6 +37,8 @@ import {
 import {
   YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR,
   YUANTA_BANK_CAPTCHA_IMAGE_SEMANTIC_ID,
+  YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT,
+  YUANTA_BANK_CAPTCHA_NATURAL_WIDTH,
   YUANTA_BANK_CAPTCHA_INPUT_SEMANTIC_ID,
   YUANTA_BANK_MAIN_FRAME_NAME,
 } from "../yuanta-captcha.ts";
@@ -371,6 +373,8 @@ function createAdapters(
     id: YUANTA_BANK_CAPTCHA_IMAGE_SEMANTIC_ID,
     withPage,
     resolveImage: resolveYuantaCaptchaImage,
+    naturalWidth: YUANTA_BANK_CAPTCHA_NATURAL_WIDTH,
+    naturalHeight: YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT,
   });
   return [
     {

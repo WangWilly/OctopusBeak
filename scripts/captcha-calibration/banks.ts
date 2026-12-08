@@ -23,7 +23,12 @@ import {
 } from "../../src/lib/automation/sinopac-captcha.ts";
 import { strictSourceText } from "../../src/lib/automation/source-text.ts";
 import type { WorkflowBrowserPort } from "../../src/lib/automation/workflow-executor.ts";
-import { YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR, YUANTA_BANK_MAIN_FRAME_NAME } from "../../src/lib/automation/yuanta-captcha.ts";
+import {
+  YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR,
+  YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT,
+  YUANTA_BANK_CAPTCHA_NATURAL_WIDTH,
+  YUANTA_BANK_MAIN_FRAME_NAME,
+} from "../../src/lib/automation/yuanta-captcha.ts";
 import { createFeibSource } from "../../src/lib/preview-sources/feib-source.ts";
 import { createFirstbankSource } from "../../src/lib/preview-sources/firstbank-source.ts";
 import { createKgibankSource } from "../../src/lib/preview-sources/kgibank-source.ts";
@@ -196,7 +201,8 @@ async function captureYuantaBank(browser: WorkflowBrowserPort, signal: AbortSign
   return browser.withPage(async (page) => {
     await page.goto(YUANTA_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
     const image = page.frameLocator(`frame[name="${YUANTA_BANK_MAIN_FRAME_NAME}"]`).locator(YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR);
-    return { image: await naturalSizePng(image, "Yuanta Bank", signal) };
+    const size = { width: YUANTA_BANK_CAPTCHA_NATURAL_WIDTH, height: YUANTA_BANK_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(image, "Yuanta Bank", signal, size) };
   });
 }
 
