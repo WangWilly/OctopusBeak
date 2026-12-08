@@ -23,6 +23,7 @@ const LOGIN_REQUEST = [
   /\/AuthenticationAdapter\/submitCredentials$/u,
   /\/AuthenticationAdapter\/sendAndReceive$/u,
   /\/nib\/cardctl\/BeforeAX\.jsp$/iu,
+  /\/B2C\/B2CLoginServlet$/u,
 ];
 
 let browser;
@@ -34,7 +35,7 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const json = (body, headers = {}) => ({ status: 200, contentType: "application/json", headers, body: JSON.stringify(body) });
-const html = (body) => ({ status: 200, contentType: "text/html", body });
+const html = (body) => ({ status: 200, contentType: "text/html; charset=utf-8", body });
 
 function megaSite(image) {
   return (method, url, body) => {
@@ -146,6 +147,39 @@ function yuantabankSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
+function fubonSite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "ebank.taipeifubon.com.tw" || method !== "GET") return null;
+    if (url.pathname === "/B2C/common/Index.faces") {
+      return html(`<html><body><iframe name="frame1" src="/B2C/common/ContextFrame.faces" width="800" height="60"></iframe></body></html>`);
+    }
+    if (url.pathname === "/B2C/common/ContextFrame.faces") {
+      return html(`<html><body>
+        <a id="header_form:header_login" href="#" onclick="doLogin();return false;">登入</a>
+        <script>
+          function doLogin() {
+            const frame = parent.document.createElement("iframe");
+            Object.assign(frame, { name: "txnFrame", id: "txnFrame", width: 800, height: 400, src: "/B2C/common/PreLogin.faces?ts=1" });
+            parent.document.body.append(frame);
+          }
+        </script></body></html>`);
+    }
+    if (url.pathname === "/B2C/common/PreLogin.faces") {
+      return html(`<html><body><form id="form1" method="post" action="/B2C/common/PreLogin.faces">
+        <input id="m1_DWXUIVIJCC" type="password"><input id="m1_SARBBXEKMJ" type="password"><input id="m1_IODAFTXXCC" type="password">
+        <input id="m1_userCaptcha" type="text"><img id="captcha" width="120" height="24">
+        <a id="btnLogin2" href="#" onclick="return false;">登入</a>
+        <script>${beforeImage}.finally(() => { document.getElementById("captcha").src = "/B2C/captchaImage?timestamp=1"; });</script>
+      </form></body></html>`);
+    }
+    // The delay leaves the image visible at its CSS size before its pixels load.
+    if (url.pathname === "/B2C/captchaImage") {
+      return { status: 200, contentType: isPng(image) ? "image/png" : "image/jpeg", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function obankSite(image) {
   return (method, url, body) => {
     if (url.host !== "www.o-bank.com") return null;
@@ -217,6 +251,7 @@ const BANK_CASES = [
   { bank: "obank", site: obankSite, image: () => solidPng(100, 30), size: [100, 30], mediaType: "image/png" },
   { bank: "yuantabank", inputFormat: "JPEG", site: yuantabankSite, image: () => jpeg(180, 50), size: [180, 50], mediaType: "image/png" },
   { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
+  { bank: "fubon", inputFormat: "patterned PNG", site: fubonSite, image: () => patternPng(158, 30), size: [158, 30], mediaType: "image/png", exactPixels: true },
 ];
 
 for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
@@ -278,12 +313,14 @@ const DENIED_CASES = [
     site: async (beforeImage) => taishinSite(solidPng(90, 35), { beforeImage }) },
   { bank: "yuantabank", rule: "yuantabank-nib-post", path: "/nib/cardctl/BeforeAX.jsp",
     site: async (beforeImage) => yuantabankSite(await jpeg(180, 50), { beforeImage }) },
+  { bank: "fubon", rule: "fubon-login-servlet", path: "/B2C/B2CLoginServlet", body: "loginType=m1&action=login&userCaptcha=000000",
+    site: async (beforeImage) => fubonSite(patternPng(158, 30), { beforeImage }) },
 ];
 
-for (const { bank: id, rule, path, site } of DENIED_CASES) {
+for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
   test(`${id}: a denied request is aborted before it leaves the browser and stops the collection`, async () => {
     const bank = CALIBRATION_BANK_SPECS[id];
-    const port = fakeBrowserPort(await site(`fetch('${path}', { method: 'POST', body: 'x' })`), bank.contextOptions);
+    const port = fakeBrowserPort(await site(`fetch('${path}', { method: 'POST', body: ${JSON.stringify(body)} })`), bank.contextOptions);
     const corpusDirectory = await mkdtemp(join(tmpdir(), "captcha-collect-denied-"));
 
     await assert.rejects(
@@ -310,6 +347,36 @@ test("yuantabank: sign-in and CAPTCHA-check posts are denied while the announcem
   for (const path of ["/nib/tx/login", "/nib/tx/loginCheck", "/nib/cardctl/BeforeAX.jsp", "/nib/cardctl/AfterAX.jsp", "/nib/tx/announcementAction/x"])
     assert.equal(post(path), "yuantabank-nib-post", `${path} is denied`);
   assert.equal(post("/nib/tx/announcementAction"), null, "the login page's announcement lookup is allowed");
+});
+
+function deniedRule(id, host, method, path, body = null) {
+  return deniedBy(CALIBRATION_BANK_SPECS[id].denyRules, { method, url: `https://${host}${path}`, body })?.name ?? null;
+}
+
+test("fubon: sign-in posts are denied while the login-state check and the session resume are allowed", () => {
+  const post = (path, body) => deniedRule("fubon", "ebank.taipeifubon.com.tw", "POST", path, body);
+  assert.equal(post("/B2C/B2CLoginServlet", "action=checkLogin&menuId="), null, "the login page's login-state check is allowed");
+  assert.equal(post("/B2C/common/ContextFrame.faces", "autoResume=true&checkType=true&ajaxAction=doResumeAction&javax.faces.ViewState=v"), null,
+    "the header frame's session resume is allowed");
+  assert.equal(post("/B2C/B2CLoginServlet", "loginType=m1&action=login&userCaptcha=000000"), "fubon-login-servlet");
+  assert.equal(post("/B2C/B2CLoginServlet", "action=checkLogin&menuId=&action=login"), "fubon-login-servlet");
+  assert.equal(post("/B2C/common/PreLogin.faces", "ajaxAction=celebrusEncryptUserId&encryptUid=x"), "fubon-b2c-post");
+  assert.equal(post("/B2C/common/ContextFrame.faces", "header_form%3Aheader_logout=1"), "fubon-context-frame-post");
+  assert.equal(deniedRule("fubon", "ebank.taipeifubon.com.tw", "GET", "/B2C/captchaImage"), null);
+});
+
+test("fubon: an image of another natural size fails the capture, as the production source owner refuses it", async () => {
+  const bank = CALIBRATION_BANK_SPECS.fubon;
+  const log = [];
+  const result = await collectCorpus({
+    bank, count: 1, delayMs: 0,
+    corpusDirectory: await mkdtemp(join(tmpdir(), "captcha-collect-fubon-size-")),
+    browser: fakeBrowserPort(fubonSite(patternPng(160, 30))),
+    signal: new AbortController().signal,
+    sleep: async () => {}, log: (line) => log.push(line),
+  });
+  assert.deepEqual(result, { captured: 0, failed: 1 });
+  assert.match(log.join("\n"), /failed: UnexpectedCaptchaSizeError/u);
 });
 
 test("three consecutive capture failures stop the collection", async () => {
