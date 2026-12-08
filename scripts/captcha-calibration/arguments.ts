@@ -1,4 +1,5 @@
 import { CALIBRATION_BANKS, isCalibrationBank, type CalibrationBank } from "./banks.ts";
+import { CALIBRATION_ENGINES, isCalibrationEngine, type CalibrationEngine } from "./strategies.ts";
 
 export const DEFAULT_COUNT = 60;
 export const MAX_COUNT = 200;
@@ -10,7 +11,7 @@ export type Command =
   | Readonly<{ kind: "collect"; bank: CalibrationBank; corpus?: string; count: number; delayMs: number; headless: boolean }>
   | Readonly<{ kind: "prelabel"; bank: CalibrationBank; corpus?: string }>
   | Readonly<{ kind: "label"; bank: CalibrationBank; corpus?: string; listen?: string }>
-  | Readonly<{ kind: "evaluate"; bank: CalibrationBank; corpus?: string; json: boolean }>;
+  | Readonly<{ kind: "evaluate"; bank: CalibrationBank; corpus?: string; json: boolean; engine?: CalibrationEngine }>;
 
 export type ParsedArguments = Command | Readonly<{ kind: "usage-error"; message: string }>;
 
@@ -20,10 +21,11 @@ export const USAGE = [
   `  npm run calibrate:captcha -- collect <bank> --allow-live-source [--count N] [--delay-ms D] [--corpus DIR] [--headless]`,
   "  npm run calibrate:captcha -- prelabel <bank> [--corpus DIR]",
   "  npm run calibrate:captcha -- label <bank> [--corpus DIR] [--listen ADDRESS]",
-  "  npm run calibrate:captcha -- evaluate <bank> [--corpus DIR] [--json]",
+  `  npm run calibrate:captcha -- evaluate <bank> [--corpus DIR] [--json] [--engine ${CALIBRATION_ENGINES.join("|")}]`,
   "",
   `Banks: ${CALIBRATION_BANKS.join(", ")}.`,
   `collect: --count defaults to ${DEFAULT_COUNT} (at most ${MAX_COUNT}); --delay-ms defaults to ${DEFAULT_DELAY_MS} (at least ${MIN_DELAY_MS}).`,
+  "evaluate: --engine searches only that engine's strategies.",
   "label: --listen takes 127.0.0.1 (the default) or this Mac's Tailscale IPv4 address (100.64.0.0/10), to label from a phone on your tailnet.",
   "The corpus defaults to ~/OctopusBeakCalibration/<bank> and must stay outside the repository.",
 ].join("\n");
@@ -34,7 +36,7 @@ const FLAGS: Readonly<Record<Subcommand, Readonly<{ values: readonly string[]; s
   collect: { values: ["--count", "--delay-ms", "--corpus"], switches: ["--allow-live-source", "--headless"] },
   prelabel: { values: ["--corpus"], switches: [] },
   label: { values: ["--corpus", "--listen"], switches: [] },
-  evaluate: { values: ["--corpus"], switches: ["--json"] },
+  evaluate: { values: ["--corpus", "--engine"], switches: ["--json"] },
 };
 
 function integer(value: string): number | null {
@@ -72,7 +74,12 @@ export function parseArguments(args: readonly string[]): ParsedArguments {
     if (!isLabelListenAddress(listen)) return error("--listen must be 127.0.0.1 or a Tailscale IPv4 address in 100.64.0.0/10.");
     return { kind, ...common, listen };
   }
-  if (kind === "evaluate") return { kind, ...common, json: switches.has("--json") };
+  if (kind === "evaluate") {
+    const engine = values.get("--engine");
+    if (engine === undefined) return { kind, ...common, json: switches.has("--json") };
+    if (!isCalibrationEngine(engine)) return error(`--engine must be one of ${CALIBRATION_ENGINES.join(", ")}.`);
+    return { kind, ...common, json: switches.has("--json"), engine };
+  }
   if (!switches.has("--allow-live-source")) return error("collect contacts the bank's public login endpoints; pass --allow-live-source.");
   const count = integer(values.get("--count") ?? String(DEFAULT_COUNT));
   if (count === null || count < 1 || count > MAX_COUNT) return error(`--count must be an integer from 1 to ${MAX_COUNT}.`);

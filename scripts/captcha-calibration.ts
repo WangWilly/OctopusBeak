@@ -9,6 +9,7 @@ import { CorpusLocationError, readCaptures, readLabels, resolveCorpusDirectory }
 import { evaluateCorpus, formatEvaluation } from "./captcha-calibration/evaluate.ts";
 import { startLabelServer } from "./captcha-calibration/label-server.ts";
 import { ddddocrRecognizers, prelabelCorpus } from "./captcha-calibration/prelabel.ts";
+import { engineGrid, STRATEGY_GRID } from "./captcha-calibration/strategies.ts";
 import { createDevelopmentBrowserPort } from "./workflow-dev.ts";
 
 const log = (line: string) => { stderr.write(`${line}\n`); };
@@ -97,7 +98,9 @@ async function main(args: readonly string[]): Promise<number> {
     log(`No captures in ${corpusDirectory}. Run collect first.`);
     return 1;
   }
-  const evaluation = await evaluateCorpus(bank, captures, await readLabels(corpusDirectory, bank.id));
+  const grid = command.engine === undefined ? STRATEGY_GRID : engineGrid(command.engine);
+  if (command.engine !== undefined) log(`Searching only the ${command.engine} strategies (${grid.length} of ${STRATEGY_GRID.length}).`);
+  const evaluation = await evaluateCorpus(bank, captures, await readLabels(corpusDirectory, bank.id), grid);
   const json = `${JSON.stringify(evaluation, null, 2)}\n`;
   await writeFile(join(corpusDirectory, "evaluation.json"), json);
   await print(command.json ? json : formatEvaluation(evaluation));

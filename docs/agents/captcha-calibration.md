@@ -42,6 +42,8 @@ Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib
 
 Every subcommand takes `--corpus DIR` to use another corpus directory. `evaluate` also takes `--json` to print the full result as JSON. `--help` prints the usage and exits.
 
+To compare recognition engines, add `--engine tesseract`, `--engine ddddocr-common`, or `--engine ddddocr-common-old` to `evaluate`. It searches only that engine's strategies, so single-strategy accuracy, every combination, and the recommendation use that engine alone. `tesseract` includes the Rakuten four-slot pipeline. Each ddddocr engine has one strategy, so it has no pairs or triples. The result still replaces `evaluation.json`, so run `evaluate` without `--engine` afterwards to restore the full search.
+
 To collect more images, run `collect` again. It appends to the corpus. Run `prelabel` again after it. Prelabel runs every strategy again, replaces each strategy's cached candidate, and keeps your confirmed labels. A cached candidate for a strategy that is no longer in the grid stays.
 
 ## Understand what collect sends
