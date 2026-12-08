@@ -542,11 +542,9 @@ function withoutBilledCopies(unbilled: readonly CardRow[], billed: readonly Card
  * occurrence count, and the sign gives the direction only when both signs occur.
  */
 function purchases(rows: readonly CardRow[]): { row: CardRow; purchase: PreviewPurchase }[] {
-  // A zero row moves no money (such as a card-verification authorization), and the store refuses it.
-  const moving = rows.filter((row) => !isZeroDecimal(row.amount));
-  const signed = moving.some((row) => row.amount.startsWith("-")) && moving.some((row) => !row.amount.startsWith("-"));
+  const signed = rows.some((row) => row.amount.startsWith("-")) && rows.some((row) => !row.amount.startsWith("-"));
   const occurrences = new Map<string, number>();
-  return moving.map((row) => {
+  return rows.map((row) => {
     const base = [row.feed, row.statementKey ?? "-", row.card?.sourceCardKey ?? "-", row.consumedAt.value, row.currency, amountKey(row.amount),
       createHash("sha256").update(row.identity).digest("hex").slice(0, 12)].join(":");
     const occurrence = (occurrences.get(base) ?? 0) + 1;
@@ -641,7 +639,10 @@ async function readCreditCards(api: Client, collectedAt: string): Promise<Previe
     if (bill !== null) bills.push(bill);
   }
   const billed = bills.flatMap(billRows);
-  const rows = [...realtimeRows(realtime.value), ...withoutBilledCopies(unbilledRows(unbilled.value), billed), ...billed];
+  // A zero row moves no money (such as a card-verification authorization), so it lists no card, opens no account, and
+  // is no purchase (ADR 0168). Its fields were read above, so an unsupported value on it has already failed.
+  const rows = [...realtimeRows(realtime.value), ...withoutBilledCopies(unbilledRows(unbilled.value), billed), ...billed]
+    .filter((row) => !isZeroDecimal(row.amount));
   const statements = bills.flatMap((bill) => {
     const previous = bills.find((candidate) => candidate.period === previousPeriod(bill.period));
     const written = statement(bill, previous, bill === current ? paidAmount : null);
