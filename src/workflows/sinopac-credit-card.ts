@@ -305,8 +305,7 @@ export async function collectSinopacCreditCards(input: SinopacCardCollectionInpu
   const balanceAt = observedAt(accountingResponse.date, collectedAt);
 
   const nonZeroPosted = posted.filter((row) => !isZeroDecimal(row.amount));
-  const signsCarryDirection = nonZeroPosted.length === posted.length
-    && nonZeroPosted.some((row) => isPositive(row.amount))
+  const signsCarryDirection = nonZeroPosted.some((row) => isPositive(row.amount))
     && nonZeroPosted.some((row) => row.amount.startsWith("-"));
   const postedDirection = (amount: string): PreviewDirection =>
     !signsCarryDirection ? "unknown" : isPositive(amount) ? "outflow" : "inflow";
