@@ -377,3 +377,71 @@ test("a stale provider capture is withheld after ranking and never injected", as
   assert.equal(validations, 1);
   assert.deepEqual(injected, []);
 });
+
+const DDDDOCR = { recognizer: "ddddocr" } as const;
+
+test("a planned solve executes every strategy before injecting the winner", async () => {
+  const solvedAttempts: number[] = [];
+  let captures = 0;
+  const solver: VerificationSolver = {
+    async solve({ attempt }) {
+      solvedAttempts.push(attempt!);
+      return { answer: "123456", confidence: attempt === 2 ? 0.99 : 0.95 };
+    },
+  };
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    confidenceThreshold: 0.9,
+    solver,
+    captureChallengeImage: async () => {
+      captures += 1;
+      return image;
+    },
+    injectAnswer: async () => {},
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR, DDDDOCR],
+  });
+  assert.deepEqual(outcome, { status: "solved" });
+  assert.equal(captures, 1);
+  assert.deepEqual(solvedAttempts, [1, 2, 3]);
+});
+
+test("a planned solve breaks equal-confidence ties by declaration order", async () => {
+  const injected: string[] = [];
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 6,
+    confidenceThreshold: 0.9,
+    solver: {
+      async solve({ attempt }) {
+        return { answer: attempt === 1 ? "111111" : "222222", confidence: 0.95 };
+      },
+    },
+    captureChallengeImage: async () => image,
+    injectAnswer: async (answer) => { injected.push(answer); },
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR],
+  });
+  assert.deepEqual(outcome, { status: "solved" });
+  assert.deepEqual(injected, ["111111"]);
+});
+
+test("repeating one effective OCR strategy cannot establish agreement", async () => {
+  const injected: string[] = [];
+  const outcome = await solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 4,
+    confidenceThreshold: 0.9,
+    solver: {
+      async solve() {
+        return { answer: "6417", confidence: 0.7 };
+      },
+    },
+    captureChallengeImage: async () => image,
+    injectAnswer: async (answer) => { injected.push(answer); },
+    ocrAttemptPlan: [DDDDOCR, DDDDOCR],
+    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
+  });
+  assert.deepEqual(outcome, { status: "exhausted" });
+  assert.deepEqual(injected, []);
+});
