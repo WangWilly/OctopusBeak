@@ -32,6 +32,32 @@ test("evaluate can recommend character agreement and emits the complete strategy
   assert.doesNotMatch(result.recommendation.declaration, /undefined/);
 });
 
+test("evaluate searches the ddddocr strategies and prints a ddddocr declaration without Tesseract settings", async () => {
+  const ddddocr = STRATEGY_GRID.filter(({ strategy }) => strategy.recognizer === "ddddocr");
+  assert.deepEqual(ddddocr.map(({ label }) => label), ["rec=ddddocr-common", "rec=ddddocr-common-old"]);
+  const tesseract = STRATEGY_GRID.find(({ label }) => label === "pre=none|psm=single-line");
+  const grid = [tesseract, ...ddddocr];
+  const captures = Array.from({ length: 30 }, (_, index) => ({ id: `d-${index}`, width: 100, height: 49 }));
+  const labels = { version: 1, bank: "mega", entries: Object.fromEntries(captures.map(({ id }, index) => [id, {
+    confirmed: { answer: "12345", at: "user" },
+    suggested: { at: "ocr", answer: "", agreementCount: 0, candidates: [
+      { strategy: tesseract.label, answer: index < 10 ? "12345" : "", confidence: 0.99 },
+      { strategy: "rec=ddddocr-common", answer: "12345", confidence: 0.6 },
+      { strategy: "rec=ddddocr-common-old", answer: "12345", confidence: 0.9 },
+    ] },
+  }])) };
+  const evaluation = await evaluateCorpus(mega, captures, labels, grid);
+  const { recommendation } = evaluation;
+  assert.equal(recommendation.status, "recommended");
+  assert.deepEqual(recommendation.result.configuration.strategies, ["rec=ddddocr-common-old"]);
+  assert.equal(recommendation.result.configuration.threshold, 0.9);
+  assert.match(recommendation.declaration, /ocrAttemptPlan: \[\n    \{ recognizer: "ddddocr", ddddocrModel: "common-old" \},\n  \],/u);
+  assert.doesNotMatch(recommendation.declaration, /imagePreprocessing|undefined/u);
+  assert.deepEqual(evaluation.singleStrategyAccuracy.map(({ strategy, correct }) => [strategy, correct]),
+    [[tesseract.label, 10], ["rec=ddddocr-common", 30], ["rec=ddddocr-common-old", 30]]);
+  assert.match(formatEvaluation(evaluation), /\{ recognizer: "ddddocr", ddddocrModel: "common-old" \}/u);
+});
+
 function corpus(rows) {
   const captures = [];
   const entries = {};

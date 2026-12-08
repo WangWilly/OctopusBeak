@@ -147,8 +147,11 @@ export function updateLabels(
   return next;
 }
 
+/** A new candidate replaces the cached one of the same strategy, and a cached candidate for any other strategy stays. */
 export function withSuggestion(entries: Readonly<Record<string, LabelEntry>>, id: string, suggested: Suggestion) {
-  return { ...entries, [id]: { ...entries[id], suggested } };
+  const fresh = new Set(suggested.candidates.map(({ strategy }) => strategy));
+  const cached = (entries[id]?.suggested?.candidates ?? []).filter(({ strategy }) => !fresh.has(strategy));
+  return { ...entries, [id]: { ...entries[id], suggested: { ...suggested, candidates: [...suggested.candidates, ...cached] } } };
 }
 
 export function withConfirmation(entries: Readonly<Record<string, LabelEntry>>, id: string, confirmed: Confirmation) {

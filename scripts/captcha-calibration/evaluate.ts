@@ -234,6 +234,7 @@ const STRATEGY_BY_LABEL = new Map(STRATEGY_GRID.map(({ label, strategy }) => [la
 
 function strategyLiteral(label: string): string {
   const strategy = STRATEGY_BY_LABEL.get(label)!;
+  if (strategy.recognizer === "ddddocr") return `{ recognizer: "ddddocr", ddddocrModel: "${strategy.ddddocrModel}" }`;
   const preprocessing = `[${(strategy.imagePreprocessing ?? []).map((mode) => `"${mode}"`).join(", ")}]`;
   const fields = [`imagePreprocessing: ${preprocessing}`];
   if (strategy.ocrPageSegmentationMode !== undefined) fields.push(`ocrPageSegmentationMode: "${strategy.ocrPageSegmentationMode}"`);

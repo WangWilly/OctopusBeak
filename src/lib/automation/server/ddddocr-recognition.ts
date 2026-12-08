@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { PNG } from "pngjs";
 import type { InferenceSession } from "onnxruntime-web";
-import type { ChallengeCharacterSet } from "../human-assistance.ts";
+import type { ChallengeCharacterSet, DdddocrModel } from "../human-assistance.ts";
 import { normalizeCaptchaText } from "./captcha-text.ts";
 
 /** A ddddocr OCR model and the JSON charset (an array of strings) its output classes index. */
@@ -9,6 +10,17 @@ export type DdddocrModelFiles = {
   modelPath: string;
   charsetPath: string;
 };
+
+const DDDDOCR_MODEL_FILE_STEMS: Record<DdddocrModel, string> = {
+  common: "common",
+  "common-old": "common_old",
+};
+
+/** A model's files in a folder laid out like `models/ddddocr`, which keeps ddddocr's own file names. */
+export function ddddocrModelFiles(directory: string, model: DdddocrModel): DdddocrModelFiles {
+  const stem = DDDDOCR_MODEL_FILE_STEMS[model];
+  return { modelPath: join(directory, `${stem}.onnx`), charsetPath: join(directory, `${stem}.charset.json`) };
+}
 
 export type DdddocrRecognition = {
   text: string;

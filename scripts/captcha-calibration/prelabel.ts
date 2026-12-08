@@ -1,18 +1,36 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DDDDOCR_MODELS, type DdddocrModel } from "../../src/lib/automation/human-assistance.ts";
+import {
+  createDdddocrRecognizer,
+  ddddocrModelFiles,
+  type DdddocrRecognizer,
+} from "../../src/lib/automation/server/ddddocr-recognition.ts";
 import {
   textCaptchaSolver,
+  type DdddocrRecognizers,
   type TextRecognitionEngine,
 } from "../../src/lib/automation/server/text-captcha-solver.ts";
 import type { CalibrationBankSpec } from "./banks.ts";
 import {
   imagePath,
   readCaptures,
+  REPOSITORY_ROOT,
   updateLabels,
   withSuggestion,
   type StrategyCandidate,
   type Suggestion,
 } from "./corpus.ts";
 import { STRATEGY_GRID } from "./strategies.ts";
+
+export const DDDDOCR_MODEL_DIRECTORY = join(REPOSITORY_ROOT, "src", "lib", "automation", "server", "models", "ddddocr");
+
+/** One recognizer per ddddocr model, each loading its session on first use. */
+export function ddddocrRecognizers(directory = DDDDOCR_MODEL_DIRECTORY): DdddocrRecognizers {
+  const recognizers: Partial<Record<DdddocrModel, DdddocrRecognizer>> = {};
+  for (const model of DDDDOCR_MODELS) recognizers[model] = createDdddocrRecognizer(ddddocrModelFiles(directory, model));
+  return recognizers;
+}
 
 /** The most confident answer of the known length, if any; ties go to higher agreement, then grid order. Confidence first avoids a blank-image artifact outvoting the real answer. */
 export function suggestAnswer(candidates: readonly StrategyCandidate[], expectedAnswerLength?: number): Pick<Suggestion, "answer" | "agreementCount"> {
@@ -35,11 +53,12 @@ export async function prelabelCorpus(options: Readonly<{
   corpusDirectory: string;
   bank: CalibrationBankSpec;
   engine: TextRecognitionEngine;
+  ddddocr: DdddocrRecognizers;
   now?: () => string;
   log?: (line: string) => void;
 }>): Promise<Readonly<{ labelled: number }>> {
   const now = options.now ?? (() => new Date().toISOString());
-  const solver = textCaptchaSolver(options.engine);
+  const solver = textCaptchaSolver(options.engine, options.ddddocr);
   // Hints and inferred label lengths are not authoritative enough to filter suggestions.
   const expectedLength = options.bank.declaredLength?.authority === "source"
     ? options.bank.declaredLength.value
