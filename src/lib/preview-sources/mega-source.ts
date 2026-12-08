@@ -622,40 +622,48 @@ function purchaseRows(groups: readonly SourceRecord[]): readonly PurchaseRow[] {
   });
 }
 
-function purchasesFrom(groups: readonly SourceRecord[], cards: ReadonlyMap<string, PreviewCard>, statementKeys: ReadonlySet<string>): PreviewPurchase[] {
+/**
+ * A zero destinationAmt moves no money and has no direction, so the row is
+ * left out (ADR 0168), but only after every other field is read, so an
+ * unsupported value on it still fails.
+ */
+function purchasesFrom(
+  groups: readonly SourceRecord[],
+  cards: ReadonlyMap<string, PreviewCard>,
+  statementKeys: ReadonlySet<string>,
+  overviewCurrencies: ReadonlySet<string>,
+): PreviewPurchase[] {
   const occurrences = new Map<string, number>();
-  const purchases = purchaseRows(groups).map(({ row, cardNo, field }): PreviewPurchase => {
+  const purchases = purchaseRows(groups).flatMap(({ row, cardNo, field }): PreviewPurchase[] => {
     const card = cards.get(text(cardNo, `${field}.cardNo`)) ?? fail("unexpected-response", `${field}.cardNo is not in fao01010.cardNumbers`);
     const amount = exactDecimal(row.destinationAmt, `${field}.destinationAmt`);
-    if (isZeroDecimal(amount)) return fail("unexpected-response", `${field}.destinationAmt is zero`);
     const currency = currencyCode(row.destinationCurr, `${field}.destinationCurr`);
+    if (!overviewCurrencies.has(currency)) return fail("unexpected-response", `a ${currency} purchase has no ${currency} row in fco10007`);
     const original = row.sourceAmt === undefined ? "" : exactDecimal(row.sourceAmt, `${field}.sourceAmt`);
     const originalCurrency = row.sourceCurr === undefined ? "" : currencyCode(row.sourceCurr, `${field}.sourceCurr`);
     const consumedAt = localDate(row.purchaseDate, `${field}.purchaseDate`);
     const month = text(row.acctMon, `${field}.acctMon`);
     if (month !== UNBILLED_MONTH && !BILLING_MONTH.test(month)) return fail("unexpected-response", `${field}.acctMon is neither a billing month nor ${UNBILLED_MONTH}`);
     const posted = row.postDate ?? row.accountDate;
+    const postingDate = posted === undefined || posted === null ? null : localDate(posted, `${field}.postDate`).value.slice(0, 10);
     const description = optionalText(row.merchantChiName);
+    if (isZeroDecimal(amount)) return [];
     // acctMon changes from 999912 to the billing month at billing, so it stays out of the key and the row is updated in place.
     const content = [card.sourceCardKey, consumedAt.value, originalCurrency, original, currency, amount, description ?? ""].join(":");
     const occurrence = occurrences.get(content) ?? 0;
     occurrences.set(content, occurrence + 1);
-    return {
+    return [{
       sourceRowKey: `${content}#${occurrence}`,
       amount,
       currency,
       direction: "unknown",
-      posting: {
-        status: "posted",
-        billing: month === UNBILLED_MONTH ? "unbilled" : "billed",
-        postingDate: posted === undefined || posted === null ? null : localDate(posted, `${field}.postDate`).value.slice(0, 10),
-      },
+      posting: { status: "posted", billing: month === UNBILLED_MONTH ? "unbilled" : "billed", postingDate },
       consumedAt,
       sourceCardKey: card.sourceCardKey,
       statementKey: statementKeys.has(`${month}:${currency}`) ? `${month}:${currency}` : null,
       bankReference: null,
       description,
-    };
+    }];
   });
   // No debit/credit field is documented, so the sign is the direction only when the collection holds both signs.
   if (new Set(purchases.map((purchase) => purchase.amount.startsWith("-"))).size < 2) return purchases;
@@ -682,9 +690,12 @@ async function collectCards(api: Client, now: string): Promise<PreviewCreditColl
     startDate: window.start.replaceAll("-", "/"),
     endDate: window.end.replaceAll("-", "/"),
   }, { pageId: "fao01010", pageNo: "query" });
-  const purchases = purchasesFrom(records(rsData(query.body, "fao01010").detailList, "fao01010.detailList"), cards, new Set(statements.map((statement) => statement.statementKey)));
-  const orphan = purchases.find((purchase) => !bases.has(purchase.currency));
-  if (orphan) return fail("unexpected-response", `a ${orphan.currency} purchase has no ${orphan.currency} row in fco10007`);
+  const purchases = purchasesFrom(
+    records(rsData(query.body, "fao01010").detailList, "fao01010.detailList"),
+    cards,
+    new Set(statements.map((statement) => statement.statementKey)),
+    new Set(bases.keys()),
+  );
   return {
     collectedAt: now,
     accounts: [...bases].map(([currency, basis]): PreviewCreditAccount => ({
