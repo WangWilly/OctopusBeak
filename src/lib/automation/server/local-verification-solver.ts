@@ -12,6 +12,7 @@ import {
   type SpeechRecognitionEngine,
 } from "./audio-captcha-solver.ts";
 import { createSherpaOnnxSpeechRecognitionEngine } from "./speech-recognition.ts";
+import type { DdddocrRecognizer } from "./ddddocr-recognition.ts";
 import type {
   VerificationSolver,
   VerificationSolverResult,
@@ -27,9 +28,12 @@ export function localVerificationSolver(deps: {
   textEngine?: TextRecognitionEngine;
   visionEngine?: VisionSelectionEngine;
   audioEngine?: SpeechRecognitionEngine;
+  /** Without one, a ddddocr attempt fails. */
+  ddddocr?: DdddocrRecognizer;
 } = {}): VerificationSolver {
   const ocrSolver = textCaptchaSolver(
     deps.textEngine ?? tesseractTextRecognitionEngine,
+    deps.ddddocr,
   );
   const visionSolver = imageSelectionSolver(
     deps.visionEngine ?? stubVisionSelectionEngine,
