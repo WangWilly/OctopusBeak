@@ -11,10 +11,19 @@ The Local Verification Solver may bundle a Pretrained CAPTCHA Recognizer next to
 - `ddddocr-recognition.ts` ports ddddocr's preprocessing byte for byte, including Pillow's Lanczos resize and `L` conversion. It runs the model on `onnxruntime-web`'s single-threaded wasm backend, which needs no native binary. The packaged App keeps only the files that backend's Node entry loads, about 15 MB.
 - The answer comes from greedy CTC restricted to the challenge's charset. Its Solve Confidence is the lowest character probability. ddddocr's own confidence averages over blank frames and does not separate right from wrong answers.
 - One recognition blocks its thread for about 30 to 70 ms, so the solver must not run it on the Electron main thread.
-- Each CAPTCHA family picks Tesseract strategies, recognizer models, or both by calibration against the maintainer's labels, under the same `evaluate` gate.
-- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository. A Forge ignore rule keeps each model out of the packaged App until a family's plan uses it.
+- Each CAPTCHA family picks Tesseract strategies, the recognizer, or both by calibration against the maintainer's labels, under the same `evaluate` gate.
+- Model and charset files follow [ADR 0013](0013-local-solver-model-distribution.md). The calibration tool reads them from the repository. A Forge ignore rule keeps the model out of the packaged App until a family's plan uses it.
 
 Models trained on a provider's own challenges and general-purpose heavyweight OCR stay out of the local solver. They remain in the Remote Verification Solver's scope.
+
+## The shipped model
+
+The repository keeps one model, `common-alnum-fp16.onnx`. It is ddddocr 1.6.1's `common.onnx` with its output cut from 8210 classes to 63: the blank, the 10 digits, and the 52 ASCII letters. Its weights are stored as float16, and the session casts them back to float32 when it loads, so inference still runs in float32. The file is 10.4 MB, against 54.1 MB for `common.onnx`. `scripts/ddddocr-model/build-common-alnum.py` builds it from the ddddocr wheel and reproduces the committed file byte for byte. The [model README](../../src/lib/automation/server/models/ddddocr/README.md) records the sources, the digests, and the command.
+
+- Cutting the classes does not change an answer. The decoder renormalizes each frame over the blank and the answer charset's symbol classes, so the other classes cancel out. On 887 labelled images from nine banks, the cut float16 model gave the same answer as `common.onnx` on every image. Recalibrating the twelve banks on the committed file did the same on all 1147 labelled images, and each confidence stayed within 0.021 of the earlier `common.onnx` run.
+- Float16 storage halves the file and changed no answer. Int8 weights gave files of about 5 MB, but they changed 1 to 11 of the 887 answers.
+- The cut sets a charset limit. The model reads only digits and ASCII letters, which covers both answer charsets today. A CAPTCHA family whose answers need any other character must rebuild from `common.onnx` with that character's classes kept.
+- `common_old.onnx` is no longer kept. One model leaves one file to package, load, and calibrate. `common.onnx` is the one without quantization, so the wasm backend gives the Python reference's answer on every labelled image. The cost is coverage on two banks. The full-grid recommendation fell from 100% to 92% on Mega and from 99.5% to 98.4% on Rakuten. Taishin, which also used `common_old.onnx`, keeps 100% with `common.onnx`.
 
 ## Considered options
 
