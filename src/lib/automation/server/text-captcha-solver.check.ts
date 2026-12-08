@@ -7,13 +7,14 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   createTesseractWorker,
   meanSymbolConfidence,
-  normalizeCaptchaText,
   TESSERACT_CACHE_PATH,
   tesseractPageSegmentationMode,
   tesseractWhitelist,
   textCaptchaSolver,
   type TextRecognitionEngine,
 } from "./text-captcha-solver.ts";
+import type { DdddocrRecognizer } from "./ddddocr-recognition.ts";
+import { solveVerificationChallenge } from "./verification-solver.ts";
 
 const fixtureImage = Buffer.from("known-captcha-image-bytes");
 
@@ -58,16 +59,6 @@ test("an empty OCR result yields a zero-confidence answer", async () => {
     challengeKind: "text-captcha",
   });
   assert.deepEqual(result, { answer: "", confidence: 0 });
-});
-
-test("normalizeCaptchaText keeps only alphanumeric characters, uppercased", () => {
-  assert.equal(normalizeCaptchaText("aB1-2 c\n"), "AB12C");
-  assert.equal(normalizeCaptchaText(""), "");
-  assert.equal(normalizeCaptchaText("!@#$"), "");
-});
-
-test("normalizeCaptchaText enforces a digits-only answer for digit challenges", () => {
-  assert.equal(normalizeCaptchaText("2O-3 eight", "digits"), "23");
 });
 
 test("tesseractWhitelist maps a named set to tesseract's whitelist string", () => {
@@ -201,6 +192,93 @@ test("the OCR solver rejects malformed primary and fallback answers", async () =
     expectedAnswerLength: 6,
   });
   assert.deepEqual(result, { answer: "", confidence: 0 });
+});
+
+function ddddocrReturning(text: string, confidence: number): DdddocrRecognizer & { received: unknown[][] } {
+  const received: unknown[][] = [];
+  return {
+    received,
+    async recognize(...args) {
+      received.push(args);
+      return { text, confidence, characterConfidences: [] };
+    },
+  };
+}
+
+function engineThatMustNotRun(): TextRecognitionEngine {
+  return {
+    async recognize() {
+      throw new Error("A ddddocr attempt reached Tesseract.");
+    },
+  };
+}
+
+test("a ddddocr attempt runs on the recognizer injected for its model", async () => {
+  const common = ddddocrReturning("12a45", 0.91);
+  const commonOld = ddddocrReturning("99999", 0.99);
+  const solver = textCaptchaSolver(engineThatMustNotRun(), { common, "common-old": commonOld });
+  const result = await solver.solve({
+    image: fixtureImage,
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 4,
+    strategy: { recognizer: "ddddocr", ddddocrModel: "common" },
+  });
+  assert.deepEqual(result, { answer: "1245", confidence: 0.91 });
+  assert.deepEqual(common.received, [[fixtureImage, "digits"]]);
+  assert.deepEqual(commonOld.received, []);
+  assert.deepEqual(await solver.solve({
+    image: fixtureImage,
+    challengeKind: "text-captcha",
+    charset: "digits",
+    expectedAnswerLength: 4,
+    strategy: { recognizer: "ddddocr", ddddocrModel: "common-old" },
+  }), { answer: "", confidence: 0 }, "a wrong-length answer yields nothing");
+});
+
+test("a ddddocr attempt without a recognizer for its model fails and never reaches Tesseract", async () => {
+  const strategy = { recognizer: "ddddocr", ddddocrModel: "common-old" } as const;
+  for (const ddddocr of [undefined, { common: ddddocrReturning("1234", 0.99) }]) {
+    await assert.rejects(textCaptchaSolver(engineThatMustNotRun(), ddddocr).solve({
+      image: fixtureImage,
+      challengeKind: "text-captcha",
+      charset: "digits",
+      strategy,
+    }), /no ddddocr recognizer for common-old/);
+  }
+});
+
+test("a mixed plan fails instead of solving with only its Tesseract attempts", async () => {
+  const outcome = solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    confidenceThreshold: 0.99,
+    solver: textCaptchaSolver(engineReturning("11111", 0.995)),
+    captureChallengeImage: async () => fixtureImage,
+    captureChallengeAudio: async () => null,
+    injectAnswer: async () => assert.fail("no answer may be submitted"),
+    injectSelections: async () => {},
+    charset: "digits",
+    expectedAnswerLength: 5,
+    ocrAttemptPlan: [
+      { ocrPageSegmentationMode: "single-line" },
+      { ocrPageSegmentationMode: "single-word" },
+      { recognizer: "ddddocr", ddddocrModel: "common" },
+    ],
+    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
+  });
+  await assert.rejects(outcome, /no ddddocr recognizer for common/);
+});
+
+test("a Tesseract attempt never reaches an injected ddddocr recognizer", async () => {
+  const common = ddddocrReturning("9999", 0.99);
+  const result = await textCaptchaSolver(engineReturning("1234", 0.8), { common }).solve({
+    image: fixtureImage,
+    challengeKind: "text-captcha",
+    charset: "digits",
+    strategy: { imagePreprocessing: [] },
+  });
+  assert.deepEqual(result, { answer: "1234", confidence: 0.8 });
+  assert.deepEqual(common.received, []);
 });
 
 test("the OCR solver applies a planned strategy over the base metadata", async () => {

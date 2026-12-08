@@ -8,7 +8,7 @@ import { collectCorpus, DeniedRequestError } from "./captcha-calibration/collect
 import { CorpusLocationError, readCaptures, readLabels, resolveCorpusDirectory } from "./captcha-calibration/corpus.ts";
 import { evaluateCorpus, formatEvaluation } from "./captcha-calibration/evaluate.ts";
 import { startLabelServer } from "./captcha-calibration/label-server.ts";
-import { prelabelCorpus } from "./captcha-calibration/prelabel.ts";
+import { ddddocrRecognizers, prelabelCorpus } from "./captcha-calibration/prelabel.ts";
 import { createDevelopmentBrowserPort } from "./workflow-dev.ts";
 
 const log = (line: string) => { stderr.write(`${line}\n`); };
@@ -72,7 +72,13 @@ async function main(args: readonly string[]): Promise<number> {
   }
 
   if (command.kind === "prelabel") {
-    const result = await prelabelCorpus({ corpusDirectory, bank, engine: tesseractTextRecognitionEngine, log });
+    const result = await prelabelCorpus({
+      corpusDirectory,
+      bank,
+      engine: tesseractTextRecognitionEngine,
+      ddddocr: ddddocrRecognizers(),
+      log,
+    });
     await print(`Prelabelled ${result.labelled} captures. Suggestions stay unconfirmed until you label them.\n`);
     process.exit(0);
   }

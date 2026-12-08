@@ -16,7 +16,7 @@ Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib
    npm run calibrate:captcha -- collect mega --allow-live-source
    ```
 
-2. Add OCR suggestions. This step runs Tesseract on your machine.
+2. Add OCR suggestions. This step runs Tesseract and the two ddddocr models on your machine. The ddddocr models are Git LFS files, so run `git lfs pull` first if your checkout has only their pointers.
 
    ```sh
    npm run calibrate:captcha -- prelabel mega
@@ -42,7 +42,7 @@ Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib
 
 Every subcommand takes `--corpus DIR` to use another corpus directory. `evaluate` also takes `--json` to print the full result as JSON. `--help` prints the usage and exits.
 
-To collect more images, run `collect` again. It appends to the corpus. Run `prelabel` again after it. Prelabel replaces suggestions and keeps your confirmed labels.
+To collect more images, run `collect` again. It appends to the corpus. Run `prelabel` again after it. Prelabel runs every strategy again, replaces each strategy's cached candidate, and keeps your confirmed labels. A cached candidate for a strategy that is no longer in the grid stays.
 
 ## Understand what collect sends
 
@@ -87,6 +87,7 @@ The corpus defaults to `~/OctopusBeakCalibration/<bank>`. The CLI refuses a dire
 - A CAPTCHA image is public challenge media. It contains no personal data, and `collect` sends no credentials.
 - Keep the corpus outside the repository. Never commit an image, `labels.json`, or `evaluation.json`.
 - Tesseract may download its English model on first use, as ADR 0013 describes. It stores the model outside the repository.
+- The ddddocr models come from the repository (`src/lib/automation/server/models/ddddocr/`) and download nothing.
 
 ## Label with the keyboard
 
@@ -120,6 +121,8 @@ The grid also includes `pre=rakuten-teal-foreground|split=rakuten-four-slots`. I
 
 This fixed pipeline is declared with `ocrCharacterSegmentation: "rakuten-four-slots"`; it owns its page segmentation and output stage, so those two overrides must be omitted. Rerun `prelabel` after adding a strategy: `evaluate` uses cached candidates and cannot run a missing strategy itself. The Rakuten production family keeps the whole-image/per-character agreement pair validated on held-out images even if a later grid sweep ranks another configuration higher.
 
+The grid ends with two pretrained recognizer strategies, `rec=ddddocr-common` and `rec=ddddocr-common-old`. They run ddddocr 1.6.1's `common.onnx` and `common_old.onnx` on the raw image, with no preprocessing ([ADR 0165](../adr/0165-the-local-solver-may-run-a-pretrained-captcha-recognizer.md)). The answer keeps only the bank's charset, and the confidence is the lowest character probability. Evaluate combines them with each other and with the Tesseract strategies like any other strategy, so a recommendation can use ddddocr, Tesseract, or both. The declaration prints a ddddocr strategy as `{ recognizer: "ddddocr", ddddocrModel: "common" }`, which carries no Tesseract setting. To add the two strategies to an existing corpus, rerun `prelabel` for that bank.
+
 The small First Bank and KGI images also have dark text separated from lighter interference. `firstbank-dark-foreground` requires 67×29, keeps luminance ≤64, resizes 4× with the shared interpolation, and adds a 10px white border. `kgibank-dark-foreground` requires 98×25, keeps luminance ≤96, and resizes 3×. `kgibank-dark-padded` uses the same threshold with 4× resizing and a 10px border. These filters threshold before resizing and skip the generic blur, line removal, and component removal. Other dimensions or a combination with another preprocessing mode produce blank output. A preprocessing mode alone does not authorize production submission; the source must use its calibrated family.
 
 - Coverage is accepted images divided by confirmed images.
@@ -146,5 +149,7 @@ Phase 2 turns a recommendation into a production solver for one preview source. 
 3. Pass `calibratedCaptchaSolver(family)` as the source's default `solveCaptcha`, and get the answer through `solveChallengeRound`.
 
 ADR 0039 still applies. A source without a calibrated family must not submit a CAPTCHA answer.
+
+A plan with a ddddocr strategy cannot ship yet. The App's solver does not run ddddocr until a later change moves recognition off the Electron main thread. Until then, a plan with a ddddocr attempt fails the solve instead of running its other attempts under a policy calibrated for the whole plan. The packaged App also leaves `models/ddddocr` out. The change that moves a family to a ddddocr plan must package only the models that plan uses and update `UNPACKAGED_LFS_PREFIXES` in `scripts/packaged-lfs-assets.mjs`.
 
 Yuanta Bank is a Verified source workflow, so it has no `PreviewCaptchaFamily`. Its solver settings are fields of `yuantaBankCaptchaAssistanceStage` in `src/workflows/yuanta-auth.ts`, with the same names as the recommended declaration: `ocrAttemptPlan`, `solveAcceptancePolicy`, `solverConfidenceThreshold`, and `expectedAnswerLength`. The recommended `geometry` goes into `naturalWidth` and `naturalHeight` of `yuantaSourceOwner` in `src/lib/automation/server/provider-verification.ts`, as Fubon and SinoPac set theirs, so an image of another size never reaches the solver. The printed family entry calls it a preview source, and `CONTEXT.md` already has a **Yuanta Bank login CAPTCHA** entry. Update that entry instead of adding the printed one.

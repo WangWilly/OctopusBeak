@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { crc32 } from "node:zlib";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG, type ColorType } from "pngjs";
+import { DDDDOCR_MODELS } from "../human-assistance.ts";
 import { constantLogitsOnnxModel } from "./ddddocr-check-support.ts";
 import {
   convertToLuminance,
   createDdddocrRecognizer,
+  ddddocrModelFiles,
   ddddocrSymbolGroups,
   decodeCaptchaPng,
   decodeConstrained,
@@ -238,3 +242,34 @@ test("a failed model load is retried on the next recognition", withDirectory(asy
   writeFileSync(files.modelPath, readFileSync(join(directory, "model.onnx")));
   assert.equal((await recognizer.recognize(syntheticPng(2, 4, 4), "digits")).text, "17");
 }));
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const SHIPPED_MODELS = fileURLToPath(new URL("./models/ddddocr", import.meta.url));
+
+test("files whose digests differ from the declared pairing are refused before a session starts", withDirectory(async (directory) => {
+  const files = modelFiles(directory, MODEL_CHARSET);
+  const digests = { model: sha256(readFileSync(files.modelPath)), charset: sha256(readFileSync(files.charsetPath)) };
+  const image = syntheticPng(2, 4, 4);
+  assert.equal((await createDdddocrRecognizer({ ...files, sha256: digests }).recognize(image, "digits")).text, "17");
+  await assert.rejects(
+    createDdddocrRecognizer({ ...files, sha256: { ...digests, model: "0".repeat(64) } }).recognize(image, "digits"),
+    /model\.onnx has SHA-256/,
+  );
+  await assert.rejects(
+    createDdddocrRecognizer({ ...files, sha256: { ...digests, charset: "0".repeat(64) } }).recognize(image, "digits"),
+    /charset\.json has SHA-256/,
+  );
+}));
+
+test("each shipped ddddocr model is pinned to its own charset", async () => {
+  const [common, commonOld] = DDDDOCR_MODELS.map((model) => ddddocrModelFiles(SHIPPED_MODELS, model));
+  for (const files of [common!, commonOld!]) {
+    assert.equal(sha256(readFileSync(files.modelPath)), files.sha256!.model, `${files.modelPath} matches its pin`);
+    assert.equal(sha256(readFileSync(files.charsetPath)), files.sha256!.charset, `${files.charsetPath} matches its pin`);
+  }
+  await assert.rejects(
+    createDdddocrRecognizer({ ...common!, charsetPath: commonOld!.charsetPath }).recognize(syntheticPng(2, 4, 4), "digits"),
+    /has SHA-256/,
+    "a swapped charset is refused although both have 8210 entries",
+  );
+});

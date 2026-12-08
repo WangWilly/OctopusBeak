@@ -8,9 +8,12 @@ import type {
   CaptchaOcrCharacterSegmentation,
   CaptchaOcrPageSegmentationMode,
   ChallengeCharacterSet,
+  DdddocrModel,
 } from "../human-assistance.ts";
+import type { DdddocrRecognizer } from "./ddddocr-recognition.ts";
 import type { VerificationSolver, VerificationSolverResult } from "./verification-solver.ts";
 import { preprocessCaptchaImage } from "./captcha-preprocess.ts";
+import { normalizeCaptchaText } from "./captcha-text.ts";
 import { recognizeRakutenCharacters } from "./character-captcha.ts";
 
 export type TextRecognitionEngine = {
@@ -23,6 +26,9 @@ export type TextRecognitionEngine = {
     ocrCharacterSegmentation?: CaptchaOcrCharacterSegmentation,
   ): Promise<{ text: string; confidence: number }>;
 };
+
+/** The recognizer for each ddddocr model the solver may run. */
+export type DdddocrRecognizers = Readonly<Partial<Record<DdddocrModel, DdddocrRecognizer>>>;
 
 const TESSERACT_CHARACTER_WHITELISTS: Record<ChallengeCharacterSet, string> = {
   digits: "0123456789",
@@ -54,20 +60,28 @@ export function meanSymbolConfidence(page: Page): number | null {
     confidences.length;
 }
 
-export function normalizeCaptchaText(
-  text: string,
-  charset: ChallengeCharacterSet = "alphanumeric",
-): string {
-  if (charset === "digits") return text.replace(/[^0-9]/g, "");
-  return text.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
-
 function clampConfidence(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, value));
 }
 
-export function textCaptchaSolver(engine: TextRecognitionEngine): VerificationSolver {
+/** A planned attempt is the provider's complete pipeline, so a wrong-length or empty answer yields nothing. */
+function plannedAnswer(
+  text: string,
+  confidence: number,
+  charset: ChallengeCharacterSet | undefined,
+  expectedAnswerLength: number | undefined,
+): VerificationSolverResult {
+  const answer = normalizeCaptchaText(text, charset);
+  if (!answer || (expectedAnswerLength !== undefined && answer.length !== expectedAnswerLength)) return { answer: "", confidence: 0 };
+  return { answer, confidence: clampConfidence(confidence) };
+}
+
+/**
+ * A ddddocr attempt runs only on the recognizer injected for its model. With
+ * none, it yields no answer and never falls back to Tesseract.
+ */
+export function textCaptchaSolver(engine: TextRecognitionEngine, ddddocr: DdddocrRecognizers = {}): VerificationSolver {
   return {
     async solve({
       image,
@@ -86,6 +100,14 @@ export function textCaptchaSolver(engine: TextRecognitionEngine): VerificationSo
       if (!image) {
         throw new Error("OCR solver requires a challenge image.");
       }
+      if (strategy?.recognizer === "ddddocr") {
+        const recognizer = ddddocr[strategy.ddddocrModel];
+        if (!recognizer) {
+          throw new Error(`This solver has no ddddocr recognizer for ${strategy.ddddocrModel}, so a plan that declares one cannot run.`);
+        }
+        const recognition = await recognizer.recognize(image, charset ?? "alphanumeric");
+        return plannedAnswer(recognition.text, recognition.confidence, charset, expectedAnswerLength);
+      }
       const effectiveImagePreprocessing = strategy?.imagePreprocessing
         ?? imagePreprocessing;
       const effectivePageSegmentationMode = strategy?.ocrCharacterSegmentation ? undefined : strategy?.ocrPageSegmentationMode
@@ -99,19 +121,15 @@ export function textCaptchaSolver(engine: TextRecognitionEngine): VerificationSo
         effectiveOutputStage,
         strategy?.ocrCharacterSegmentation,
       );
+      // Do not add the legacy line-removal fallback inside a planned attempt:
+      // that would silently run another (possibly unsafe) OCR flow before the
+      // next declared strategy gets a chance.
+      if (strategy) {
+        return plannedAnswer(recognition.text, recognition.confidence, charset, expectedAnswerLength);
+      }
       const answer = normalizeCaptchaText(recognition.text, charset);
       const expectedLengthMatches = expectedAnswerLength === undefined
         || answer.length === expectedAnswerLength;
-      // An ordered attempt plan is the provider's complete pipeline. Do not
-      // add the legacy line-removal fallback inside a planned attempt: that
-      // would silently run another (possibly unsafe) OCR flow before the next
-      // declared strategy gets a chance.
-      if (strategy) {
-        if (!answer || (expectedAnswerLength !== undefined && !expectedLengthMatches)) {
-          return { answer: "", confidence: 0 };
-        }
-        return { answer, confidence: clampConfidence(recognition.confidence) };
-      }
       if (expectedLengthMatches || !effectiveImagePreprocessing?.includes("remove-interference-lines")) {
         if (!answer) return { answer: "", confidence: 0 };
         if (expectedAnswerLength !== undefined && !expectedLengthMatches) {

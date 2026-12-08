@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { normalizeCaptchaText } from "../../src/lib/automation/server/text-captcha-solver.ts";
+import { normalizeCaptchaText } from "../../src/lib/automation/server/captcha-text.ts";
 import { preprocessCaptchaImage } from "../../src/lib/automation/server/captcha-preprocess.ts";
 import type { CalibrationBankSpec } from "./banks.ts";
 import {
@@ -14,6 +14,7 @@ import {
   type CaptureRecord,
   type Confirmation,
 } from "./corpus.ts";
+import { STRATEGY_GRID } from "./strategies.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 4096;
@@ -81,6 +82,7 @@ export async function startLabelServer(options: Readonly<{ corpusDirectory: stri
       bank: { id: bank.id, displayName: bank.displayName, charset: bank.charset, declaredLength: bank.declaredLength?.value ?? null, authoritativeLength: bank.declaredLength?.authority === "source" ? bank.declaredLength.value : null, preprocessing: bank.preprocessing ?? null },
       captures: captures.map(({ id, width, height }) => ({ id, width, height })),
       entries,
+      gridStrategies: STRATEGY_GRID.map(({ label }) => label),
       progress: { confirmed: captures.filter(({ id }) => entries[id]?.confirmed).length, total: captures.length },
     };
   }
@@ -270,7 +272,7 @@ function render() {
     $("pframe").hidden = true;
   }
   $("suggestion").textContent = suggested
-    ? "Suggested " + (suggested.answer || "(none)") + ", " + suggested.agreementCount + " of " + suggested.candidates.length + " OCR strategies agree"
+    ? "Suggested " + (suggested.answer || "(none)") + ", " + suggested.agreementCount + " of " + suggested.candidates.filter(({ strategy }) => state.gridStrategies.includes(strategy)).length + " OCR strategies agree"
     : "No OCR suggestion. Run prelabel first, or type the answer.";
   const status = $("status");
   status.className = confirmed ? (confirmed.unreadable ? "status-unreadable" : "status-confirmed") : "";

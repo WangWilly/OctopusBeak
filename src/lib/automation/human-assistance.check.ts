@@ -4,6 +4,7 @@ import {
   createHumanAssistanceContract,
   projectHumanAssistanceContract,
   transformHumanAssistanceContract,
+  type CaptchaOcrAttemptStrategy,
   type HumanAssistanceContractInput,
 } from "./human-assistance.ts";
 
@@ -50,6 +51,54 @@ test("unknown character segmentation and ignored page/output settings are reject
     assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha",
       ocrAttemptPlan: [strategy] } as HumanAssistanceContractInput, 1), /character segmentation/);
   }
+});
+
+test("a ddddocr strategy survives projection and transforms and is distinct from every Tesseract strategy", () => {
+  const contract = createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
+    { recognizer: "ddddocr", ddddocrModel: "common" },
+    { recognizer: "ddddocr", ddddocrModel: "common-old" },
+    { imagePreprocessing: [] },
+  ], solveAcceptancePolicy: { mode: "agreement-only" } }, 1);
+  assert.deepEqual(contract.ocrAttemptPlan, [
+    { recognizer: "ddddocr", ddddocrModel: "common" },
+    { recognizer: "ddddocr", ddddocrModel: "common-old" },
+    { imagePreprocessing: [] },
+  ]);
+  assert.deepEqual(projectHumanAssistanceContract(contract).ocrAttemptPlan, contract.ocrAttemptPlan);
+  assert.deepEqual(transformHumanAssistanceContract(contract, (input) => input).ocrAttemptPlan, contract.ocrAttemptPlan);
+  assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
+    { recognizer: "ddddocr", ddddocrModel: "common" },
+    { recognizer: "ddddocr", ddddocrModel: "common" },
+  ] }, 1), /strategies must be distinct/);
+});
+
+test("a ddddocr strategy cannot carry a Tesseract setting, and a Tesseract strategy cannot name a ddddocr model", () => {
+  for (const [strategy, error] of [
+    [{ recognizer: "ddddocr", ddddocrModel: "common", imagePreprocessing: [] }, /runs ddddocr and cannot carry Tesseract settings/],
+    [{ recognizer: "ddddocr", ddddocrModel: "common", ocrPageSegmentationMode: "single-line" }, /runs ddddocr and cannot carry Tesseract settings/],
+    [{ recognizer: "ddddocr", ddddocrModel: "common", ocrOutputStage: "final" }, /runs ddddocr and cannot carry Tesseract settings/],
+    [{ recognizer: "ddddocr", ddddocrModel: "common", ocrCharacterSegmentation: "rakuten-four-slots" }, /runs ddddocr and cannot carry Tesseract settings/],
+    [{ imagePreprocessing: [], ddddocrModel: "common" }, /ddddocr model without the ddddocr recognizer/],
+    [{ ddddocrModel: "common" }, /ddddocr model without the ddddocr recognizer/],
+    [{ recognizer: "ddddocr" }, /unknown ddddocr model undefined/],
+    [{ recognizer: "ddddocr", ddddocrModel: "beta" }, /unknown ddddocr model beta/],
+    [{ recognizer: "tesseract", imagePreprocessing: [] }, /unknown OCR attempt recognizer tesseract/],
+  ] as const) {
+    assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha",
+      ocrAttemptPlan: [strategy] } as unknown as HumanAssistanceContractInput, 1), error);
+  }
+});
+
+test("the strategy type rejects mixed recognizer fields at compile time", () => {
+  const mixed: readonly CaptchaOcrAttemptStrategy[] = [
+    // @ts-expect-error A ddddocr strategy cannot carry a Tesseract setting.
+    { recognizer: "ddddocr", ddddocrModel: "common", imagePreprocessing: [] },
+    // @ts-expect-error A Tesseract strategy cannot name a ddddocr model.
+    { ocrPageSegmentationMode: "single-line", ddddocrModel: "common" },
+    // @ts-expect-error A ddddocr strategy needs its model.
+    { recognizer: "ddddocr" },
+  ];
+  assert.equal(mixed.length, 3);
 });
 
 test("a challenge declaration carries its challenge kind and solver image region", () => {

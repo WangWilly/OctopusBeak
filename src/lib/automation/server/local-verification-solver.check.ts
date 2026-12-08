@@ -36,6 +36,18 @@ test("the local solver routes text-captcha to the OCR engine", async () => {
   );
 });
 
+test("the local solver has no ddddocr recognizer, so a ddddocr attempt fails", async () => {
+  let tesseractCalls = 0;
+  const solver = localVerificationSolver({
+    textEngine: { async recognize() { tesseractCalls += 1; return { text: "A1B2", confidence: 0.99 }; } },
+  });
+  await assert.rejects(
+    solver.solve({ image, challengeKind: "text-captcha", strategy: { recognizer: "ddddocr", ddddocrModel: "common" } }),
+    /no ddddocr recognizer for common/,
+  );
+  assert.equal(tesseractCalls, 0);
+});
+
 test("the local solver routes image-selection to the vision engine", async () => {
   const solver = localVerificationSolver({ visionEngine });
   assert.deepEqual(
