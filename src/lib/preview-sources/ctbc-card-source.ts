@@ -477,15 +477,19 @@ function authorizationCode(value: unknown): string | null {
   return code === null || /^0+$/u.test(code) ? null : code;
 }
 
-type Draft = Omit<PreviewPurchase, "sourceRowKey" | "direction"> & Readonly<{ identity: string; prefix: string }>;
+type Draft = Omit<PreviewPurchase, "sourceRowKey" | "direction"> & Readonly<{ identity: string; prefix: string; source: SourceRecord }>;
 
+/**
+ * A zero amount moves no money and has no direction, so the row is left out
+ * (ADR 0168). The caller has already read its date, currency, and amount, so
+ * an unsupported value on a zero row still fails.
+ */
 function draft(
   prefix: string,
   row: SourceRecord,
-  field: string,
   values: Readonly<{ amount: string; currency: string; consumedAt: PreviewLocalDate; posting: PreviewPurchase["posting"]; statementKey: string | null; description: string | null }>,
-): Draft {
-  if (isZeroDecimal(values.amount)) return fail("malformed-amount", `${field} has a zero amount`);
+): Draft | null {
+  if (isZeroDecimal(values.amount)) return null;
   const last4 = cardLast4(row);
   const bankReference = authorizationCode(row.authCode);
   return {
@@ -493,6 +497,7 @@ function draft(
     sourceCardKey: last4 === null ? null : cardKey(last4),
     bankReference,
     prefix,
+    source: row,
     identity: [values.currency, values.consumedAt.value, values.amount, last4 ?? "", values.description ?? "", bankReference ?? ""].join("\u0000"),
   };
 }
@@ -503,37 +508,37 @@ function consumeDate(row: SourceRecord, field: string): PreviewLocalDate {
 }
 
 function billedDrafts(bill: Bill): Draft[] {
-  return bill.rows.map((row, index) => {
+  return bill.rows.flatMap((row, index) => {
     const field = `${bill.field}.bills[${index}]`;
     const amount = bill.currency === "TWD" ? exactDecimal(row.ntAmt, `${field}.ntAmt`) : exactDecimal(row.foreignAmt, `${field}.foreignAmt`);
-    return draft(`billed:${bill.period}`, row, field, {
+    return draft(`billed:${bill.period}`, row, {
       amount,
       currency: bill.currency,
       consumedAt: consumeDate(row, field),
       posting: { status: "posted", billing: "billed", postingDate: cardDate(row.postingDt) ?? cardDate(row.clearingDt) },
       statementKey: bill.period,
       description: optionalText(row.description) ?? optionalText(row.merchantChiName),
-    });
+    }) ?? [];
   });
 }
 
 function unbilledDrafts(currency: string, rows: readonly SourceRecord[]): Draft[] {
-  return rows.map((row, index) => {
+  return rows.flatMap((row, index) => {
     const field = `${RESOURCE.unbilled}[${currency}][${index}]`;
     const lexeme = row.purchaseAmt ?? row.ntAmt ?? row.txnAmt;
-    return draft("unbilled", row, field, {
+    return draft("unbilled", row, {
       amount: exactDecimal(lexeme, `${field}.purchaseAmt`),
       currency,
       consumedAt: consumeDate(row, field),
       posting: { status: "posted", billing: "unbilled", postingDate: cardDate(row.postingDt) },
       statementKey: null,
       description: optionalText(row.description) ?? optionalText(row.merchantChiName) ?? optionalText(row.merchName),
-    });
+    }) ?? [];
   });
 }
 
 function realtimeDrafts(rows: readonly SourceRecord[]): Draft[] {
-  return rows.map((row, index) => {
+  return rows.flatMap((row, index) => {
     const field = `${RESOURCE.realtime}[${index}]`;
     const currency = row.curCode === undefined
       ? row.isDoubleCoinCard === true ? fail("missing-currency", `${field} is a dual-currency card without a currency`) : "TWD"
@@ -541,14 +546,14 @@ function realtimeDrafts(rows: readonly SourceRecord[]): Draft[] {
     const consumedAt = hasText(row.txnDateTime)
       ? localDate(row.txnDateTime, `${field}.txnDateTime`)
       : { precision: "day" as const, value: requiredCardDate(row.txnDate, `${field}.txnDate`) };
-    return draft("pending", row, field, {
+    return draft("pending", row, {
       amount: exactDecimal(row.txnAmt, `${field}.txnAmt`),
       currency,
       consumedAt,
       posting: { status: "pending" },
       statementKey: null,
       description: optionalText(row.merchName),
-    });
+    }) ?? [];
   });
 }
 
@@ -561,7 +566,7 @@ function realtimeDrafts(rows: readonly SourceRecord[]): Draft[] {
 function purchases(drafts: readonly Draft[]): PreviewPurchase[] {
   const bothSigns = drafts.some((row) => row.amount.startsWith("-")) && drafts.some((row) => !row.amount.startsWith("-"));
   const occurrences = new Map<string, number>();
-  return drafts.map(({ identity, prefix, ...row }) => {
+  return drafts.map(({ identity, prefix, source, ...row }) => {
     const hash = createHash("sha256").update(identity, "utf8").digest("hex").slice(0, 16);
     const key = `${prefix}:${hash}`;
     const occurrence = (occurrences.get(key) ?? 0) + 1;
@@ -618,10 +623,9 @@ export function ctbcCreditCollection(payloads: CtbcCardPayloads, collectedAt: st
   const data = record(payloads.bills.body.rsData, `${RESOURCE.bills}.rsData`);
   const allBills = bills(record(data.billData, `${RESOURCE.bills}.billData`));
   const unbilledRows = [...payloads.unbilled].flatMap(([currency, rows]) => unbilledDrafts(currency, rows));
-  const rows = purchases([...allBills.flatMap(billedDrafts), ...unbilledRows, ...realtimeDrafts(payloads.realtime)]);
-  const cards = cardsFrom(records(data.cardDataList, `${RESOURCE.bills}.cardDataList`), [
-    ...allBills.flatMap((bill) => bill.rows), ...[...payloads.unbilled.values()].flat(), ...payloads.realtime,
-  ]);
+  const drafts = [...allBills.flatMap(billedDrafts), ...unbilledRows, ...realtimeDrafts(payloads.realtime)];
+  const rows = purchases(drafts);
+  const cards = cardsFrom(records(data.cardDataList, `${RESOURCE.bills}.cardDataList`), drafts.map((row) => row.source));
   const currencies = [...new Set([...allBills.map((bill) => bill.currency), ...rows.map((row) => row.currency)])].sort();
   if (currencies.length === 0) return { absent: "no_data" };
   const observed = observedAt(payloads.bills.date, collectedAt);
