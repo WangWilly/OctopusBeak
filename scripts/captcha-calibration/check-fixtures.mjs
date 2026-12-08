@@ -10,6 +10,20 @@ export function solidPng(width = 4, height = 2) {
   return PNG.sync.write(png);
 }
 
+export function patternPng(width, height) {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = (y * width + x) * 4;
+      png.data[pixel] = (x * 7) & 255;
+      png.data[pixel + 1] = (y * 23) & 255;
+      png.data[pixel + 2] = ((x + y) * 5) & 255;
+      png.data[pixel + 3] = 255;
+    }
+  }
+  return PNG.sync.write(png);
+}
+
 export async function temporaryCorpus(ids, labels, size = { width: 4, height: 2 }) {
   const directory = await mkdtemp(join(tmpdir(), "captcha-calibration-"));
   for (const id of ids) {

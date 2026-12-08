@@ -4,13 +4,14 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { PNG } from "pngjs";
 import { browserHttp } from "../../src/lib/preview-sources/browser-http.ts";
 import { CALIBRATION_BANK_SPECS, deniedBy } from "./banks.ts";
 import { DeniedRequestError, collectCorpus, guardedBrowser } from "./collect.ts";
 import { readCaptures } from "./corpus.ts";
-import { solidPng } from "./check-fixtures.mjs";
+import { patternPng, solidPng } from "./check-fixtures.mjs";
 
 const LOGIN_REQUEST = [
   /\/resource\/login$/u,
@@ -21,6 +22,7 @@ const LOGIN_REQUEST = [
   /\/NetBank\/login\.html$/iu,
   /\/AuthenticationAdapter\/submitCredentials$/u,
   /\/AuthenticationAdapter\/sendAndReceive$/u,
+  /\/nib\/cardctl\/BeforeAX\.jsp$/iu,
 ];
 
 let browser;
@@ -117,6 +119,33 @@ function feibSite(image) {
   };
 }
 
+function yuantabankSite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "ebank.yuantabank.com.tw" || method !== "GET") return null;
+    if (url.pathname === "/nib/ibanc.jsp") {
+      return html(`<html><frameset rows="*"><frame name="main" src="/nib/ibanc_b.jsp"></frameset></html>`);
+    }
+    if (url.pathname === "/nib/ibanc_b.jsp") {
+      return html(`<html><body>
+        <div id="commonPopup" style="position: fixed; inset: 0; background: #fffc">公告</div>
+        <form name="frmBeforeAX" method="post" action="/nib/cardctl/BeforeAX.jsp">
+          <input id="custidMask"><input id="custnoInput"><input id="custcode"><input id="gcode">
+          <img id="gotp" width="107" height="30">
+          <a href="javascript:doPreLogin();">登入</a>
+        </form>
+        <script>
+          function doPreLogin() { document.frmBeforeAX.submit(); }
+          ${beforeImage}.finally(() => { document.getElementById("gotp").src = "/nib/images/gotp/GOTP1765080000000_1.jpg"; });
+        </script></body></html>`);
+    }
+    // The delay leaves the image visible at its CSS size before its pixels load.
+    if (url.pathname.startsWith("/nib/images/gotp/GOTP")) {
+      return { status: 200, contentType: isPng(image) ? "image/png" : "image/jpeg", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function obankSite(image) {
   return (method, url, body) => {
     if (url.host !== "www.o-bank.com") return null;
@@ -155,7 +184,9 @@ function fakeBrowserPort(site, contextOptions = {}) {
           return;
         }
         served.push(`${request.method()} ${url.origin}${url.pathname}`);
-        await route.fulfill(reply);
+        const { delayMs, ...response } = reply;
+        if (delayMs) await delay(delayMs);
+        await route.fulfill(response);
       });
       try {
         return await run(await context.newPage());
@@ -166,24 +197,33 @@ function fakeBrowserPort(site, contextOptions = {}) {
   };
 }
 
+function isPng(bytes) {
+  return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+}
+
+async function jpeg(width, height) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  try { return await page.screenshot({ type: "jpeg" }); } finally { await page.close(); }
+}
+
 const BANK_CASES = [
   { bank: "mega", site: megaSite, image: () => solidPng(100, 30), size: [100, 30], mediaType: "image/png" },
   { bank: "rakuten", site: rakutenSite, image: () => solidPng(80, 30), size: [80, 30], mediaType: "image/png" },
-  { bank: "rakuten", inputFormat: "JPEG", site: rakutenSite, image: async () => {
-    const page = await browser.newPage({ viewport: { width: 152, height: 60 } });
-    try { return await page.screenshot({ type: "jpeg" }); } finally { await page.close(); }
-  }, size: [152, 60], mediaType: "image/png" },
+  { bank: "rakuten", inputFormat: "JPEG", site: rakutenSite, image: () => jpeg(152, 60), size: [152, 60], mediaType: "image/png" },
   { bank: "taishin", site: taishinSite, image: () => solidPng(90, 35), size: [90, 35], mediaType: "image/png", declaredLength: 6 },
   { bank: "kgibank", site: kgibankSite, image: () => solidPng(120, 40), size: [120, 40], mediaType: "image/png" },
   { bank: "firstbank", site: firstbankSite, image: () => solidPng(100, 30), size: [100, 30], mediaType: "image/png" },
   { bank: "feib", site: feibSite, image: () => solidPng(90, 30), size: [90, 30], mediaType: "image/png" },
   { bank: "obank", site: obankSite, image: () => solidPng(100, 30), size: [100, 30], mediaType: "image/png" },
+  { bank: "yuantabank", inputFormat: "JPEG", site: yuantabankSite, image: () => jpeg(180, 50), size: [180, 50], mediaType: "image/png" },
+  { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
 ];
 
-for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat } of BANK_CASES) {
+for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
   test(`${id}${inputFormat ? ` (${inputFormat})` : ""}: collects two PNG captures and sends no sign-in request`, async () => {
     const bank = CALIBRATION_BANK_SPECS[id];
-    const port = fakeBrowserPort(site(await image()), bank.contextOptions);
+    const source = await image();
+    const port = fakeBrowserPort(site(source), bank.contextOptions);
     const corpusDirectory = await mkdtemp(join(tmpdir(), `captcha-collect-${id}-`));
     const log = [];
     const sleeps = [];
@@ -220,6 +260,7 @@ for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat
       );
       const png = PNG.sync.read(await readFile(join(corpusDirectory, capture.file)));
       assert.deepEqual([png.width, png.height], size, "the stored file is a decodable PNG of the source size");
+      if (exactPixels) assert.ok(png.data.equals(PNG.sync.read(source).data), "the stored pixels are the served image's pixels");
     }
     assert.deepEqual(port.unexpected, [], "every request went to a faked pre-login endpoint");
     const allRules = Object.values(CALIBRATION_BANK_SPECS).flatMap((spec) => spec.denyRules);
@@ -232,30 +273,43 @@ for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat
   });
 }
 
-test("a denied request is aborted before it leaves the browser and stops the collection", async () => {
-  const bank = CALIBRATION_BANK_SPECS.taishin;
-  const port = fakeBrowserPort(taishinSite(solidPng(90, 35), {
-    beforeImage: "fetch('/TIBNetBank/svc/web/login/login', { method: 'POST', body: 'x' })",
-  }), bank.contextOptions);
-  const corpusDirectory = await mkdtemp(join(tmpdir(), "captcha-collect-denied-"));
+const DENIED_CASES = [
+  { bank: "taishin", rule: "taishin-login", path: "/TIBNetBank/svc/web/login/login",
+    site: async (beforeImage) => taishinSite(solidPng(90, 35), { beforeImage }) },
+  { bank: "yuantabank", rule: "yuantabank-nib-post", path: "/nib/cardctl/BeforeAX.jsp",
+    site: async (beforeImage) => yuantabankSite(await jpeg(180, 50), { beforeImage }) },
+];
 
-  await assert.rejects(
-    collectCorpus({
-      bank,
-      count: 2,
-      delayMs: 0,
-      corpusDirectory,
-      browser: port,
-      signal: new AbortController().signal,
-      sleep: async () => {},
-    }),
-    (error) => error instanceof DeniedRequestError
-      && error.denied.rule === "taishin-login"
-      && error.denied.path === "/TIBNetBank/svc/web/login/login",
-  );
-  assert.ok(port.sent.some(({ url }) => url.endsWith("/web/login/login")), "the page attempted the login post");
-  assert.ok(!port.served.some((line) => line.endsWith("/web/login/login")) && !port.unexpected.some((line) => line.endsWith("/web/login/login")), "the guard aborted it before any other route saw it");
-  assert.deepEqual(await readCaptures(corpusDirectory), []);
+for (const { bank: id, rule, path, site } of DENIED_CASES) {
+  test(`${id}: a denied request is aborted before it leaves the browser and stops the collection`, async () => {
+    const bank = CALIBRATION_BANK_SPECS[id];
+    const port = fakeBrowserPort(await site(`fetch('${path}', { method: 'POST', body: 'x' })`), bank.contextOptions);
+    const corpusDirectory = await mkdtemp(join(tmpdir(), "captcha-collect-denied-"));
+
+    await assert.rejects(
+      collectCorpus({
+        bank,
+        count: 2,
+        delayMs: 0,
+        corpusDirectory,
+        browser: port,
+        signal: new AbortController().signal,
+        sleep: async () => {},
+      }),
+      (error) => error instanceof DeniedRequestError && error.denied.rule === rule && error.denied.path === path,
+    );
+    assert.ok(port.sent.some(({ url }) => url.endsWith(path)), "the page attempted the login post");
+    assert.ok(![...port.served, ...port.unexpected].some((line) => line.endsWith(path)), "the guard aborted it before any other route saw it");
+    assert.deepEqual(await readCaptures(corpusDirectory), []);
+  });
+}
+
+test("yuantabank: sign-in and CAPTCHA-check posts are denied while the announcement lookup is allowed", () => {
+  const rules = CALIBRATION_BANK_SPECS.yuantabank.denyRules;
+  const post = (path) => deniedBy(rules, { method: "POST", url: `https://ebank.yuantabank.com.tw${path}`, body: null })?.name ?? null;
+  for (const path of ["/nib/tx/login", "/nib/tx/loginCheck", "/nib/cardctl/BeforeAX.jsp", "/nib/cardctl/AfterAX.jsp", "/nib/tx/announcementAction/x"])
+    assert.equal(post(path), "yuantabank-nib-post", `${path} is denied`);
+  assert.equal(post("/nib/tx/announcementAction"), null, "the login page's announcement lookup is allowed");
 });
 
 test("three consecutive capture failures stop the collection", async () => {

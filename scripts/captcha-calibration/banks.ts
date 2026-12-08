@@ -3,6 +3,7 @@ import type { BrowserContextOptions } from "playwright";
 import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
 import { strictSourceText } from "../../src/lib/automation/source-text.ts";
 import type { WorkflowBrowserPort } from "../../src/lib/automation/workflow-executor.ts";
+import { YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR, YUANTA_BANK_MAIN_FRAME_NAME } from "../../src/lib/automation/yuanta-captcha.ts";
 import { createFeibSource } from "../../src/lib/preview-sources/feib-source.ts";
 import { createFirstbankSource } from "../../src/lib/preview-sources/firstbank-source.ts";
 import { createKgibankSource } from "../../src/lib/preview-sources/kgibank-source.ts";
@@ -15,8 +16,9 @@ import type { PreviewCaptchaChallenge, PreviewCaptchaSolver } from "../../src/li
 import { taishinBrowserSession } from "../../src/lib/preview-sources/taishin-login-form.ts";
 import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-source.ts";
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
+import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -131,6 +133,31 @@ async function captureObank(browser: WorkflowBrowserPort, signal: AbortSignal): 
   return captureThroughSource((options) => createObankSource({ ...options, http: browserHttp }), inertBrowser, signal);
 }
 
+const CAPTCHA_IMAGE_LOAD_WAIT_MS = 5_000;
+
+/** Reads the pixels the way the production source owner does (inspectCaptchaImageSource), so the corpus holds what the solver sees. */
+async function loadedImagePngBase64(node: SVGElement | HTMLElement, waitMs: number): Promise<string | null> {
+  if (!(node instanceof HTMLImageElement)) return null;
+  await Promise.race([node.decode().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, waitMs); })]);
+  if (!node.complete || node.naturalWidth === 0 || node.naturalHeight === 0) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = node.naturalWidth;
+  canvas.height = node.naturalHeight;
+  canvas.getContext("2d")!.drawImage(node, 0, 0, node.naturalWidth, node.naturalHeight);
+  return canvas.toDataURL("image/png").split(",")[1]!;
+}
+
+async function captureYuantaBank(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
+  return browser.withPage(async (page) => {
+    await page.goto(YUANTA_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
+    const image = page.frameLocator(`frame[name="${YUANTA_BANK_MAIN_FRAME_NAME}"]`).locator(YUANTA_BANK_CAPTCHA_IMAGE_SELECTOR);
+    await image.waitFor({ signal });
+    const png = await image.evaluate(loadedImagePngBase64, CAPTCHA_IMAGE_LOAD_WAIT_MS, { signal });
+    if (!png) throw new Error("The Yuanta Bank CAPTCHA image did not load.");
+    return { image: Buffer.from(png, "base64") };
+  });
+}
+
 export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, CalibrationBankSpec>> = {
   mega: {
     id: "mega",
@@ -211,5 +238,18 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     method: "preview-source",
     denyRules: [{ name: "feib-login", method: "POST", path: /^\/netbank\/servlet\/TrxDispatcher$/u, body: /(?:^|&)state=login(?:&|$)/u }],
     capture: (browser, signal) => captureThroughSource(createFeibSource, browser, signal),
+  },
+  yuantabank: {
+    id: "yuantabank",
+    displayName: "Yuanta Bank",
+    charset: "digits",
+    // yuantaBankCaptchaAssistanceStage expectedAnswerLength.
+    declaredLength: { value: 6, authority: "source" },
+    method: "calibration-reader",
+    preprocessing: ["remove-interference-lines"],
+    // The page's only POST before sign-in is its announcement lookup; sign-in (tx/login), the AJAX CAPTCHA check
+    // (tx/loginCheck), and the card sign-in (cardctl/*.jsp) are POSTs under /nib/ like any POST seen later.
+    denyRules: [{ name: "yuantabank-nib-post", method: "POST", path: /^\/nib\/(?!tx\/announcementAction$)/u }],
+    capture: captureYuantaBank,
   },
 };
