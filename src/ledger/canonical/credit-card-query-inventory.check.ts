@@ -11,6 +11,7 @@ import {
   promisesBilledMonotonicity,
   statementGridProblem,
   statementGridQueryShortfalls,
+  statementGridZeroValueRowCounts,
   type CreditCardMonthTimeline,
   type CreditCardQueryBucket,
   type CreditCardStatementGrid,
@@ -113,6 +114,7 @@ function completeness(
     periodRowCounts: [1, 0],
     unbilledRowCount: 0,
     recordCount: 1,
+    zeroValueRowCounts: [0, 0, 0],
     settledSummaryEvidencePresent: true,
     grids,
     ...overrides,
@@ -153,6 +155,37 @@ test("a statement grid that misses any part of its inventory names what is missi
   ];
   for (const [name, shape, input, caseRows, expected] of cases)
     assert.match(statementGridProblem(shape, input, caseRows) ?? "complete", expected, name);
+});
+
+test("a statement grid counts the zero-value rows a capture leaves out against the grids that served them", () => {
+  // The 2026/09 grid and the unbilled grid each served two rows, one of them
+  // zero-value and left out.
+  const grids = [declared("billed", "2026/09", 2), shortPage("billed", "2026/08", 0), declared("unbilled", "unbilled", 2)];
+  const rows = [billedIn("2026/09"), unbilledRow];
+  const counted = (zeroValueRowCounts: readonly number[]) =>
+    completeness(grids, { periodRowCounts: [2, 0], unbilledRowCount: 2, recordCount: 2, zeroValueRowCounts });
+  assert.equal(statementGridProblem(pagedShape, counted([1, 0, 1]), rows), undefined);
+  const cases: readonly (readonly [string, readonly number[], RegExp])[] = [
+    ["no zero-value rows counted", [0, 0, 0], /drifted from records/u],
+    ["a billed zero-value row counted as unbilled", [0, 0, 2], /drifted from records/u],
+    ["one zero-value row too many", [2, 0, 1], /drifted from records/u],
+    ["a zero-value row counted against a grid that served none", [0, 1, 1], /exceed their grids/u],
+    ["one count per billed period only", [1, 0], /counts are invalid/u],
+    ["a negative count", [2, -1, 1], /counts are invalid/u],
+  ];
+  for (const [name, zeroValueRowCounts, expected] of cases)
+    assert.match(statementGridProblem(pagedShape, counted(zeroValueRowCounts), rows) ?? "complete", expected, name);
+});
+
+test("a left-out zero-value row is counted against its grid and held to an admitted row's bucket rules", () => {
+  const periods = ["2026/09", "2026/08"];
+  assert.deepEqual(statementGridZeroValueRowCounts(pagedShape, periods, []), [0, 0, 0]);
+  assert.deepEqual(statementGridZeroValueRowCounts(pagedShape, periods, [billedIn("2026/08"), unbilledRow, unbilledRow]), [0, 1, 2]);
+  assert.throws(
+    () => statementGridZeroValueRowCounts(pagedShape, periods, [{ billingStatus: "billed", queryBucket: { kind: "unbilled" } }]),
+    /conflicts with its billing status/u,
+  );
+  assert.throws(() => statementGridZeroValueRowCounts(pagedShape, periods, [billedIn("2026/07")]), /outside the complete grid inventory/u);
 });
 
 test("a statement-grid query reports each shortfall before admission", () => {

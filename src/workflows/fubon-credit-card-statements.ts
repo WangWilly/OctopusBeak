@@ -20,6 +20,7 @@ import {
 } from "../ledger/canonical/fubon-credit-card-admission.ts";
 import {
   statementGridQueryShortfalls,
+  statementGridZeroValueRowCounts,
   type CreditCardStatementGridBucket,
   type CreditCardStatementGridShortfall,
 } from "../ledger/canonical/credit-card-query-inventory.ts";
@@ -2073,6 +2074,7 @@ export function buildFubonCanonicalCreditCardCaptures(options: {
         periodRowCounts,
         unbilledRowCount: options.unbilledRows.length,
         recordCount: transactions.length,
+        zeroValueRowCounts: statementGridZeroValueRowCounts(FUBON_STATEMENT_GRID, capturedPeriods, []),
         settledSummaryEvidencePresent: true,
         grids,
       },

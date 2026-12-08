@@ -14,6 +14,7 @@ import {
   encodeCreditCardQueryBucket,
   statementGridInventory,
   statementGridProblem,
+  statementGridZeroValueRowCounts,
   type CreditCardStatementGridBucket,
   type CreditCardStatementGridCompleteness,
   type CreditCardStatementGridOf,
@@ -892,6 +893,7 @@ export function admitYuantaCreditCardCapture(
         ...capture.scope.completeness,
         billedPeriods: [...capture.scope.completeness.billedPeriods],
         periodRowCounts: [...capture.scope.completeness.periodRowCounts],
+        zeroValueRowCounts: [...capture.scope.completeness.zeroValueRowCounts],
         grids: capture.scope.completeness.grids.map((grid) => ({ ...grid })),
       },
     },
@@ -1165,7 +1167,7 @@ export function yuantaCanonicalSpineCapture(
       pageOrdinal,
       responseCode: "200",
       terminal: grid.terminal,
-      rowCount: grid.capturedRowCount,
+      rowCount: grid.capturedRowCount - capture.scope.completeness.zeroValueRowCounts[pageOrdinal]!,
       responseDigest: opaqueYuantaSpineToken("yuanta-credit-page-v2", [
         capture.captureId,
         pageOrdinal,
@@ -1608,6 +1610,7 @@ export function buildYuantaCanonicalCreditCardCapture(
         ),
         unbilledRowCount: options.unbilledRows.length,
         recordCount: transactions.length,
+        zeroValueRowCounts: statementGridZeroValueRowCounts(YUANTA_STATEMENT_GRID, options.billedPeriods, []),
         settledSummaryEvidencePresent: statements.length > 0,
         grids: [
           ...options.billedPeriods.map((period) => ({

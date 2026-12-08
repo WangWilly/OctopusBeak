@@ -153,6 +153,12 @@ export type CreditCardStatementGridCompleteness<G extends CreditCardStatementGri
   periodRowCounts: readonly number[];
   unbilledRowCount: number;
   recordCount: number;
+  /**
+   * Source rows each grid served that the capture left out because their TWD
+   * amount is exactly zero, so they move no money. One entry per grid, billed
+   * periods first and the unbilled listing last.
+   */
+  zeroValueRowCounts: readonly number[];
   settledSummaryEvidencePresent: boolean;
   grids: readonly G[];
 };
@@ -250,17 +256,51 @@ function isNonNegativeInteger(value: unknown): boolean {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
+type StatementGridRow = Readonly<{ billingStatus: "billed" | "unbilled"; queryBucket: CreditCardStatementGridBucket }>;
+
+function statementGridRowProblem(
+  label: string,
+  inventory: readonly CreditCardStatementGridBucket[],
+  row: StatementGridRow,
+): string | undefined {
+  if ((row.billingStatus === "billed") !== (row.queryBucket.kind === "statement"))
+    return `${label} transaction query bucket conflicts with its billing status.`;
+  if (!isBucketInInventory(inventory, row.queryBucket))
+    return `${label} transaction query bucket is outside the complete grid inventory.`;
+  return undefined;
+}
+
+/**
+ * How many rows each grid served that a capture leaves out because their TWD
+ * amount is exactly zero, in grid order: billed periods first and the
+ * unbilled listing last. A left-out row must sit inside the inventory in the
+ * bucket its billing status implies, as an admitted row must.
+ */
+export function statementGridZeroValueRowCounts(
+  shape: CreditCardStatementGridShape<CreditCardStatementGridTerminalEvidence>,
+  billedPeriods: readonly string[],
+  rows: readonly StatementGridRow[],
+): number[] {
+  const inventory = statementGridInventory(billedPeriods);
+  for (const row of rows) {
+    const problem = statementGridRowProblem(shape.label, inventory, row);
+    if (problem) throw new Error(problem);
+  }
+  return inventory.map((bucket) =>
+    rows.filter((row) => encodeCreditCardQueryBucket(row.queryBucket) === encodeCreditCardQueryBucket(bucket)).length);
+}
+
 /**
  * Why a statement-grid capture is not a complete Query Inventory, or
  * undefined when it is: every declared billed period plus the unbilled
  * listing, each terminal by evidence the bank serves, with row counts that
- * match the records and every record inside the inventory in the bucket its
- * billing status implies.
+ * match the records plus the zero-value rows left out of them, and every
+ * record inside the inventory in the bucket its billing status implies.
  */
 export function statementGridProblem<G extends CreditCardStatementGrid>(
   shape: CreditCardStatementGridShape<G["terminalEvidence"]>,
   completeness: CreditCardStatementGridCompleteness<G>,
-  rows: readonly Readonly<{ billingStatus: "billed" | "unbilled"; queryBucket: CreditCardStatementGridBucket }>[],
+  rows: readonly StatementGridRow[],
 ): string | undefined {
   const label = `${shape.label} credit-card`;
   const periodCount = shape.billedPeriodCount;
@@ -281,7 +321,10 @@ export function statementGridProblem<G extends CreditCardStatementGrid>(
     completeness.periodRowCounts.length !== periodCount ||
     !completeness.periodRowCounts.every(isNonNegativeInteger) ||
     !isNonNegativeInteger(completeness.unbilledRowCount) ||
-    !isNonNegativeInteger(completeness.recordCount)
+    !isNonNegativeInteger(completeness.recordCount) ||
+    !Array.isArray(completeness.zeroValueRowCounts) ||
+    completeness.zeroValueRowCounts.length !== periodCount + 1 ||
+    !completeness.zeroValueRowCounts.every(isNonNegativeInteger)
   )
     return `${label} completeness counts are invalid.`;
   const grids = completeness.grids;
@@ -302,21 +345,23 @@ export function statementGridProblem<G extends CreditCardStatementGrid>(
     !gridCountsMatch(unbilledGrid, completeness.unbilledRowCount)
   )
     return `${label} grid periods or row counts do not match completeness evidence.`;
+  const zeroValueRowCounts = completeness.zeroValueRowCounts;
+  if (grids.some((grid, index) => zeroValueRowCounts[index]! > grid.capturedRowCount))
+    return `${label} zero-value row counts exceed their grids.`;
+  const sum = (counts: readonly number[]) => counts.reduce((total, count) => total + count, 0);
   const billedCount = rows.filter((row) => row.billingStatus === "billed").length;
   if (
     completeness.recordCount !== rows.length ||
-    completeness.unbilledRowCount !== rows.length - billedCount ||
-    completeness.periodRowCounts.reduce((sum, count) => sum + count, 0) !== billedCount
+    completeness.unbilledRowCount !== rows.length - billedCount + zeroValueRowCounts[periodCount]! ||
+    sum(completeness.periodRowCounts) !== billedCount + sum(zeroValueRowCounts.slice(0, periodCount))
   )
     return `${label} completeness count drifted from records.`;
   if (completeness.settledSummaryEvidencePresent !== true)
     return `${label} capture is missing settled statement summary evidence.`;
   const inventory = statementGridInventory(periods);
   for (const row of rows) {
-    if ((row.billingStatus === "billed") !== (row.queryBucket.kind === "statement"))
-      return `${shape.label} transaction query bucket conflicts with its billing status.`;
-    if (!isBucketInInventory(inventory, row.queryBucket))
-      return `${shape.label} transaction query bucket is outside the complete grid inventory.`;
+    const problem = statementGridRowProblem(shape.label, inventory, row);
+    if (problem) return problem;
   }
   return undefined;
 }
