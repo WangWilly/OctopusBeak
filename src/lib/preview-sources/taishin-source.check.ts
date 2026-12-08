@@ -330,6 +330,66 @@ test("a no-consumption subtotal is a zero unbilled operand", async () => {
   }]);
 });
 
+const MAIN_CARD = "測試信用卡 ****1234";
+// A card that only card-verification charges name: zero-value rows, one of them a foreign refund that rounds to nothing.
+const CHECK_CARD = "驗證卡 ****9999";
+type Txlist = Readonly<{ cardname: string; txlist: readonly unknown[] }>;
+
+function cardFeeds(realtime: readonly Txlist[], unbilled: Readonly<Record<string, readonly Txlist[]>>, billed: readonly unknown[]): Record<string, FakeRoute> {
+  return {
+    [`${P}/web4/rb0708rwd/init`]: (request) => {
+      const { bmonth } = JSON.parse(request.body!);
+      if (bmonth === "10") return bill("2026/10", "2026/10/10", "2026/10/25", "1,000", [...billed]);
+      if (bmonth === "09") return bill("2026/09", "2026/09/10", "2026/09/25", "800");
+      return card({ showAccoutnYM: "" });
+    },
+    [`${P}/web4/rb0708rwd/queryRealTime`]: () => card({ fmtRealTxListMap: realtime }),
+    [`${P}/web4/rb0708rwd/qryUnposted`]: () => card({
+      showRB0712_SUBTOTAL: "1,430",
+      unpostedTx: Object.fromEntries(Object.entries(unbilled).map(([key, data]) => [key, { data }])),
+    }, { date: "Thu, 15 Oct 2026 01:58:00 GMT" }),
+  };
+}
+
+test("a zero-value card row is left out, and every other row, card, account, direction, and balance stays as it was", async () => {
+  const zeroRealtime = { cardname: CHECK_CARD, txlist: [realtimeRow("0", "成功", "10:00:00")] };
+  const zeroUnbilled = { cardname: CHECK_CARD, txlist: [unbilledRow("2026/10/09", "CARD CHECK", "(0.00)")] };
+  const zeroForeign = { USD: [{ cardname: CHECK_CARD, txlist: [unbilledRow("2026/10/09", "CARD CHECK", "0.00", "USD")] }] };
+  const collections: Array<[string, readonly unknown[], readonly unknown[], readonly unknown[]]> = [
+    ["both signs", [realtimeRow("252")], [unbilledRow("2026/10/12", "DEMO SHOP", "1,442.50"), unbilledRow("2026/10/11", "退款", "-12.50")], [billDetail("1000")]],
+    ["one sign", [realtimeRow("252")], [unbilledRow("2026/10/12", "DEMO SHOP", "1,442.50")], [billDetail("1000")]],
+  ];
+  for (const [name, realtime, unbilled, billed] of collections) {
+    const without = await run(cardFeeds([{ cardname: MAIN_CARD, txlist: realtime }], { "001TWD": [{ cardname: MAIN_CARD, txlist: unbilled }] }, billed), loginForm(), CARD_ONLY);
+    const withZero = await run(cardFeeds(
+      [{ cardname: MAIN_CARD, txlist: [realtimeRow("0"), ...realtime] }, zeroRealtime],
+      { "001TWD": [{ cardname: MAIN_CARD, txlist: [unbilledRow("2026/10/09", "CARD CHECK", "0"), ...unbilled] }, zeroUnbilled], ...zeroForeign },
+      [billDetail("0"), ...billed],
+    ), loginForm(), CARD_ONLY);
+    assert.ok(creditCollection(without.writes), `${name}: ${String(without.error)}`);
+    assert.deepEqual(creditCollection(withZero.writes), creditCollection(without.writes), name);
+  }
+});
+
+test("a zero-value card row with an unsupported field, or a malformed amount, still fails the card product", async () => {
+  const only = (realtime: readonly unknown[], unbilled: readonly unknown[], billed: readonly unknown[]) =>
+    cardFeeds([{ cardname: MAIN_CARD, txlist: realtime }], { "001TWD": [{ cardname: MAIN_CARD, txlist: unbilled }] }, billed);
+  const cases: Record<string, [Record<string, FakeRoute>, RegExp]> = {
+    "an authorization on no calendar date": [only([["2026/02/30", "09:15:30", "CARD CHECK", "0", "TW", "成功", "CARD CHECK"]], [], []), /unexpected-response.*not a calendar date/u],
+    "an authorization with too few columns": [only([["2026/10/14", "09:15:30", "CARD CHECK", "0", "TW", "成功"]], [], []), /unexpected-response.*seven-column/u],
+    "an unbilled row in another currency than its group": [only([], [unbilledRow("2026/10/09", "CARD CHECK", "0", "JPY")], []), /unexpected-response.*currency group/u],
+    "an unbilled row on no posting date": [only([], [["2026/10/09", "2026/10/99", "CARD CHECK", "0", "", "TW", "", "TWD"]], []), /unexpected-response.*\[1\]/u],
+    "a billed row without a currency": [only([], [], [billDetail("0", "")]), /missing-currency/u],
+    "a billed amount that is not a decimal": [only([], [], [billDetail("0.0.0")]), /malformed-amount/u],
+    "an authorization amount that is not a decimal": [only([realtimeRow("(0)0")], [], []), /malformed-amount/u],
+  };
+  for (const [name, [overrides, reason]] of Object.entries(cases)) {
+    const result = await run(overrides, loginForm(), CARD_ONLY);
+    assert.equal(creditCollection(result.writes), undefined, `${name} writes no card data`);
+    assert.match(String(result.error), reason, name);
+  }
+});
+
 test("each card defect fails the card product before write and keeps the deposit write", async () => {
   const cases: Record<string, [Record<string, FakeRoute>, string, RegExp]> = {
     "missing currency": [{ [`${P}/web4/rb0708rwd/init`]: (request) => JSON.parse(request.body!).bmonth === "10"
