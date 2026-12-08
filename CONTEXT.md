@@ -1122,8 +1122,12 @@ The automated producer behind a `solver` Verification Actor, which reads a verif
 _Avoid_: Workflow-side solver, generic input scanner
 
 **Local verification solver**:
-The first-release client-resident Verification Solver. It may preserve source-image fidelity, apply deterministic provider-declared preprocessing, and generate candidates with the bundled Tesseract OCR runtime and a local speech recogniser, but it does not ship provider-trained models, custom neural recognizers, PaddleOCR, or another heavyweight OCR runtime. When those lightweight methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
+The first-release client-resident Verification Solver. It may preserve source-image fidelity, apply deterministic provider-declared preprocessing, and generate candidates with the bundled Tesseract OCR runtime, a bundled Pretrained CAPTCHA Recognizer, and a local speech recogniser. It does not ship models trained on a provider's own challenges or general-purpose heavyweight OCR such as PaddleOCR. When those methods cannot support an answer, the attempt fails or refreshes the challenge instead of expanding the client model stack.
 _Avoid_: Client-side provider model, client-side fine-tuning runtime
+
+**Pretrained CAPTCHA recognizer**:
+A neural text recognizer trained on generated CAPTCHAs, not on any provider's challenges, that the Local Verification Solver bundles next to Tesseract. A CAPTCHA family uses it only where calibration against confirmed labels selects it.
+_Avoid_: Provider model, custom model
 
 **Remote verification solver**:
 A future Verification Solver deployment boundary for provider-specific trained models, heavyweight OCR, calibrated ensembles, and centralized hard-case learning. It remains behind the Verification Solver contract and may receive a de-identified challenge image only with explicit consent.

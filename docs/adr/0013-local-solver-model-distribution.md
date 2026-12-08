@@ -1,6 +1,6 @@
 # Local solver model distribution
 
-Status: accepted; no vision model shipped, so the ONNX vision runtime (#159), its `onnxruntime-node` dependency, and the `tiny-vision.onnx` fixture were removed, and the decision now covers the speech-recognition model
+Status: accepted; no vision model shipped, so the ONNX vision runtime (#159), its `onnxruntime-node` dependency, and the `tiny-vision.onnx` fixture were removed, and the decision now covers the speech-recognition model; [ADR 0165](0165-the-local-solver-may-run-a-pretrained-captcha-recognizer.md) applies it to the pretrained CAPTCHA recognizer's model files
 
 The on-device verification solvers need model weights. The OCR engine (tesseract.js) fetches its English traineddata on first use, while the vision runtime (#159) and image-selection solver (#160) need an ONNX model that is versioned with the code that interprets it and bundled into the Electron desktop package. Large model files must neither bloat the repository nor force a runtime network dependency on a local-first product.
 
