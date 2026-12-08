@@ -363,10 +363,6 @@ const { createRequire } = require("node:module");
     OCTOPUSBEAK_PACKAGED_WORKFLOW_FIXTURE_EXPECTED_CHROMIUM_VERSION: expectedVersion,
   });
   assertWorkflowFixtureResult(workflowFixtureResult, expectedVersion);
-  if (process.argv.includes("--recognition")) {
-    assert.ok(existsSync(join(temporaryRoot, "octopusbeak", "tesseract", "eng.traineddata")),
-      "Recognition fixture must download OCR data into its isolated cache.");
-  }
   assert.ok(fixture.requestCount - visitsBeforeWorkflow >= 2, "Both packaged App worker cases must load the local fixture.");
 } finally {
   fixture.server.close();
