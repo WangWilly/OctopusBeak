@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { constantLogitsOnnxModel } from "../src/lib/automation/server/ddddocr-check-support.ts";
+import { ddddocrModelFiles } from "../src/lib/automation/server/ddddocr-recognition.ts";
 import { isPackagedLfsAsset } from "./packaged-lfs-assets.mjs";
 
 const scriptsRoot = dirname(fileURLToPath(import.meta.url));
@@ -209,16 +210,13 @@ test("Forge drops onnxruntime-web's unused dependencies, which no other producti
   assert.deepEqual(await packagedFilesUnder(dropped), [], "none of their files are packaged");
 });
 
-test("Forge leaves the ddddocr model out of the installer and keeps the speech model", async () => {
+test("Forge packages the ddddocr model's pinned files and the speech model", async () => {
   const kept = await packagedFilesUnder(["models"], "src/lib/automation/server");
-  assert.deepEqual(kept.filter((path) => path.startsWith("models/ddddocr")), []);
+  const { modelPath, charsetPath } = ddddocrModelFiles("models/ddddocr");
+  for (const path of [modelPath, charsetPath, "models/ddddocr/LICENSE"]) {
+    assert.ok(kept.includes(path), `${path} is packaged`);
+  }
   assert.ok(kept.includes("models/sherpa-onnx-paraformer-zh-small/model.int8.onnx"), "the speech model is packaged");
-  const windowsPath = "\\src\\lib\\automation\\server\\models\\ddddocr\\common-alnum-fp16.onnx";
-  assert.ok(
-    forgeConfig.packagerConfig.ignore.some((pattern) => pattern instanceof RegExp && pattern.test(windowsPath)),
-    "Windows path separators must not bypass the exclusion",
-  );
-  assert.equal(isIgnored("/src/lib/automation/server/ddddocr-recognition.ts"), false);
 });
 
 test("Forge DMG uses the OctopusBeak volume icon and branded drag-to-install window", () => {

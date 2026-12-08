@@ -16,6 +16,7 @@ const manifest = JSON.parse(execFileSync("git", ["lfs", "ls-files", "--json"], {
 }));
 const required = manifest.files.filter(({ name }) => isPackagedLfsAsset(name));
 assert.ok(required.some(({ name }) => name.endsWith("model.int8.onnx")), "Speech model missing from LFS manifest");
+assert.ok(required.some(({ name }) => name.endsWith("common-alnum-fp16.onnx")), "ddddocr model missing from LFS manifest");
 assert.ok(required.some(({ name }) => name.startsWith("src/lib/welcome/assets/")), "Welcome assets missing from LFS manifest");
 for (const { name, oid, size } of required) {
   const content = readFileSync(join(appRoot, name));
