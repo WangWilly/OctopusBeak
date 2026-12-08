@@ -1,6 +1,6 @@
-import type { ChallengeCharacterSet, DdddocrOcrAttemptStrategy } from "../automation/human-assistance.ts";
+import type { ChallengeCharacterSet, CaptchaOcrAttemptStrategy } from "../automation/human-assistance.ts";
 import type { SolveAcceptancePolicy } from "../automation/solve-acceptance-policy.ts";
-import { tesseractTextRecognitionEngine, textCaptchaSolver } from "../automation/server/text-captcha-solver.ts";
+import { textCaptchaSolver } from "../automation/server/text-captcha-solver.ts";
 import type { DdddocrRecognizer } from "../automation/server/ddddocr-recognition.ts";
 import { appDdddocrRecognizer } from "../automation/server/ddddocr-worker-recognizer.ts";
 import {
@@ -18,17 +18,16 @@ export type PreviewCaptchaFamily = Readonly<{
   charset: ChallengeCharacterSet;
   expectedAnswerLength: number;
   answerPattern: RegExp;
-  ocrAttemptPlan: readonly DdddocrOcrAttemptStrategy[];
+  ocrAttemptPlan: readonly CaptchaOcrAttemptStrategy[];
   solveAcceptancePolicy: SolveAcceptancePolicy;
   solverConfidenceThreshold: number;
 }>;
 
 /**
- * Each threshold is the `evaluate --engine ddddocr` recommendation on the
- * bank's labelled corpus; docs/research/2026-12-08-ddddocr-bank-plans.md has
- * the measurements.
+ * Each threshold is the `evaluate` recommendation on the bank's labelled
+ * corpus; docs/research/2026-12-08-ddddocr-bank-plans.md has the measurements.
  */
-const DDDDOCR_PLAN = [{ recognizer: "ddddocr" }] as const satisfies readonly DdddocrOcrAttemptStrategy[];
+const DDDDOCR_PLAN = [{ recognizer: "ddddocr" }] as const satisfies readonly CaptchaOcrAttemptStrategy[];
 
 export const TAISHIN_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   name: "taishin-login-captcha",
@@ -128,7 +127,7 @@ export function calibratedCaptchaSolver(
   family: PreviewCaptchaFamily,
   ddddocr: DdddocrRecognizer = appDdddocrRecognizer,
 ): PreviewCaptchaSolver {
-  const solver = textCaptchaSolver(tesseractTextRecognitionEngine, ddddocr);
+  const solver = textCaptchaSolver(ddddocr);
   return async (context, challenge) => {
     if (!("image" in challenge) || !fitsFamily(family, challenge)) return refuseUnsupportedVerification(context, `${family.name} capture outside its calibrated family`);
     let accepted = null as string | null;

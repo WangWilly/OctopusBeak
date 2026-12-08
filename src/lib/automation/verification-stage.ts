@@ -1,8 +1,6 @@
 import type { Locator } from "playwright";
 import type {
-  CaptchaImagePreprocessingMode,
   CaptchaOcrAttemptStrategy,
-  CaptchaOcrPageSegmentationMode,
   ChallengeCharacterSet,
   HumanAssistanceCompletionInput,
   HumanAssistanceContractInput,
@@ -43,8 +41,6 @@ export type VerificationStage = {
   challengeImageRegion?: VerificationStageChallengeImageRegion;
   challengeAudioSource?: VerificationChallengeAudioSource;
   charset?: ChallengeCharacterSet;
-  imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-  ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
   solveAcceptancePolicy?: SolveAcceptancePolicy;
   solverConfidenceThreshold?: number;

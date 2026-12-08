@@ -1,7 +1,5 @@
 import type {
-  CaptchaImagePreprocessingMode,
   CaptchaOcrAttemptStrategy,
-  CaptchaOcrPageSegmentationMode,
   ChallengeCharacterSet,
   HumanAssistanceContract,
   SolveAcceptancePolicy,
@@ -219,8 +217,6 @@ export async function routeVerificationActor(input: {
   confidenceThreshold: number | undefined;
   prompt?: string;
   charset?: ChallengeCharacterSet;
-  imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
-  ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
   solveAcceptancePolicy?: SolveAcceptancePolicy;
   expectedAnswerLength?: number;
@@ -257,8 +253,6 @@ export async function routeVerificationActor(input: {
     const solverMetadata = resolveHumanAssistanceSolverMetadata(contract, {
       prompt: input.prompt,
       charset: input.charset,
-      imagePreprocessing: input.imagePreprocessing,
-      ocrPageSegmentationMode: input.ocrPageSegmentationMode,
       ocrAttemptPlan: input.ocrAttemptPlan,
       solveAcceptancePolicy: input.solveAcceptancePolicy,
       expectedAnswerLength: input.expectedAnswerLength,

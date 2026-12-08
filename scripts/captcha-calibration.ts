@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stderr, stdout } from "node:process";
 import { createDdddocrRecognizer, ddddocrModelFiles } from "../src/lib/automation/server/ddddocr-recognition.ts";
-import { tesseractTextRecognitionEngine } from "../src/lib/automation/server/text-captcha-solver.ts";
 import { parseArguments, USAGE } from "./captcha-calibration/arguments.ts";
 import { CALIBRATION_BANK_SPECS } from "./captcha-calibration/banks.ts";
 import { collectCorpus, DeniedRequestError } from "./captcha-calibration/collect.ts";
@@ -76,7 +75,6 @@ async function main(args: readonly string[]): Promise<number> {
     const result = await prelabelCorpus({
       corpusDirectory,
       bank,
-      engine: tesseractTextRecognitionEngine,
       ddddocr: createDdddocrRecognizer(ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY)),
       log,
     });

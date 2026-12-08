@@ -9,8 +9,6 @@ import { CALIBRATION_BANK_SPECS } from "./banks.ts";
 import { DDDDOCR_MODEL_DIRECTORY, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
 import { temporaryCorpus } from "./check-fixtures.mjs";
 
-const noTesseract = { recognize: async () => assert.fail("no grid strategy runs Tesseract") };
-
 /** A synthetic ddddocr model, laid out like the repository's, that always reads `answer`. */
 async function syntheticDdddocrModel(answer) {
   const directory = await mkdtemp(join(tmpdir(), "captcha-calibration-ddddocr-"));
@@ -42,7 +40,7 @@ test("prelabel records the ddddocr candidate and keeps confirmed labels", async 
     entries: { one: { suggested: { at: "old", answer: "00000", candidates: [], agreementCount: 0 }, confirmed } },
   });
   const ddddocr = scriptedDdddocr("12 345", 0.6);
-  const run = () => prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine: noTesseract, ddddocr, now: () => "2026-10-15T00:00:00.000Z" });
+  const run = () => prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, ddddocr, now: () => "2026-10-15T00:00:00.000Z" });
 
   assert.deepEqual(await run(), { labelled: 2 });
   await run();
@@ -80,7 +78,7 @@ test("a prelabel rerun adds the ddddocr candidate to existing entries and keeps 
   const model = await syntheticDdddocrModel("12345");
   // The synthetic files are not the shipped ones, so they load without the shipped digests.
   const ddddocr = createDdddocrRecognizer({ ...ddddocrModelFiles(model), sha256: undefined });
-  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine: noTesseract, ddddocr });
+  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, ddddocr });
 
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
   assert.deepEqual(entries.one.confirmed, confirmed);
@@ -117,7 +115,7 @@ test("the suggested answer is the most confident one, ties broken by agreement",
 test("a source-declared length filters suggestions without discarding OCR candidates or confirmations", async () => {
   const confirmed = { answer: "AB12", at: "user-confirmed" };
   const directory = await temporaryCorpus(["one"], { version: 1, bank: "rakuten", entries: { one: { confirmed } } });
-  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.rakuten, engine: noTesseract, ddddocr: scriptedDdddocr("ABCDE", 0.99) });
+  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.rakuten, ddddocr: scriptedDdddocr("ABCDE", 0.99) });
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
   assert.equal(entries.one.suggested.answer, "");
   assert.deepEqual(entries.one.suggested.candidates, [{ strategy: "rec=ddddocr", answer: "ABCDE", confidence: 0.99 }]);
@@ -128,7 +126,7 @@ test("a source-declared length filters suggestions without discarding OCR candid
 test("a bank length hint does not filter suggestions", async () => {
   const directory = await temporaryCorpus(["one"], { version: 1, bank: "taishin", entries: {} });
   await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.taishin,
-    engine: noTesseract, ddddocr: scriptedDdddocr("12345", 0.9) });
+    ddddocr: scriptedDdddocr("12345", 0.9) });
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
   assert.equal(entries.one.suggested.answer, "12345");
 });

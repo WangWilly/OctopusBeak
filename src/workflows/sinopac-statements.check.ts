@@ -53,8 +53,6 @@ const captchaStage = sinopacCaptchaAssistanceStage({
 } as never);
 assert.equal(captchaStage.challengeKind, "text-captcha");
 assert.equal(captchaStage.charset, "digits");
-assert.equal(captchaStage.imagePreprocessing, undefined);
-assert.equal(captchaStage.ocrPageSegmentationMode, undefined);
 assert.deepEqual(captchaStage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
 assert.deepEqual(captchaStage.solveAcceptancePolicy, {
   mode: "confidence-only",

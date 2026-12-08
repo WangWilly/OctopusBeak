@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createHumanAssistanceContract,
+  parseHumanAssistanceContract,
   projectHumanAssistanceContract,
   transformHumanAssistanceContract,
   type CaptchaOcrAttemptStrategy,
@@ -32,36 +33,11 @@ const base: HumanAssistanceContractInput = {
   focus: { targetId: "captcha-input", contextRegionIds: ["captcha-challenge"] },
 };
 
-test("character segmentation survives contract projection and transforms and is a distinct strategy", () => {
-  const contract = createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
-    { imagePreprocessing: ["rakuten-teal-foreground"] },
-    { imagePreprocessing: ["rakuten-teal-foreground"], ocrCharacterSegmentation: "rakuten-four-slots" },
-  ], solveAcceptancePolicy: { mode: "agreement-only" } }, 1);
-  assert.equal(contract.ocrAttemptPlan?.[1]?.ocrCharacterSegmentation, "rakuten-four-slots");
-  assert.deepEqual(projectHumanAssistanceContract(contract).ocrAttemptPlan, contract.ocrAttemptPlan);
-  assert.deepEqual(transformHumanAssistanceContract(contract, (input) => input).ocrAttemptPlan, contract.ocrAttemptPlan);
-});
-
-test("unknown character segmentation and ignored page/output settings are rejected", () => {
-  for (const strategy of [
-    { ocrCharacterSegmentation: "unknown" },
-    { ocrCharacterSegmentation: "rakuten-four-slots", ocrPageSegmentationMode: "single-line" },
-    { ocrCharacterSegmentation: "rakuten-four-slots", ocrOutputStage: "final" },
-  ]) {
-    assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha",
-      ocrAttemptPlan: [strategy] } as HumanAssistanceContractInput, 1), /character segmentation/);
-  }
-});
-
-test("a ddddocr strategy survives projection and transforms and is distinct from every Tesseract strategy", () => {
+test("a ddddocr strategy survives projection and transforms, and repeating it is not a distinct strategy", () => {
   const contract = createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
     { recognizer: "ddddocr" },
-    { imagePreprocessing: [] },
-  ], solveAcceptancePolicy: { mode: "agreement-only" } }, 1);
-  assert.deepEqual(contract.ocrAttemptPlan, [
-    { recognizer: "ddddocr" },
-    { imagePreprocessing: [] },
-  ]);
+  ] }, 1);
+  assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
   assert.deepEqual(projectHumanAssistanceContract(contract).ocrAttemptPlan, contract.ocrAttemptPlan);
   assert.deepEqual(transformHumanAssistanceContract(contract, (input) => input).ocrAttemptPlan, contract.ocrAttemptPlan);
   assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
@@ -70,40 +46,57 @@ test("a ddddocr strategy survives projection and transforms and is distinct from
   ] }, 1), /strategies must be distinct/);
 });
 
-test("a ddddocr strategy carries no other field, and a Tesseract strategy carries only Tesseract settings", () => {
+test("a strategy names the ddddocr recognizer and carries nothing else", () => {
   for (const [strategy, error] of [
-    [{ recognizer: "ddddocr", imagePreprocessing: [] }, /strategy 1 runs ddddocr and cannot carry imagePreprocessing\./],
-    [{ recognizer: "ddddocr", ocrPageSegmentationMode: "single-line" }, /runs ddddocr and cannot carry ocrPageSegmentationMode\./],
-    [{ recognizer: "ddddocr", ocrOutputStage: "final" }, /runs ddddocr and cannot carry ocrOutputStage\./],
-    [{ recognizer: "ddddocr", ocrCharacterSegmentation: "rakuten-four-slots" }, /runs ddddocr and cannot carry ocrCharacterSegmentation\./],
-    [{ recognizer: "ddddocr", ddddocrModel: "common" }, /runs ddddocr and cannot carry ddddocrModel\./],
-    [{ imagePreprocessing: [], ddddocrModel: "common" }, /strategy 1 has unknown setting ddddocrModel\./],
-    [{ ddddocrModel: "common" }, /has unknown setting ddddocrModel\./],
-    [{ recognizer: "tesseract", imagePreprocessing: [] }, /unknown OCR attempt recognizer tesseract/],
+    [{ recognizer: "ddddocr", imagePreprocessing: [] }, /strategy 1 has unknown setting imagePreprocessing\./],
+    [{ recognizer: "ddddocr", imagePreprocessing: undefined }, /strategy 1 has unknown setting imagePreprocessing\./],
+    [{ recognizer: "ddddocr", ddddocrModel: "common" }, /strategy 1 has unknown setting ddddocrModel\./],
+    [{ ocrPageSegmentationMode: "single-line" }, /unknown OCR attempt recognizer undefined/],
+    [{ recognizer: "tesseract" }, /unknown OCR attempt recognizer tesseract/],
   ] as const) {
     assert.throws(() => createHumanAssistanceContract({ ...base, challengeKind: "text-captcha",
       ocrAttemptPlan: [strategy] } as unknown as HumanAssistanceContractInput, 1), error);
   }
 });
 
-test("a strategy key set to undefined counts as absent, as the optional types allow", () => {
-  const contract = createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", ocrAttemptPlan: [
-    { recognizer: "ddddocr", imagePreprocessing: undefined },
-    { imagePreprocessing: [], ocrOutputStage: undefined },
-  ] } as unknown as HumanAssistanceContractInput, 1);
-  assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }, { imagePreprocessing: [] }]);
-});
-
-test("the strategy type rejects mixed and retired recognizer fields at compile time", () => {
-  const mixed: readonly CaptchaOcrAttemptStrategy[] = [
-    // @ts-expect-error A ddddocr strategy cannot carry a Tesseract setting.
+test("the strategy type rejects Tesseract settings and model names at compile time", () => {
+  const rejected: readonly CaptchaOcrAttemptStrategy[] = [
+    // @ts-expect-error A strategy cannot carry a Tesseract setting.
     { recognizer: "ddddocr", imagePreprocessing: [] },
-    // @ts-expect-error A Tesseract strategy cannot name a ddddocr model.
-    { ocrPageSegmentationMode: "single-line", ddddocrModel: "common" },
+    // @ts-expect-error A strategy must name the ddddocr recognizer.
+    { ocrPageSegmentationMode: "single-line" },
     // @ts-expect-error The one ddddocr model takes no model name.
     { recognizer: "ddddocr", ddddocrModel: "common" },
   ];
-  assert.equal(mixed.length, 3);
+  assert.equal(rejected.length, 3);
+});
+
+test("a recorded contract with Tesseract settings reads back without them", () => {
+  const recorded = (fields: Record<string, unknown>) => JSON.stringify({
+    humanAssistanceContract: {
+      ...createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", charset: "digits", expectedAnswerLength: 6 }, 3),
+      completion: { mode: "inline", targetIds: ["captcha-input"], status: "verified" },
+      ...fields,
+    },
+  });
+  const expected = {
+    ...createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", charset: "digits", expectedAnswerLength: 6 }, 3),
+    completion: { mode: "inline", targetIds: ["captcha-input"], status: "verified" },
+  };
+  assert.deepEqual(parseHumanAssistanceContract(recorded({
+    imagePreprocessing: ["remove-interference-lines"],
+    ocrPageSegmentationMode: "single-word",
+    ocrAttemptPlan: [{ ocrPageSegmentationMode: "single-line" }, { imagePreprocessing: ["mask-bottom-interference-band"] }],
+    solveAcceptancePolicy: { mode: "agreement-only" },
+  })), expected, "a Tesseract plan is dropped with the policy that combined it");
+  assert.deepEqual(parseHumanAssistanceContract(recorded({
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }, { imagePreprocessing: [] }],
+    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
+  })), expected, "a plan mixing ddddocr and Tesseract is dropped too");
+  assert.deepEqual(parseHumanAssistanceContract(recorded({
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+  })), { ...expected, ocrAttemptPlan: [{ recognizer: "ddddocr" }], solveAcceptancePolicy: { mode: "confidence-only" } });
 });
 
 test("a challenge declaration carries its challenge kind and solver image region", () => {
@@ -163,14 +156,12 @@ test("a challenge declaration carries its character set", () => {
   assert.equal(contract.charset, "digits");
 });
 
-test("a challenge declaration carries OCR segmentation and solver policy", () => {
+test("a challenge declaration carries its solver confidence threshold", () => {
   const contract = createHumanAssistanceContract({
     ...base,
     challengeKind: "text-captcha",
-    ocrPageSegmentationMode: "single-word",
     solverConfidenceThreshold: 0.8,
   }, 1);
-  assert.equal(contract.ocrPageSegmentationMode, "single-word");
   assert.equal(contract.solverConfidenceThreshold, 0.8);
 });
 
@@ -194,14 +185,7 @@ test("invalid expected answer lengths are rejected", () => {
   }
 });
 
-test("unknown OCR segmentation and unsafe solver thresholds are rejected", () => {
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      ocrPageSegmentationMode: "provider-mode" as never,
-    }, 1),
-    /unknown OCR page segmentation mode provider-mode/,
-  );
+test("unsafe solver thresholds are rejected", () => {
   for (const threshold of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.throws(
       () => createHumanAssistanceContract({
@@ -220,99 +204,35 @@ test("an unknown challenge character set is rejected with a clear error", () => 
   );
 });
 
-test("a challenge declaration carries its image preprocessing modes", () => {
-  const contract = createHumanAssistanceContract({
-    ...base,
-    imagePreprocessing: ["remove-interference-lines"],
-  }, 1);
-  assert.deepEqual(contract.imagePreprocessing, ["remove-interference-lines"]);
-});
-
-test("a challenge declaration carries a bounded ordered OCR attempt plan", () => {
+test("a challenge declaration carries an OCR attempt plan and its solve acceptance policy", () => {
   const contract = createHumanAssistanceContract({
     ...base,
     challengeKind: "text-captcha",
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-word" },
-      {
-        imagePreprocessing: [],
-        ocrOutputStage: "grayscale",
-        ocrPageSegmentationMode: "single-line",
-      },
-      {
-        imagePreprocessing: [],
-        ocrOutputStage: "final",
-        ocrPageSegmentationMode: "single-line",
-      },
-    ],
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
   }, 1);
-  assert.deepEqual(contract.ocrAttemptPlan, [
-    { ocrPageSegmentationMode: "single-word" },
-    {
-      imagePreprocessing: [],
-      ocrOutputStage: "grayscale",
-      ocrPageSegmentationMode: "single-line",
-    },
-    {
-      imagePreprocessing: [],
-      ocrOutputStage: "final",
-      ocrPageSegmentationMode: "single-line",
-    },
-  ]);
-});
-
-test("a text CAPTCHA declaration carries its solve acceptance policy", () => {
-  const contract = createHumanAssistanceContract({
-    ...base,
-    challengeKind: "text-captcha",
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
-  }, 1);
-  assert.deepEqual(contract.solveAcceptancePolicy, {
-    mode: "confidence-or-agreement",
-    conflictResolution: "reject",
-  });
-});
-
-test("a text CAPTCHA declaration can require OCR agreement", () => {
-  const contract = createHumanAssistanceContract({
-    ...base,
-    challengeKind: "text-captcha",
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["mask-bottom-interference-band"] },
-      { imagePreprocessing: ["suppress-horizontal-interference"] },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
-  }, 1);
-  assert.deepEqual(contract.solveAcceptancePolicy, { mode: "agreement-only" });
+  assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
+  assert.deepEqual(contract.solveAcceptancePolicy, { mode: "confidence-only" });
 });
 
 test("invalid OCR agreement policies are rejected", () => {
+  for (const mode of ["agreement-only", "confidence-or-agreement"] as const) {
+    assert.throws(
+      () => createHumanAssistanceContract({
+        ...base,
+        challengeKind: "text-captcha",
+        ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+        solveAcceptancePolicy: mode === "agreement-only" ? { mode } : { mode, conflictResolution: "reject" },
+      }, 1),
+      /OCR agreement requires at least two distinct strategies/,
+      "the one ddddocr strategy cannot reach OCR Agreement",
+    );
+  }
   assert.throws(
     () => createHumanAssistanceContract({
       ...base,
       challengeKind: "text-captcha",
-      solveAcceptancePolicy: {
-        mode: "confidence-or-agreement",
-        conflictResolution: "reject",
-      },
-    }, 1),
-    /OCR agreement requires at least two distinct strategies/,
-  );
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      challengeKind: "text-captcha",
-      ocrAttemptPlan: [
-        { ocrPageSegmentationMode: "single-line" },
-        { ocrPageSegmentationMode: "single-word" },
-      ],
+      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
       solveAcceptancePolicy: {
         mode: "confidence-or-agreement",
         conflictResolution: "provider-default" as never,
@@ -334,10 +254,7 @@ test("invalid OCR agreement policies are rejected", () => {
     () => createHumanAssistanceContract({
       ...base,
       challengeKind: "text-captcha",
-      ocrAttemptPlan: [
-        { ocrPageSegmentationMode: "single-line" },
-        { ocrPageSegmentationMode: "single-word" },
-      ],
+      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
       solveAcceptancePolicy: {
         mode: "agreement-only",
         conflictResolution: "reject",
@@ -347,11 +264,11 @@ test("invalid OCR agreement policies are rejected", () => {
   );
 });
 
-test("duplicate or oversized OCR attempt plans are rejected", () => {
+test("misplaced, empty, or oversized OCR attempt plans are rejected", () => {
   assert.throws(
     () => createHumanAssistanceContract({
       ...base,
-      ocrAttemptPlan: [{ ocrPageSegmentationMode: "single-word" }],
+      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
     }, 1),
     /OCR attempt plan requires a text CAPTCHA challenge/,
   );
@@ -359,46 +276,17 @@ test("duplicate or oversized OCR attempt plans are rejected", () => {
     () => createHumanAssistanceContract({
       ...base,
       challengeKind: "text-captcha",
-      ocrAttemptPlan: [
-        { ocrPageSegmentationMode: "single-word" },
-        { ocrPageSegmentationMode: "single-word" },
-      ],
+      ocrAttemptPlan: [],
     }, 1),
-    /OCR attempt plan strategies must be distinct/,
+    /OCR attempt plan must contain at least one strategy/,
   );
   assert.throws(
     () => createHumanAssistanceContract({
       ...base,
       challengeKind: "text-captcha",
-      ocrAttemptPlan: [
-        { ocrPageSegmentationMode: "single-line" },
-        { ocrOutputStage: "final" },
-      ],
-    }, 1),
-    /OCR attempt plan strategies must be distinct/,
-  );
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      challengeKind: "text-captcha",
-      ocrAttemptPlan: [
-        { ocrPageSegmentationMode: "single-line" },
-        { ocrPageSegmentationMode: "single-word" },
-        { ocrPageSegmentationMode: "raw-line" },
-        { ocrOutputStage: "grayscale" },
-      ],
+      ocrAttemptPlan: Array.from({ length: 4 }, () => ({ recognizer: "ddddocr" as const })),
     }, 1),
     /OCR attempt plan cannot contain more than 3 strategies/,
-  );
-});
-
-test("an unknown image preprocessing mode is rejected with a clear error", () => {
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      imagePreprocessing: ["provider-magic" as never],
-    }, 1),
-    /unknown image preprocessing mode provider-magic/,
   );
 });
 
@@ -421,13 +309,8 @@ test("contract projection preserves all actor-neutral metadata through transform
       rect: { x: 0, y: 0, width: 120, height: 40 },
     },
     charset: "digits",
-    imagePreprocessing: ["remove-interference-lines"],
-    ocrPageSegmentationMode: "single-line",
-    ocrAttemptPlan: [
-      { imagePreprocessing: ["remove-interference-lines"] },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: { mode: "agreement-only" },
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
     solverConfidenceThreshold: 0.9,
     expectedAnswerLength: 6,
     prompt: "Enter six digits.",
@@ -438,7 +321,7 @@ test("contract projection preserves all actor-neutral metadata through transform
   assert.equal("version" in projected, false);
   assert.deepEqual(projected.challengeImageRegion, contract.challengeImageRegion);
   assert.deepEqual(projected.ocrAttemptPlan, contract.ocrAttemptPlan);
-  assert.deepEqual(projected.solveAcceptancePolicy, { mode: "agreement-only" });
+  assert.deepEqual(projected.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(projected.expectedAnswerLength, 6);
 
   const transformed = transformHumanAssistanceContract(contract, (input) => ({

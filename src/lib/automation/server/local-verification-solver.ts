@@ -1,8 +1,4 @@
-import {
-  tesseractTextRecognitionEngine,
-  textCaptchaSolver,
-  type TextRecognitionEngine,
-} from "./text-captcha-solver.ts";
+import { textCaptchaSolver } from "./text-captcha-solver.ts";
 import {
   imageSelectionSolver,
   type VisionSelectionEngine,
@@ -25,16 +21,12 @@ export const stubVisionSelectionEngine: VisionSelectionEngine = {
 };
 
 export function localVerificationSolver(deps: {
-  textEngine?: TextRecognitionEngine;
   visionEngine?: VisionSelectionEngine;
   audioEngine?: SpeechRecognitionEngine;
-  /** Without one, a ddddocr attempt fails. */
+  /** Without one, every text CAPTCHA attempt fails. */
   ddddocr?: DdddocrRecognizer;
 } = {}): VerificationSolver {
-  const ocrSolver = textCaptchaSolver(
-    deps.textEngine ?? tesseractTextRecognitionEngine,
-    deps.ddddocr,
-  );
+  const ocrSolver = textCaptchaSolver(deps.ddddocr);
   const visionSolver = imageSelectionSolver(
     deps.visionEngine ?? stubVisionSelectionEngine,
   );

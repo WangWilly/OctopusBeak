@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DdddocrRecognizer } from "../../src/lib/automation/server/ddddocr-recognition.ts";
-import { textCaptchaSolver, type TextRecognitionEngine } from "../../src/lib/automation/server/text-captcha-solver.ts";
+import { textCaptchaSolver } from "../../src/lib/automation/server/text-captcha-solver.ts";
 import type { CalibrationBankSpec } from "./banks.ts";
 import {
   imagePath,
@@ -36,13 +36,12 @@ export function suggestAnswer(candidates: readonly StrategyCandidate[], expected
 export async function prelabelCorpus(options: Readonly<{
   corpusDirectory: string;
   bank: CalibrationBankSpec;
-  engine: TextRecognitionEngine;
   ddddocr: DdddocrRecognizer;
   now?: () => string;
   log?: (line: string) => void;
 }>): Promise<Readonly<{ labelled: number }>> {
   const now = options.now ?? (() => new Date().toISOString());
-  const solver = textCaptchaSolver(options.engine, options.ddddocr);
+  const solver = textCaptchaSolver(options.ddddocr);
   // Hints and inferred label lengths are not authoritative enough to filter suggestions.
   const expectedLength = options.bank.declaredLength?.authority === "source"
     ? options.bank.declaredLength.value
