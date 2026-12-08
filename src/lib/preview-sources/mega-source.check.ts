@@ -422,7 +422,6 @@ test("card failures stop before the credit write and leave the deposit write in 
     "invalid bill due date": ["unexpected-response", { "/fao/fao01009/home": billLists([statementRow("202609", "TWD", "1000", "100", "2026/02/30")]) }],
     "bill currency without an account": ["unexpected-response", { "/fao/fao01009/home": billLists([statementRow("202609", "JPY", "1000", "100", "2026/10/15")]) }],
     "incomplete purchase list": ["unexpected-response", { "/fao/fao01010/query": () => ok("{}") }],
-    "zero purchase amount": ["unexpected-response", { "/fao/fao01010/query": query(purchase({ purchaseDate: "2026/10/03", destinationAmt: "0.00", acctMon: "999912" })) }],
     "unlisted card": ["unexpected-response", { "/fao/fao01010/query": query(purchase({ cardNo: CARD_UNLISTED, purchaseDate: "2026/10/03", destinationAmt: "5", acctMon: "999912" })) }],
     "purchase currency without an account": ["unexpected-response", { "/fao/fao01010/query": query(purchase({ purchaseDate: "2026/10/03", destinationAmt: "5", destinationCurr: "JPY", acctMon: "999912" })) }],
   };
@@ -433,6 +432,55 @@ test("card failures stop before the credit write and leave the deposit write in 
     assert.equal(result.deposits.length, 1, `${name} keeps the deposit write`);
     const alone = await run(overrides, {}, ["credit_card"]);
     assert.equal((alone.error as PreviewSourceFailure).reason, reason, name);
+  }
+});
+
+const DEFAULT_GROUP = [
+  purchase({ purchaseDate: "2026/10/03", merchantChiName: "測試商店", destinationAmt: "300", acctMon: "999912" }),
+  purchase({ purchaseDate: "2026/10/03", merchantChiName: "測試商店", destinationAmt: "300", acctMon: "999912" }),
+  purchase({ purchaseDate: "2026/09/24", merchantChiName: "測試退款", destinationAmt: "-50", acctMon: "202609", postDate: "2026/09/26" }),
+];
+const DEFAULT_FLAT = purchase({ cardNo: CARD_B, purchaseDate: "2026/10/05", merchantChiName: "海外商店", sourceAmt: "12", sourceCurr: "USD", destinationAmt: "12.00", destinationCurr: "USD", acctMon: "999912" });
+// A card-verification charge, and a foreign refund too small to round to one New Taiwan dollar.
+const ZERO_CHECK = purchase({ purchaseDate: "2026/10/06", merchantChiName: "卡片驗證", destinationAmt: "0.00", acctMon: "999912" });
+const ZERO_REFUND = purchase({ cardNo: CARD_B, purchaseDate: "2026/10/07", merchantChiName: "海外退款", sourceAmt: "-0.01", sourceCurr: "USD", destinationAmt: "-0", acctMon: "202609", postDate: "2026/10/08" });
+const grouped = (group: readonly string[], ...flat: string[]): ResourceRoute =>
+  query(`{"cardNo":"${CARD_A}","detailList":[${group.join(",")}]}`, ...flat);
+
+test("a zero-value card row is left out, and every other row, direction, and balance stays as it was", async () => {
+  const positive = [
+    purchase({ purchaseDate: "2026/10/03", destinationAmt: "300", acctMon: "999912" }),
+    purchase({ purchaseDate: "2026/10/04", destinationAmt: "20", acctMon: "999912" }),
+  ];
+  const collections: Array<[string, ResourceRoute, ResourceRoute]> = [
+    ["both signs", grouped(DEFAULT_GROUP, DEFAULT_FLAT), grouped([ZERO_CHECK, ...DEFAULT_GROUP], ZERO_REFUND, DEFAULT_FLAT)],
+    ["one sign", grouped(positive), grouped([ZERO_CHECK, ...positive], ZERO_REFUND)],
+  ];
+  for (const [name, without, withZero] of collections) {
+    const expected = creditWrites((await run({ "/fao/fao01010/query": without }, {}, ["credit_card"])).writes);
+    assert.equal(expected.length, 1, name);
+    assert.deepEqual(creditWrites((await run({ "/fao/fao01010/query": withZero }, {}, ["credit_card"])).writes), expected, name);
+  }
+});
+
+test("a zero-value card row with an unsupported field, or a malformed amount, still fails the card product", async () => {
+  const zero = (fields: Record<string, string>) => query(purchase({ purchaseDate: "2026/10/06", destinationAmt: "0", acctMon: "999912", ...fields }));
+  const cases: Record<string, readonly [PreviewFailureReason, RegExp, ResourceRoute]> = {
+    "a card absent from cardNumbers": ["unexpected-response", /not in fao01010.cardNumbers/u, zero({ cardNo: CARD_UNLISTED })],
+    "no settlement currency": ["missing-currency", /destinationCurr/u, zero({ destinationCurr: "" })],
+    "a currency without an overview row": ["unexpected-response", /JPY purchase has no JPY row/u, zero({ destinationCurr: "JPY" })],
+    "a malformed foreign amount": ["malformed-amount", /sourceAmt/u, zero({ sourceAmt: "0.01x", sourceCurr: "USD" })],
+    "a foreign amount without its currency": ["missing-currency", /sourceCurr/u, zero({ sourceAmt: "0.01", sourceCurr: "" })],
+    "an unreadable purchase date": ["unexpected-response", /purchaseDate/u, zero({ purchaseDate: "2026/02/30" })],
+    "an unknown acctMon": ["unexpected-response", /acctMon/u, zero({ acctMon: "2026-10" })],
+    "an unreadable posting date": ["unexpected-response", /postDate/u, zero({ acctMon: "202609", postDate: "2026/13/01" })],
+    "a settlement amount that is not a decimal": ["malformed-amount", /destinationAmt/u, zero({ destinationAmt: "0.0.0" })],
+  };
+  for (const [name, [reason, detail, route]] of Object.entries(cases)) {
+    const result = await run({ "/fao/fao01010/query": route }, {}, ["credit_card"]);
+    assert.deepEqual(creditWrites(result.writes), [], `${name} writes no credit collection`);
+    assert.equal((result.error as PreviewSourceFailure).reason, reason, name);
+    assert.match(String(result.error), detail, name);
   }
 });
 

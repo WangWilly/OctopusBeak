@@ -449,7 +449,6 @@ test("card data that is missing, malformed, or incomplete fails the card product
     "a statement without a currency": [{ captures: cardCaptures({ bill: cms("0014", { BillRecords: [billRecord({ Currency: undefined })] }) }), notice: null }, /missing-currency/u],
     "a malformed statement amount": [{ captures: cardCaptures({ bill: cms("0014", { BillRecords: [billRecord({ TotalAmount: "5.040.00" })] }) }), notice: null }, /malformed-amount/u],
     "a malformed purchase amount": [{ captures: cardCaptures({ unbilled: cms("0008", { Records: [unbilledRecord({ AcctAmount: "NT$99" })] }) }), notice: null }, /malformed-amount/u],
-    "a zero purchase amount": [{ captures: cardCaptures({ unbilled: cms("0008", { Records: [unbilledRecord({ AcctAmount: "0" })] }) }), notice: null }, /malformed-amount/u],
     "a statement without its amount operand": [{ captures: cardCaptures({ bill: cms("0014", { BillRecords: [billRecord({ TotalAmount: "" })] }) }), notice: null }, /unexpected-response.*statement amount/u],
     "a payment without its amount operand": [{ captures: cardCaptures({ payments: [cms("0006", { Records: [{ PayDate: "2026/09/20", Currency: "TWD" }] })] }), notice: null }, /malformed-amount/u],
     "no payment list (the paid operand)": [{ captures: cardCaptures({ payments: [] }), notice: null }, /incomplete-data.*CMSQRY0006/u],
@@ -466,6 +465,49 @@ test("card data that is missing, malformed, or incomplete fails the card product
     assert.deepEqual(result.writes.map((write) => write.product), ["deposit"], `${name} writes no card data and keeps the deposits`);
     const failure = await cardsOnly(cards);
     assert.match(String(failure.error), reason, name);
+  }
+});
+
+// A card-verification charge too small to round to one dollar, on a card that no other row names.
+const ZERO_BILLED = { CardNo: "4000-00XX-XXXX-9999", TransDate: "2026/08/25", AcctDate: "2026/08/26", AcctAmount: "0", TransDetail: "合成驗證" };
+const ZERO_UNBILLED = unbilledRecord({ CardNo: "9999", AcctAmount: "0-", TransDetail: "合成驗證" });
+const ZERO_UNBILLED_JPY = unbilledRecord({ CardNo: "9999", Currency: "JPY", AcctAmount: "(0.00)", TransDetail: "合成驗證" });
+
+const withZeroRows = (billed: readonly unknown[], unbilled: readonly unknown[]): FirstbankCardPages => ({
+  captures: cardCaptures({
+    bill: cms("0014", { BillRecords: [billRecord({ Records: billed })] }),
+    unbilled: cms("0008", { Records: unbilled }),
+  }),
+  notice: null,
+});
+
+test("a zero-value card row is left out, and every other row, card, account, and balance stays as it was", async () => {
+  const billed = billRecord().Records;
+  const collections: Array<[string, readonly unknown[], readonly unknown[]]> = [
+    ["both signs", billed, UNBILLED_RECORDS],
+    ["one sign", billed.slice(0, 2), [unbilledRecord()]],
+  ];
+  for (const [name, bill, unbilled] of collections) {
+    const without = creditOf((await cardsOnly(withZeroRows(bill, unbilled))).writes);
+    const withZero = creditOf((await cardsOnly(withZeroRows([ZERO_BILLED, ...bill], [ZERO_UNBILLED, ZERO_UNBILLED_JPY, ...unbilled]))).writes);
+    assert.deepEqual(withZero, without, name);
+  }
+});
+
+test("a zero-value card row with an unsupported field, or a malformed amount, still fails the card product", async () => {
+  const cases: Record<string, readonly [readonly unknown[], readonly unknown[], RegExp]> = {
+    "a billed row without a consume date": [[{ ...ZERO_BILLED, TransDate: undefined }], [], /unexpected-response.*no consume date/u],
+    "a billed row with an unreadable posting date": [[{ ...ZERO_BILLED, AcctDate: "2026/08/40" }], [], /unexpected-response.*postingDate/u],
+    "a billed row whose card number has no last four digits": [[{ ...ZERO_BILLED, CardNo: "XXXX" }], [], /unexpected-response.*last four digits/u],
+    "an unbilled row without a currency": [[], [{ ...ZERO_UNBILLED, Currency: "" }], /missing-currency/u],
+    "an unbilled row with an unreadable date": [[], [{ ...ZERO_UNBILLED, TransDate: "2026/13/40" }], /unexpected-response.*consumeDate/u],
+    "a billed amount that is not a decimal": [[{ ...ZERO_BILLED, AcctAmount: "0.0.0" }], [], /malformed-amount/u],
+    "an unbilled amount signed twice": [[], [{ ...ZERO_UNBILLED, AcctAmount: "(-0)" }], /malformed-amount.*signed twice/u],
+  };
+  for (const [name, [billed, unbilled, reason]] of Object.entries(cases)) {
+    const result = await cardsOnly(withZeroRows(billed, unbilled));
+    assert.match(String(result.error), reason, name);
+    assert.equal(result.writes.length, 0, `${name} writes no card data`);
   }
 });
 

@@ -951,6 +951,7 @@ export function admitFubonCreditCardCapture(
         ...capture.scope.completeness,
         billedPeriods: [...capture.scope.completeness.billedPeriods],
         periodRowCounts: [...capture.scope.completeness.periodRowCounts],
+        zeroValueRowCounts: [...capture.scope.completeness.zeroValueRowCounts],
         grids: capture.scope.completeness.grids.map((grid) => ({ ...grid })),
       },
     },
@@ -972,7 +973,6 @@ export function isAdmittedFubonCreditCardCapture(
   return value !== null && typeof value === "object" && VALIDATED_CAPTURES.has(value);
 }
 
-export const admitFubonCreditCardCaptureEvidence = admitFubonCreditCardCapture;
 export const isValidatedFubonCreditCardCapture = isAdmittedFubonCreditCardCapture;
 
 function opaqueFubonSpineToken(label: string, value: unknown): `sha256:${string}` {
@@ -1134,7 +1134,7 @@ export function fubonCanonicalSpineCapture(
       pageOrdinal,
       responseCode: "200",
       terminal: grid.terminal,
-      rowCount: grid.capturedRowCount,
+      rowCount: grid.capturedRowCount - capture.scope.completeness.zeroValueRowCounts[pageOrdinal]!,
       responseDigest: opaqueFubonSpineToken("fubon-credit-page-v2", [
         capture.captureId,
         pageOrdinal,

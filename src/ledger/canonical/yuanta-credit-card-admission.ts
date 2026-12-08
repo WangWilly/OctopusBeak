@@ -14,6 +14,7 @@ import {
   encodeCreditCardQueryBucket,
   statementGridInventory,
   statementGridProblem,
+  statementGridZeroValueRowCounts,
   type CreditCardStatementGridBucket,
   type CreditCardStatementGridCompleteness,
   type CreditCardStatementGridOf,
@@ -707,7 +708,7 @@ function validateRelations(
   });
 }
 
-export function admitYuantaCreditCardCapture(
+function admitYuantaCreditCardCapture(
   capture: YuantaCreditCardCaptureInput,
 ): YuantaCreditCardValidatedCapture {
   if (capture === null || typeof capture !== "object")
@@ -892,6 +893,7 @@ export function admitYuantaCreditCardCapture(
         ...capture.scope.completeness,
         billedPeriods: [...capture.scope.completeness.billedPeriods],
         periodRowCounts: [...capture.scope.completeness.periodRowCounts],
+        zeroValueRowCounts: [...capture.scope.completeness.zeroValueRowCounts],
         grids: capture.scope.completeness.grids.map((grid) => ({ ...grid })),
       },
     },
@@ -1165,7 +1167,7 @@ export function yuantaCanonicalSpineCapture(
       pageOrdinal,
       responseCode: "200",
       terminal: grid.terminal,
-      rowCount: grid.capturedRowCount,
+      rowCount: grid.capturedRowCount - capture.scope.completeness.zeroValueRowCounts[pageOrdinal]!,
       responseDigest: opaqueYuantaSpineToken("yuanta-credit-page-v2", [
         capture.captureId,
         pageOrdinal,
@@ -1299,23 +1301,28 @@ function yuantaPeriodOrdinal(value: string): number {
 
 function parseSignedDecimal(value: string, label: string): {
   amount: string;
-  direction: "inflow" | "outflow";
+  /** Null for an amount of exactly zero, which moves no money. */
+  direction: "inflow" | "outflow" | null;
   signed: string;
 } {
   const normalized = text(value, label).replaceAll(",", "");
   if (!/^[+-]?\d+(?:\.\d+)?$/u.test(normalized))
     throw new Error(`Yuanta ${label} must be an exact signed decimal.`);
-  const sign = normalized.startsWith("-") ? "inflow" : "outflow";
-  const unsigned = normalized.replace(/^[+-]/u, "");
-  if (/^0(?:\.0+)?$/u.test(unsigned))
-    throw new Error("Zero-value Yuanta credit-card rows cannot establish direction.");
-  return { amount: unsigned, direction: sign, signed: normalized };
+  const direction = signedAmount(normalized) === "zero"
+    ? null
+    : normalized.startsWith("-") ? "inflow" : "outflow";
+  return { amount: normalized.replace(/^[+-]/u, ""), direction, signed: normalized };
 }
+
+type YuantaCreditCardRowBase =
+  Omit<YuantaCreditCardTransactionInput, "sourceRecordKey" | "occurrenceIndex" | "queryBucket" | "direction"> & {
+    direction: YuantaCreditCardTransactionInput["direction"] | null;
+  };
 
 function canonicalRowBase(
   row: YuantaCreditCardSourceRow,
   instrumentKey: string,
-): Omit<YuantaCreditCardTransactionInput, "sourceRecordKey" | "occurrenceIndex" | "queryBucket"> {
+): YuantaCreditCardRowBase {
   const signed = parseSignedDecimal(row.twdAmount, "TWD amount");
   const foreignCurrency = row.foreignAmount.trim()
     ? parseCurrency(row.countryCurrency)
@@ -1336,7 +1343,7 @@ function canonicalRowBase(
     signedAmount: signed.signed,
     foreignCurrency,
     foreignAmount,
-    description: row.description,
+    description: text(row.description, "Transaction description"),
     billingStatus: row.period ? "billed" : "unbilled",
   };
 }
@@ -1484,7 +1491,14 @@ export function buildYuantaCanonicalCreditCardCapture(
       queryBucket,
     };
   });
-  const ordered = descriptors.slice().sort((left, right) =>
+  // A zero-value row has no direction, so it is left out once the checks above
+  // have read its other fields as they read an admitted row's.
+  const zeroValueDescriptors = descriptors.filter((descriptor) => descriptor.base.direction === null);
+  const admittedDescriptors = descriptors.flatMap((descriptor) => {
+    const { direction } = descriptor.base;
+    return direction === null ? [] : [{ ...descriptor, base: { ...descriptor.base, direction } }];
+  });
+  const ordered = admittedDescriptors.slice().sort((left, right) =>
     left.baseIdentity.localeCompare(right.baseIdentity) || left.inputIndex - right.inputIndex,
   );
   const occurrenceScopeKey = digest("yuanta-credit-card-occurrence-scope-v1", [
@@ -1517,17 +1531,23 @@ export function buildYuantaCanonicalCreditCardCapture(
   for (const transaction of transactions)
     if (!firstTransactionByInstrument.has(transaction.instrumentKey))
       firstTransactionByInstrument.set(transaction.instrumentKey, transaction);
-  const instruments = [...cardDescriptors.entries()].map(([instrumentKey, card]) => ({
-    instrumentKey,
-    cardMask: card.cardMask,
-    productName: card.descriptor || undefined,
-    role: "primary" as const,
-    evidence: {
-      kind: "explicit-instrument-role" as const,
-      sourceRecordKey: firstTransactionByInstrument.get(instrumentKey)!.sourceRecordKey,
-      contractVersion: YUANTA_CREDIT_CARD_CAPTURE_CONTRACT.contractVersion,
-    },
-  }));
+  // A card whose only rows are zero-value is not listed.
+  const instruments = [...cardDescriptors.entries()].flatMap(([instrumentKey, card]) => {
+    const evidenceTransaction = firstTransactionByInstrument.get(instrumentKey);
+    return evidenceTransaction
+      ? [{
+          instrumentKey,
+          cardMask: card.cardMask,
+          productName: card.descriptor || undefined,
+          role: "primary" as const,
+          evidence: {
+            kind: "explicit-instrument-role" as const,
+            sourceRecordKey: evidenceTransaction.sourceRecordKey,
+            contractVersion: YUANTA_CREDIT_CARD_CAPTURE_CONTRACT.contractVersion,
+          },
+        }]
+      : [];
+  });
   const statements = [...summaries.values()].map((summary) => {
     const cycleStart = canonicalDate(summary.cycleStart, "statement cycle start");
     const cycleEnd = canonicalDate(summary.cycleEnd, "statement cycle end");
@@ -1608,6 +1628,14 @@ export function buildYuantaCanonicalCreditCardCapture(
         ),
         unbilledRowCount: options.unbilledRows.length,
         recordCount: transactions.length,
+        zeroValueRowCounts: statementGridZeroValueRowCounts(
+          YUANTA_STATEMENT_GRID,
+          options.billedPeriods,
+          zeroValueDescriptors.map((descriptor) => ({
+            billingStatus: descriptor.base.billingStatus,
+            queryBucket: descriptor.queryBucket,
+          })),
+        ),
         settledSummaryEvidencePresent: statements.length > 0,
         grids: [
           ...options.billedPeriods.map((period) => ({
