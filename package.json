@@ -62,6 +62,7 @@
     "@electric-sql/pglite": "^0.5.8",
     "d3-force": "^3.0.0",
     "mpg123-decoder": "^1.0.3",
+    "onnxruntime-web": "^1.31.1",
     "parse5": "^8.0.1",
     "playwright": "^1.61.0",
     "pngjs": "^7.0.0",

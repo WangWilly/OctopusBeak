@@ -27,6 +27,13 @@ module.exports = {
       /^\/site($|\/)/,
       /^\/data($|\/)/,
       packagedBrowserArtifactIgnore,
+      // onnxruntime-web ships every browser backend (about 145 MB). Its Node
+      // entry loads only onnxruntime-common and the SIMD wasm with its loader.
+      /^[/\\]node_modules[/\\]onnxruntime-web[/\\](?!package\.json$|dist(?:[/\\](?:ort\.node\.min\.m?js|ort-wasm-simd-threaded\.(?:mjs|wasm)))?$)/u,
+      /^[/\\]node_modules[/\\]onnxruntime-common[/\\](?!package\.json$|dist(?:[/\\](?:cjs|esm)(?:[/\\](?:[^/\\]+\.js|package\.json))?)?$)/u,
+      // That entry never loads onnxruntime-web's other dependencies, and no
+      // other production package needs them (scripts/forge-config.check.mjs).
+      /^[/\\]node_modules[/\\](?:protobufjs|@protobufjs[/\\][^/\\]+|flatbuffers|long|platform|guid-typescript|@types[/\\]node|undici-types)[/\\]/u,
       /^\/docs($|\/)/,
       /^\/downloads($|\/)/,
       /^\/playground($|\/)/,

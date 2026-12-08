@@ -16,7 +16,7 @@ The other directions in the tree do not form a clean order today. `src/ledger` u
 
 **`scripts/dependency-direction.check.mjs` enforces two rules, with no exceptions.**
 
-1. From every SvelteKit route file, following runtime imports, the renderer reaches no module under a `server/` folder, no file under `electron/`, no Node built-in and no main-process package. The main-process packages are `electron`, Playwright, PGlite, tesseract.js, sherpa-onnx and mpg123-decoder.
+1. From every SvelteKit route file, following runtime imports, the renderer reaches no module under a `server/` folder, no file under `electron/`, no Node built-in and no main-process package. The main-process packages are `electron`, Playwright, PGlite, tesseract.js, onnxruntime-web, sherpa-onnx and mpg123-decoder.
 2. No production module under `src/` loads the `electron` package.
 
 Runtime imports are read with the TypeScript parser. `import type` and `export type` count as erased everywhere. A named import whose names are all types (`import { type A } from "x"`) counts as erased only in a `.svelte` file. Under the repo's `verbatimModuleSyntax`, a `.ts` file keeps it as `import "x"`, so the module still loads.

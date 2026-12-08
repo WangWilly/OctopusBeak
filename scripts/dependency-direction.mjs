@@ -15,6 +15,7 @@ export const SERVER_ONLY_PACKAGES = Object.freeze([
   "tesseract.js",
   "sherpa-onnx-node",
   "mpg123-decoder",
+  "onnxruntime-web",
 ]);
 
 const NODE_BUILTINS = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
