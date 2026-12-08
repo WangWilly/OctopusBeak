@@ -82,26 +82,20 @@ for (const [name, script, message] of [
   });
 }
 
-test("a late exit of a replaced worker leaves the new worker's requests alone", async () => {
+test("a retry right after a timeout runs on a new worker that the old worker's late exit leaves tracked", async () => {
   const first = scriptWorker(NEVER_ANSWERS);
-  const workers = [first, scriptWorker(NEVER_ANSWERS)];
-  await withRecognizer({ startWorker: () => workers.shift()!, timeoutMs: 60_000 }, async (recognizer) => {
-    const image = blockDigitsPng("1");
-    const firstExit = once(first, "exit");
-    const firstRejected = assert.rejects(recognizer.recognize(image, "digits"), /was closed/u);
-    await recognizer.close();
-    await firstRejected;
-    let secondSettled = false;
-    const secondRejected = assert.rejects(
-      recognizer.recognize(image, "digits").finally(() => { secondSettled = true; }),
-      /was closed/u,
-    );
-    await firstExit;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(secondSettled, false);
-    await recognizer.close();
-    await secondRejected;
-  })();
+  const second = scriptWorker(NEVER_ANSWERS);
+  const workers = [first, second];
+  const recognizer = createDdddocrWorkerRecognizer({ startWorker: () => workers.shift()!, timeoutMs: 300 });
+  const image = blockDigitsPng("1");
+  const firstExit = once(first, "exit");
+  const secondExit = once(second, "exit");
+  await assert.rejects(recognizer.recognize(image, "digits"), /no answer within 300 ms/u);
+  const retry = assert.rejects(recognizer.recognize(image, "digits"), /was closed/u, "close() still reaches the retry's worker");
+  await firstExit;
+  await recognizer.close();
+  await retry;
+  await secondExit;
 });
 
 test("a request the worker does not answer in time rejects, and its worker is stopped", async () => {

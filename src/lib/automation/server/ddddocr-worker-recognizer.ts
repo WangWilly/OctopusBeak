@@ -25,12 +25,17 @@ const DDDDOCR_MODEL_DIR_ENV = "OCTOPUSBEAK_DDDDOCR_MODEL_DIR";
 
 /**
  * The shipped model's folder. The desktop host sets
- * OCTOPUSBEAK_DDDDOCR_MODEL_DIR to an app-root-anchored path; the ESM test and
- * workflow contexts fall back to the folder beside this module.
+ * OCTOPUSBEAK_DDDDOCR_MODEL_DIR to an app-root-anchored path, and its worker
+ * threads inherit it. Under type stripping (tests, `workflow:dev`) the folder
+ * beside this module is the right one; a bundled build has no such folder.
  */
 export function ddddocrModelDirectory(): string {
-  return process.env[DDDDOCR_MODEL_DIR_ENV]
-    ?? join(dirname(fileURLToPath(import.meta.url)), "models", "ddddocr");
+  const configured = process.env[DDDDOCR_MODEL_DIR_ENV];
+  if (configured) return configured;
+  if (typeof __dirname === "string") {
+    throw new Error(`${DDDDOCR_MODEL_DIR_ENV} is not set, so the bundled App cannot find the ddddocr model.`);
+  }
+  return join(dirname(fileURLToPath(import.meta.url)), "models", "ddddocr");
 }
 
 /** The built bundle beside a bundled caller, or the source entry under Node's type stripping. */
