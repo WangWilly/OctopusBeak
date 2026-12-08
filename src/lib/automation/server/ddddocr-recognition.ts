@@ -19,11 +19,11 @@ export type DdddocrModelFiles = {
 /** The shipped model's files in a folder laid out like `models/ddddocr`. */
 export function ddddocrModelFiles(directory: string): DdddocrModelFiles {
   return {
-    modelPath: join(directory, "common.onnx"),
-    charsetPath: join(directory, "common.charset.json"),
+    modelPath: join(directory, "common-alnum-fp16.onnx"),
+    charsetPath: join(directory, "common-alnum.charset.json"),
     sha256: {
-      model: "33b5cd351ee94e73a6bf8fa18c415ed8b819b3ffd342e267c30d8ad8334e34e8",
-      charset: "11b671485343fdae79ae8cf90889dc5a6e9bc1a8c4baa69a2f2ae0dd61fea6f9",
+      model: "a1e7e472f4df69d06e5dfea5448347f64448088921059a97f6beaa7142402cfa",
+      charset: "ff757591f5fb75c297a424882679eade0b1f0bc2a79767f0c5fa263eb4b57d2f",
     },
   };
 }

@@ -110,8 +110,8 @@ test("a prelabel rerun adds the ddddocr candidate to existing entries and keeps 
 test("the ddddocr model and charset come from the repository", async () => {
   const files = ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY);
   assert.deepEqual({ modelPath: files.modelPath, charsetPath: files.charsetPath }, {
-    modelPath: join(DDDDOCR_MODEL_DIRECTORY, "common.onnx"),
-    charsetPath: join(DDDDOCR_MODEL_DIRECTORY, "common.charset.json"),
+    modelPath: join(DDDDOCR_MODEL_DIRECTORY, "common-alnum-fp16.onnx"),
+    charsetPath: join(DDDDOCR_MODEL_DIRECTORY, "common-alnum.charset.json"),
   });
   assert.match(`${files.sha256.model} ${files.sha256.charset}`, /^[0-9a-f]{64} [0-9a-f]{64}$/, "both files are pinned");
   await access(files.modelPath);
