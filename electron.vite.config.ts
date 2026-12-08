@@ -16,6 +16,7 @@ const external = [
   /^@ai-sdk\/openai/,
   /^tesseract\.js/,
   /^sherpa-onnx/,
+  /^onnxruntime-web/,
   /^mpg123-decoder/,
   /^pngjs/,
 ];
