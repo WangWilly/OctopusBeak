@@ -102,7 +102,9 @@ export function textCaptchaSolver(engine: TextRecognitionEngine, ddddocr: Ddddoc
       }
       if (strategy?.recognizer === "ddddocr") {
         const recognizer = ddddocr[strategy.ddddocrModel];
-        if (!recognizer) return { answer: "", confidence: 0 };
+        if (!recognizer) {
+          throw new Error(`This solver has no ddddocr recognizer for ${strategy.ddddocrModel}, so a plan that declares one cannot run.`);
+        }
         const recognition = await recognizer.recognize(image, charset ?? "alphanumeric");
         return plannedAnswer(recognition.text, recognition.confidence, charset, expectedAnswerLength);
       }

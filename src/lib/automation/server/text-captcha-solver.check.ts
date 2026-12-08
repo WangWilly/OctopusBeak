@@ -14,6 +14,7 @@ import {
   type TextRecognitionEngine,
 } from "./text-captcha-solver.ts";
 import type { DdddocrRecognizer } from "./ddddocr-recognition.ts";
+import { solveVerificationChallenge } from "./verification-solver.ts";
 
 const fixtureImage = Buffer.from("known-captcha-image-bytes");
 
@@ -235,16 +236,37 @@ test("a ddddocr attempt runs on the recognizer injected for its model", async ()
   }), { answer: "", confidence: 0 }, "a wrong-length answer yields nothing");
 });
 
-test("a ddddocr attempt without a recognizer for its model yields no answer and never reaches Tesseract", async () => {
+test("a ddddocr attempt without a recognizer for its model fails and never reaches Tesseract", async () => {
   const strategy = { recognizer: "ddddocr", ddddocrModel: "common-old" } as const;
   for (const ddddocr of [undefined, { common: ddddocrReturning("1234", 0.99) }]) {
-    assert.deepEqual(await textCaptchaSolver(engineThatMustNotRun(), ddddocr).solve({
+    await assert.rejects(textCaptchaSolver(engineThatMustNotRun(), ddddocr).solve({
       image: fixtureImage,
       challengeKind: "text-captcha",
       charset: "digits",
       strategy,
-    }), { answer: "", confidence: 0 });
+    }), /no ddddocr recognizer for common-old/);
   }
+});
+
+test("a mixed plan fails instead of solving with only its Tesseract attempts", async () => {
+  const outcome = solveVerificationChallenge({
+    challengeKind: "text-captcha",
+    confidenceThreshold: 0.99,
+    solver: textCaptchaSolver(engineReturning("11111", 0.995)),
+    captureChallengeImage: async () => fixtureImage,
+    captureChallengeAudio: async () => null,
+    injectAnswer: async () => assert.fail("no answer may be submitted"),
+    injectSelections: async () => {},
+    charset: "digits",
+    expectedAnswerLength: 5,
+    ocrAttemptPlan: [
+      { ocrPageSegmentationMode: "single-line" },
+      { ocrPageSegmentationMode: "single-word" },
+      { recognizer: "ddddocr", ddddocrModel: "common" },
+    ],
+    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
+  });
+  await assert.rejects(outcome, /no ddddocr recognizer for common/);
 });
 
 test("a Tesseract attempt never reaches an injected ddddocr recognizer", async () => {

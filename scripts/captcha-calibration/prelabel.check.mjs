@@ -6,9 +6,12 @@ import test from "node:test";
 import { constantLogitsOnnxModel } from "../../src/lib/automation/server/ddddocr-check-support.ts";
 import { createDdddocrRecognizer, ddddocrModelFiles } from "../../src/lib/automation/server/ddddocr-recognition.ts";
 import { CALIBRATION_BANK_SPECS } from "./banks.ts";
-import { DDDDOCR_MODEL_DIRECTORY, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
+import { DDDDOCR_MODEL_DIRECTORY, ddddocrRecognizers, prelabelCorpus, suggestAnswer } from "./prelabel.ts";
 import { STRATEGY_GRID } from "./strategies.ts";
 import { temporaryCorpus } from "./check-fixtures.mjs";
+
+const blankRecognizer = { recognize: async () => ({ text: "", confidence: 0, characterConfidences: [] }) };
+const blankDdddocr = { common: blankRecognizer, "common-old": blankRecognizer };
 
 const TESSERACT_STRATEGIES = STRATEGY_GRID.filter(({ strategy }) => strategy.recognizer === undefined);
 
@@ -47,7 +50,7 @@ test("prelabel records every grid strategy and keeps confirmed labels", async ()
     entries: { one: { suggested: { at: "old", answer: "00000", candidates: [], agreementCount: 0 }, confirmed } },
   });
   const engine = fakeEngine();
-  const run = () => prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine, ddddocr: {}, now: () => "2026-10-15T00:00:00.000Z" });
+  const run = () => prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.mega, engine, ddddocr: blankDdddocr, now: () => "2026-10-15T00:00:00.000Z" });
 
   assert.deepEqual(await run(), { labelled: 2 });
   await run();
@@ -136,7 +139,7 @@ test("a source-declared length filters suggestions without discarding OCR candid
   const engine = { recognize: async (_image, _charset, _pre, psm) => psm === "single-line"
     ? { text: "ABCDE", confidence: 0.99 }
     : { text: "AB12", confidence: 0.8 } };
-  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.rakuten, engine, ddddocr: {} });
+  await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.rakuten, engine, ddddocr: blankDdddocr });
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
   assert.equal(entries.one.suggested.answer, "AB12");
   assert.ok(entries.one.suggested.candidates.some(({ answer }) => answer === "ABCDE"));
@@ -147,7 +150,17 @@ test("a source-declared length filters suggestions without discarding OCR candid
 test("a bank length hint does not filter suggestions", async () => {
   const directory = await temporaryCorpus(["one"], { version: 1, bank: "taishin", entries: {} });
   await prelabelCorpus({ corpusDirectory: directory, bank: CALIBRATION_BANK_SPECS.taishin,
-    engine: { recognize: async () => ({ text: "12345", confidence: 0.9 }) }, ddddocr: {} });
+    engine: { recognize: async () => ({ text: "12345", confidence: 0.9 }) }, ddddocr: blankDdddocr });
   const { entries } = JSON.parse(await readFile(join(directory, "labels.json"), "utf8"));
   assert.equal(entries.one.suggested.answer, "12345");
+});
+
+test("the calibration recognizers load each model's own pinned files", () => {
+  const loaded = [];
+  const recognizers = ddddocrRecognizers("/models", (files) => { loaded.push(files); return { files }; });
+  assert.deepEqual(Object.keys(recognizers), ["common", "common-old"]);
+  for (const model of ["common", "common-old"]) {
+    assert.deepEqual(recognizers[model].files, ddddocrModelFiles("/models", model), `${model} loads its own files and digests`);
+  }
+  assert.notDeepEqual(loaded[0], loaded[1]);
 });

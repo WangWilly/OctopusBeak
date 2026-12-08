@@ -4,6 +4,7 @@ import { DDDDOCR_MODELS, type DdddocrModel } from "../../src/lib/automation/huma
 import {
   createDdddocrRecognizer,
   ddddocrModelFiles,
+  type DdddocrModelFiles,
   type DdddocrRecognizer,
 } from "../../src/lib/automation/server/ddddocr-recognition.ts";
 import {
@@ -26,9 +27,12 @@ import { STRATEGY_GRID } from "./strategies.ts";
 export const DDDDOCR_MODEL_DIRECTORY = join(REPOSITORY_ROOT, "src", "lib", "automation", "server", "models", "ddddocr");
 
 /** One recognizer per ddddocr model, each loading its session on first use. */
-export function ddddocrRecognizers(directory = DDDDOCR_MODEL_DIRECTORY): DdddocrRecognizers {
+export function ddddocrRecognizers(
+  directory = DDDDOCR_MODEL_DIRECTORY,
+  create: (files: DdddocrModelFiles) => DdddocrRecognizer = createDdddocrRecognizer,
+): DdddocrRecognizers {
   const recognizers: Partial<Record<DdddocrModel, DdddocrRecognizer>> = {};
-  for (const model of DDDDOCR_MODELS) recognizers[model] = createDdddocrRecognizer(ddddocrModelFiles(directory, model));
+  for (const model of DDDDOCR_MODELS) recognizers[model] = create(ddddocrModelFiles(directory, model));
   return recognizers;
 }
 
