@@ -13,7 +13,6 @@ export const MAX_FALSE_ACCEPT_RATE = 0.02;
 export const MIN_ACCEPTED_SAMPLES = 20;
 export const MIN_CONFIRMED_LABELS = 30;
 
-/** One strategy cannot reach OCR Agreement, so every configuration is confidence-only. */
 export type Configuration = Readonly<{ strategy: CalibrationStrategy; threshold: number }>;
 
 export type LabelledItem = Readonly<{
@@ -95,7 +94,6 @@ export function expectedAnswerLength(
 }
 
 const DUMMY_IMAGE = Buffer.alloc(1);
-const CONFIDENCE_ONLY = { mode: "confidence-only" } as const;
 
 async function acceptedAnswer(
   item: LabelledItem,
@@ -113,7 +111,6 @@ async function acceptedAnswer(
     injectAnswer: async (answer) => { injected = answer; },
     charset,
     ocrAttemptPlan: [strategy.strategy],
-    solveAcceptancePolicy: CONFIDENCE_ONLY,
     expectedAnswerLength: expectedLength,
   });
   return injected;
@@ -198,7 +195,6 @@ export function familyDeclaration(
     "  ocrAttemptPlan: [",
     `    ${strategyLiteral(configuration.strategy)},`,
     "  ],",
-    `  solveAcceptancePolicy: { mode: "confidence-only" },`,
     `  solverConfidenceThreshold: ${configuration.threshold},`,
     `  expectedAnswerLength: ${length},`,
     "} as const;",
@@ -313,7 +309,7 @@ export async function evaluateCorpus(
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 function describeConfiguration({ strategy, threshold }: ConfigurationSummary): string {
-  return `confidence-only @ ${threshold} [${strategy}]`;
+  return `${strategy} @ ${threshold}`;
 }
 
 function resultLine(result: ConfigurationResult): string {

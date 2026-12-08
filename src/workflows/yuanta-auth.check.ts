@@ -192,7 +192,6 @@ test("shared Yuanta CAPTCHA seam publishes a digit text challenge for the observ
   assert.equal(contract.challengeKind, "text-captcha");
   assert.equal(contract.charset, "digits");
   assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-  assert.deepEqual(contract.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(contract.solverConfidenceThreshold, 0.99);
   assert.equal(contract.expectedAnswerLength, 6);
   assert.deepEqual(contract.challengeImageRegion, {

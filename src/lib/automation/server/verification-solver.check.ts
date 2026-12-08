@@ -380,13 +380,14 @@ test("a stale provider capture is withheld after ranking and never injected", as
 
 const DDDDOCR = { recognizer: "ddddocr" } as const;
 
-test("a planned solve executes every strategy before injecting the winner", async () => {
+test("a planned solve executes every strategy and injects the most confident answer", async () => {
   const solvedAttempts: number[] = [];
+  const injected: string[] = [];
   let captures = 0;
   const solver: VerificationSolver = {
     async solve({ attempt }) {
       solvedAttempts.push(attempt!);
-      return { answer: "123456", confidence: attempt === 2 ? 0.99 : 0.95 };
+      return { answer: `${attempt}`.repeat(6), confidence: attempt === 2 ? 0.99 : 0.95 };
     },
   };
   const outcome = await solveVerificationChallenge({
@@ -397,12 +398,13 @@ test("a planned solve executes every strategy before injecting the winner", asyn
       captures += 1;
       return image;
     },
-    injectAnswer: async () => {},
+    injectAnswer: async (answer) => { injected.push(answer); },
     ocrAttemptPlan: [DDDDOCR, DDDDOCR, DDDDOCR],
   });
   assert.deepEqual(outcome, { status: "solved" });
   assert.equal(captures, 1);
   assert.deepEqual(solvedAttempts, [1, 2, 3]);
+  assert.deepEqual(injected, ["222222"]);
 });
 
 test("a planned solve breaks equal-confidence ties by declaration order", async () => {
@@ -425,7 +427,7 @@ test("a planned solve breaks equal-confidence ties by declaration order", async 
   assert.deepEqual(injected, ["111111"]);
 });
 
-test("repeating one effective OCR strategy cannot establish agreement", async () => {
+test("matching answers below the threshold are never submitted", async () => {
   const injected: string[] = [];
   const outcome = await solveVerificationChallenge({
     challengeKind: "text-captcha",
@@ -440,7 +442,6 @@ test("repeating one effective OCR strategy cannot establish agreement", async ()
     captureChallengeImage: async () => image,
     injectAnswer: async (answer) => { injected.push(answer); },
     ocrAttemptPlan: [DDDDOCR, DDDDOCR],
-    solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
   });
   assert.deepEqual(outcome, { status: "exhausted" });
   assert.deepEqual(injected, []);

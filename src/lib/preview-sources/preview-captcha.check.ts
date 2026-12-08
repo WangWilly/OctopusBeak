@@ -39,7 +39,7 @@ const CALIBRATED = [
   [FIRSTBANK_CAPTCHA_FAMILY, { width: 67, height: 29 }, "alphanumeric", 4, 0.7],
 ] as const;
 
-test("each preview family runs one ddddocr attempt, confidence only, at its calibrated threshold", () => {
+test("each preview family runs one ddddocr attempt at its calibrated threshold", () => {
   for (const [family, geometry, charset, length, threshold] of CALIBRATED) {
     assert.deepEqual({
       geometry: family.geometry,
@@ -47,7 +47,6 @@ test("each preview family runs one ddddocr attempt, confidence only, at its cali
       expectedAnswerLength: family.expectedAnswerLength,
       answerPattern: family.answerPattern.source,
       ocrAttemptPlan: family.ocrAttemptPlan,
-      solveAcceptancePolicy: family.solveAcceptancePolicy,
       solverConfidenceThreshold: family.solverConfidenceThreshold,
     }, {
       geometry,
@@ -55,7 +54,6 @@ test("each preview family runs one ddddocr attempt, confidence only, at its cali
       expectedAnswerLength: length,
       answerPattern: charset === "digits" ? `^\\d{${length}}$` : `^[0-9A-Z]{${length}}$`,
       ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-      solveAcceptancePolicy: { mode: "confidence-only" },
       solverConfidenceThreshold: threshold,
     }, family.name);
   }

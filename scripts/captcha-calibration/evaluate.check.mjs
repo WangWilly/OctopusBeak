@@ -21,7 +21,7 @@ const RETIRED_CANDIDATES = [
 test("the grid is the ddddocr model alone", () => {
   assert.deepEqual(STRATEGY_GRID, [{ label: "rec=ddddocr", strategy: { recognizer: "ddddocr" } }]);
   assert.deepEqual(configurations().map(({ strategy, threshold }) => [strategy.label, threshold]),
-    THRESHOLDS.map((threshold) => ["rec=ddddocr", threshold]), "one confidence-only configuration per threshold");
+    THRESHOLDS.map((threshold) => ["rec=ddddocr", threshold]), "one configuration per threshold");
 });
 
 test("evaluate ignores cached candidates of retired strategies and prints a ddddocr declaration", async () => {
@@ -118,7 +118,6 @@ test("the recommendation maximizes coverage under 2% false accepts, then takes t
   assert.deepEqual(recommendation.result.configuration, { strategy: "rec=ddddocr", threshold: 0.7 }, "0.65 covers as much, and 0.6 accepts both unreadable images");
   assert.deepEqual([recommendation.result.accepted, recommendation.result.wrong], [38, 0]);
   assert.ok(Math.abs(recommendation.falseAcceptUpperBound - 0.0918) < 0.0005);
-  assert.match(recommendation.declaration, /solveAcceptancePolicy: \{ mode: "confidence-only" \},/u);
   assert.match(recommendation.declaration, /solverConfidenceThreshold: 0\.7,/u);
   assert.match(recommendation.declaration, /expectedAnswerLength: 5,/u);
   assert.ok(recommendation.declaration.includes("geometry: { width: 100, height: 30 }"));

@@ -6,7 +6,6 @@ import type {
   HumanAssistanceContractInput,
   HumanAssistanceFocus,
   HumanVerificationTarget,
-  SolveAcceptancePolicy,
   VerificationChallengeAudioSource,
   VerificationChallengeImageRegion,
   VerificationChallengeKind,
@@ -42,7 +41,6 @@ export type VerificationStage = {
   challengeAudioSource?: VerificationChallengeAudioSource;
   charset?: ChallengeCharacterSet;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
-  solveAcceptancePolicy?: SolveAcceptancePolicy;
   solverConfidenceThreshold?: number;
   expectedAnswerLength?: number;
   prompt?: string;

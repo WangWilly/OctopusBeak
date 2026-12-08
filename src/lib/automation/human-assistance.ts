@@ -1,14 +1,3 @@
-import {
-  assertSolveAcceptancePolicy,
-  type SolveAcceptancePolicy,
-} from "./solve-acceptance-policy.ts";
-
-export {
-  SOLVE_CONFLICT_RESOLUTIONS,
-  type SolveAcceptancePolicy,
-  type SolveConflictResolution,
-} from "./solve-acceptance-policy.ts";
-
 export const HUMAN_ASSISTANCE_SCHEMA_VERSION = 1 as const;
 
 // CAPTCHA answers are intentionally bounded to keep the workflow contract
@@ -108,7 +97,6 @@ export type HumanAssistanceContractInput = {
   challengeAudioSource?: VerificationChallengeAudioSource;
   charset?: ChallengeCharacterSet;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
-  solveAcceptancePolicy?: SolveAcceptancePolicy;
   solverConfidenceThreshold?: number;
   expectedAnswerLength?: number;
   prompt?: string;
@@ -187,9 +175,6 @@ export function projectHumanAssistanceContract(
       : {
         ocrAttemptPlan: contract.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
-    ...(contract.solveAcceptancePolicy === undefined
-      ? {}
-      : { solveAcceptancePolicy: { ...contract.solveAcceptancePolicy } }),
   };
 }
 
@@ -206,7 +191,6 @@ export type HumanAssistanceSolverMetadata = Pick<
   | "prompt"
   | "charset"
   | "ocrAttemptPlan"
-  | "solveAcceptancePolicy"
   | "expectedAnswerLength"
 >;
 
@@ -222,9 +206,6 @@ export function projectHumanAssistanceSolverMetadata(
       : {
         ocrAttemptPlan: contract.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
-    ...(contract.solveAcceptancePolicy === undefined
-      ? {}
-      : { solveAcceptancePolicy: { ...contract.solveAcceptancePolicy } }),
     ...(contract.expectedAnswerLength === undefined
       ? {}
       : { expectedAnswerLength: contract.expectedAnswerLength }),
@@ -373,13 +354,6 @@ export function createHumanAssistanceContract(
       fingerprints.add(fingerprint);
     }
   }
-  if (input.solveAcceptancePolicy !== undefined) {
-    assertSolveAcceptancePolicy(input.solveAcceptancePolicy, {
-      challengeKind: input.challengeKind,
-      strategyCount: input.ocrAttemptPlan?.length ?? 0,
-      errorPrefix: "Invalid human assistance contract",
-    });
-  }
   if (
     input.solverConfidenceThreshold !== undefined
     && (
@@ -452,9 +426,6 @@ export function createHumanAssistanceContract(
       : {
         ocrAttemptPlan: input.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
-    ...(input.solveAcceptancePolicy === undefined
-      ? {}
-      : { solveAcceptancePolicy: { ...input.solveAcceptancePolicy } }),
     ...(input.solverConfidenceThreshold === undefined
       ? {}
       : { solverConfidenceThreshold: input.solverConfidenceThreshold }),
@@ -467,15 +438,15 @@ export function createHumanAssistanceContract(
 
 /**
  * A run recorded before ADR 0166 may hold Tesseract strategies. Reading it
- * back drops that plan with the policy that combined its strategies; the
- * contract-level Tesseract settings are not copied.
+ * back drops that plan. The contract-level Tesseract settings and a recorded
+ * solve acceptance policy (ADR 0167) are not copied.
  */
 function withoutTesseractPlan(contract: HumanAssistanceContract): HumanAssistanceContract {
   const plan: unknown = contract.ocrAttemptPlan;
   if (!Array.isArray(plan) || plan.every((strategy) => (strategy as Partial<CaptchaOcrAttemptStrategy> | null)?.recognizer === "ddddocr")) {
     return contract;
   }
-  const { ocrAttemptPlan: _plan, solveAcceptancePolicy: _policy, ...rest } = contract;
+  const { ocrAttemptPlan: _plan, ...rest } = contract;
   return rest;
 }
 

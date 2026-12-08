@@ -685,7 +685,7 @@ test("the App provider owns shared Fubon login and assistance", async () => {
   assert.match(source, /context\.verification\.complete/);
 });
 
-test("Fubon declares one ddddocr attempt under confidence-only acceptance", () => {
+test("Fubon declares one ddddocr attempt at its calibrated threshold", () => {
   const locator = {
     boundingBox: async () => ({ x: 0, y: 0, width: 1, height: 1 }),
     first() {
@@ -702,7 +702,6 @@ test("Fubon declares one ddddocr attempt under confidence-only acceptance", () =
   assert.equal(stage.charset, "digits");
   assert.equal(stage.expectedAnswerLength, 6);
   assert.deepEqual(stage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-  assert.deepEqual(stage.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(stage.solverConfidenceThreshold, 0.9);
   assert.equal(
     stage.challengeImageRegion?.semanticId,
