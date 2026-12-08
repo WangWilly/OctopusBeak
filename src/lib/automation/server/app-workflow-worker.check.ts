@@ -93,14 +93,18 @@ function eventCodes(frames: readonly AppWorkflowWorkerOutboundFrame[]) {
   return frames.flatMap((frame) => isCall(frame, "event") ? [frame.request.event.code] : []);
 }
 
-test("worker protocol preserves a character OCR strategy and rejects unregistered settings", () => {
+test("worker protocol preserves character and ddddocr OCR strategies and rejects unregistered settings", () => {
   const request = { contract: { ...contract, challengeKind: "text-captcha", ocrAttemptPlan: [
     { imagePreprocessing: ["rakuten-teal-foreground"], ocrCharacterSegmentation: "rakuten-four-slots" },
+    { recognizer: "ddddocr", ddddocrModel: "common-old" },
   ] } };
   const parsed = parseCall("humanAssistance", request);
   assert.deepEqual(parsed.contract.ocrAttemptPlan, request.contract.ocrAttemptPlan);
   assert.throws(() => parseCall("humanAssistance", {
     contract: { ...request.contract, ocrAttemptPlan: [{ ocrCharacterSegmentation: "unknown" }] },
+  }), /protocol rejected/);
+  assert.throws(() => parseCall("humanAssistance", {
+    contract: { ...request.contract, ocrAttemptPlan: [{ recognizer: "ddddocr", ddddocrModel: "common", imagePreprocessing: [] }] },
   }), /protocol rejected/);
 });
 

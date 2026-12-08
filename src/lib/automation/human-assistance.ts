@@ -79,6 +79,10 @@ export const CAPTCHA_IMAGE_PREPROCESSING_MODES = [
 export type CaptchaImagePreprocessingMode =
   typeof CAPTCHA_IMAGE_PREPROCESSING_MODES[number];
 
+export const DDDDOCR_MODELS = ["common", "common-old"] as const;
+
+export type DdddocrModel = typeof DDDDOCR_MODELS[number];
+
 export type HumanVerificationRect = {
   x: number;
   y: number;
@@ -150,14 +154,70 @@ export type HumanAssistanceContractInput = {
   prompt?: string;
 };
 
-export type CaptchaOcrAttemptStrategy = {
+/** A strategy without `recognizer` runs Tesseract. */
+export type TesseractOcrAttemptStrategy = {
+  recognizer?: never;
   /** Provider-calibrated overrides for one OCR view of the same image. */
   imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
   ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
   ocrOutputStage?: CaptchaOcrOutputStage;
   /** Fixed per-character pipeline; owns its page segmentation and output stage. */
   ocrCharacterSegmentation?: CaptchaOcrCharacterSegmentation;
+  ddddocrModel?: never;
 };
+
+/** A pretrained ddddocr model reads the raw image (ADR 0165). */
+export type DdddocrOcrAttemptStrategy = {
+  recognizer: "ddddocr";
+  ddddocrModel: DdddocrModel;
+  imagePreprocessing?: never;
+  ocrPageSegmentationMode?: never;
+  ocrOutputStage?: never;
+  ocrCharacterSegmentation?: never;
+};
+
+export type CaptchaOcrAttemptStrategy = TesseractOcrAttemptStrategy | DdddocrOcrAttemptStrategy;
+
+function copyOcrAttemptStrategy(strategy: CaptchaOcrAttemptStrategy): CaptchaOcrAttemptStrategy {
+  if (strategy.recognizer === "ddddocr") return { recognizer: "ddddocr", ddddocrModel: strategy.ddddocrModel };
+  return {
+    ...(strategy.imagePreprocessing === undefined
+      ? {}
+      : { imagePreprocessing: [...strategy.imagePreprocessing] }),
+    ...(strategy.ocrPageSegmentationMode === undefined
+      ? {}
+      : { ocrPageSegmentationMode: strategy.ocrPageSegmentationMode }),
+    ...(strategy.ocrOutputStage === undefined
+      ? {}
+      : { ocrOutputStage: strategy.ocrOutputStage }),
+    ...(strategy.ocrCharacterSegmentation === undefined
+      ? {}
+      : { ocrCharacterSegmentation: strategy.ocrCharacterSegmentation }),
+  };
+}
+
+/** Identifies the recognition a strategy runs once the contract-level OCR settings fill in its omissions. */
+export function ocrAttemptFingerprint(
+  strategy: CaptchaOcrAttemptStrategy,
+  defaults: Readonly<{
+    imagePreprocessing?: readonly CaptchaImagePreprocessingMode[];
+    ocrPageSegmentationMode?: CaptchaOcrPageSegmentationMode;
+  }>,
+): string {
+  if (strategy.recognizer === "ddddocr") {
+    return JSON.stringify({ recognizer: "ddddocr", ddddocrModel: strategy.ddddocrModel });
+  }
+  return JSON.stringify({
+    imagePreprocessing: strategy.imagePreprocessing
+      ?? defaults.imagePreprocessing
+      ?? [],
+    ocrPageSegmentationMode: strategy.ocrCharacterSegmentation ? "single-character" : strategy.ocrPageSegmentationMode
+      ?? defaults.ocrPageSegmentationMode
+      ?? "single-line",
+    ocrOutputStage: strategy.ocrOutputStage ?? "final",
+    ocrCharacterSegmentation: strategy.ocrCharacterSegmentation,
+  });
+}
 
 export type HumanAssistanceContract = HumanAssistanceContractInput & {
   schemaVersion: typeof HUMAN_ASSISTANCE_SCHEMA_VERSION;
@@ -221,20 +281,7 @@ export function projectHumanAssistanceContract(
     ...(contract.ocrAttemptPlan === undefined
       ? {}
       : {
-        ocrAttemptPlan: contract.ocrAttemptPlan.map((strategy) => ({
-          ...(strategy.imagePreprocessing === undefined
-            ? {}
-            : { imagePreprocessing: [...strategy.imagePreprocessing] }),
-          ...(strategy.ocrPageSegmentationMode === undefined
-            ? {}
-            : { ocrPageSegmentationMode: strategy.ocrPageSegmentationMode }),
-          ...(strategy.ocrOutputStage === undefined
-            ? {}
-            : { ocrOutputStage: strategy.ocrOutputStage }),
-          ...(strategy.ocrCharacterSegmentation === undefined
-            ? {}
-            : { ocrCharacterSegmentation: strategy.ocrCharacterSegmentation }),
-        })),
+        ocrAttemptPlan: contract.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
     ...(contract.solveAcceptancePolicy === undefined
       ? {}
@@ -277,20 +324,7 @@ export function projectHumanAssistanceSolverMetadata(
     ...(contract.ocrAttemptPlan === undefined
       ? {}
       : {
-        ocrAttemptPlan: contract.ocrAttemptPlan.map((strategy) => ({
-          ...(strategy.imagePreprocessing === undefined
-            ? {}
-            : { imagePreprocessing: [...strategy.imagePreprocessing] }),
-          ...(strategy.ocrPageSegmentationMode === undefined
-            ? {}
-            : { ocrPageSegmentationMode: strategy.ocrPageSegmentationMode }),
-          ...(strategy.ocrOutputStage === undefined
-            ? {}
-            : { ocrOutputStage: strategy.ocrOutputStage }),
-          ...(strategy.ocrCharacterSegmentation === undefined
-            ? {}
-            : { ocrCharacterSegmentation: strategy.ocrCharacterSegmentation }),
-        })),
+        ocrAttemptPlan: contract.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
     ...(contract.solveAcceptancePolicy === undefined
       ? {}
@@ -440,7 +474,33 @@ export function createHumanAssistanceContract(
           `Invalid human assistance contract: OCR attempt strategy ${index + 1} must be an object.`,
         );
       }
-      if (
+      const recognizer: unknown = strategy.recognizer;
+      if (recognizer !== undefined && recognizer !== "ddddocr") {
+        throw new Error(
+          `Invalid human assistance contract: unknown OCR attempt recognizer ${String(recognizer)}.`,
+        );
+      }
+      if (strategy.recognizer === "ddddocr") {
+        if (!DDDDOCR_MODELS.includes(strategy.ddddocrModel)) {
+          throw new Error(
+            `Invalid human assistance contract: unknown ddddocr model ${String(strategy.ddddocrModel)}.`,
+          );
+        }
+        if (
+          strategy.imagePreprocessing !== undefined
+          || strategy.ocrPageSegmentationMode !== undefined
+          || strategy.ocrOutputStage !== undefined
+          || strategy.ocrCharacterSegmentation !== undefined
+        ) {
+          throw new Error(
+            `Invalid human assistance contract: OCR attempt strategy ${index + 1} runs ddddocr and cannot carry Tesseract settings.`,
+          );
+        }
+      } else if (strategy.ddddocrModel !== undefined) {
+        throw new Error(
+          `Invalid human assistance contract: OCR attempt strategy ${index + 1} declares a ddddocr model without the ddddocr recognizer.`,
+        );
+      } else if (
         strategy.imagePreprocessing === undefined
         && strategy.ocrPageSegmentationMode === undefined
         && strategy.ocrOutputStage === undefined
@@ -484,16 +544,7 @@ export function createHumanAssistanceContract(
           throw new Error("Invalid human assistance contract: character segmentation owns its page segmentation and output stage.");
         }
       }
-      const fingerprint = JSON.stringify({
-        imagePreprocessing: strategy.imagePreprocessing
-          ?? input.imagePreprocessing
-          ?? [],
-        ocrPageSegmentationMode: strategy.ocrCharacterSegmentation ? "single-character" : strategy.ocrPageSegmentationMode
-          ?? input.ocrPageSegmentationMode
-          ?? "single-line",
-        ocrOutputStage: strategy.ocrOutputStage ?? "final",
-        ocrCharacterSegmentation: strategy.ocrCharacterSegmentation,
-      });
+      const fingerprint = ocrAttemptFingerprint(strategy, input);
       if (fingerprints.has(fingerprint)) {
         throw new Error(
           "Invalid human assistance contract: OCR attempt plan strategies must be distinct.",
@@ -585,20 +636,7 @@ export function createHumanAssistanceContract(
     ...(input.ocrAttemptPlan === undefined
       ? {}
       : {
-        ocrAttemptPlan: input.ocrAttemptPlan.map((strategy) => ({
-          ...(strategy.imagePreprocessing === undefined
-            ? {}
-            : { imagePreprocessing: [...strategy.imagePreprocessing] }),
-          ...(strategy.ocrPageSegmentationMode === undefined
-            ? {}
-            : { ocrPageSegmentationMode: strategy.ocrPageSegmentationMode }),
-          ...(strategy.ocrOutputStage === undefined
-            ? {}
-            : { ocrOutputStage: strategy.ocrOutputStage }),
-          ...(strategy.ocrCharacterSegmentation === undefined
-            ? {}
-            : { ocrCharacterSegmentation: strategy.ocrCharacterSegmentation }),
-        })),
+        ocrAttemptPlan: input.ocrAttemptPlan.map(copyOcrAttemptStrategy),
       }),
     ...(input.solveAcceptancePolicy === undefined
       ? {}

@@ -1,10 +1,11 @@
-import type {
-  CaptchaImagePreprocessingMode,
-  CaptchaOcrAttemptStrategy,
-  CaptchaOcrPageSegmentationMode,
-  ChallengeCharacterSet,
-  HumanAssistanceContract,
-  SolveAcceptancePolicy,
+import {
+  ocrAttemptFingerprint,
+  type CaptchaImagePreprocessingMode,
+  type CaptchaOcrAttemptStrategy,
+  type CaptchaOcrPageSegmentationMode,
+  type ChallengeCharacterSet,
+  type HumanAssistanceContract,
+  type SolveAcceptancePolicy,
 } from "../human-assistance.ts";
 import {
   isSolverChallengeKind,
@@ -129,25 +130,6 @@ function isStructurallyValid(
   return true;
 }
 
-function strategyFingerprint(
-  deps: Pick<
-    SolveDependencies,
-    "imagePreprocessing" | "ocrPageSegmentationMode"
-  >,
-  strategy: CaptchaOcrAttemptStrategy,
-): string {
-  return JSON.stringify({
-    imagePreprocessing: strategy.imagePreprocessing
-      ?? deps.imagePreprocessing
-      ?? [],
-    ocrPageSegmentationMode: strategy.ocrCharacterSegmentation ? "single-character" : strategy.ocrPageSegmentationMode
-      ?? deps.ocrPageSegmentationMode
-      ?? "single-line",
-    ocrOutputStage: strategy.ocrOutputStage ?? "final",
-    ocrCharacterSegmentation: strategy.ocrCharacterSegmentation,
-  });
-}
-
 export async function solveVerificationChallenge(
   deps: SolveDependencies,
 ): Promise<SolveOutcome> {
@@ -219,7 +201,7 @@ export async function solveVerificationChallenge(
       candidates.push({
         result,
         attempt,
-        strategyFingerprint: strategyFingerprint(deps, strategy),
+        strategyFingerprint: ocrAttemptFingerprint(strategy, deps),
       });
     }
     const winner = selectAcceptedSolveCandidate(
