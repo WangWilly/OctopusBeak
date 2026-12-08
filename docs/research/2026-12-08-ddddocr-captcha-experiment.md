@@ -1,6 +1,6 @@
 # ddddocr on the labelled CAPTCHA corpora
 
-Evidence recorded on 2026-12-08. The corpora are private and outside the repository at `~/OctopusBeakCalibration/<bank>`. The maintainer labelled every image by hand. No agent assigned a label or opened an image. The scripts reported counts. Six disagreements went to the maintainer, who corrected four labels, as Label review describes. No bank request or sign-in was sent.
+Evidence recorded on 2026-12-08. The corpora are private and outside the repository at `~/OctopusBeakCalibration/<bank>`. The maintainer labelled every image by hand. At the maintainer's request, an agent ran the scripts on the corpora. No agent assigned a label or opened an image, and the scripts reported counts. Six disagreements went to the maintainer, who corrected four labels, as Label review describes. No bank request or sign-in was sent.
 
 [On-device recognizers for the text-CAPTCHA solver](2026-12-08-on-device-captcha-recognizers.md) lists ddddocr as the only CAPTCHA-trained candidate. This experiment measures it on the nine corpora the maintainer labelled.
 
@@ -11,7 +11,7 @@ Evidence recorded on 2026-12-08. The corpora are private and outside the reposit
 - Decoding: greedy CTC over the blank symbol and the bank's allowed characters only. For an alphanumeric bank, the upper- and lower-case probabilities of a letter are summed. Each frame is renormalized over that reduced set. A character's confidence is its highest frame probability. The answer's confidence is the minimum over its characters. The answer is normalized as `normalizeCaptchaText` does.
 - Scoring: the definitions of `evaluate.ts`. Coverage is accepted / total. The false-accept rate (FAR) is wrong / accepted. A wrong-length answer is never accepted. The gate is FAR at most 2% over at least 20 accepts.
 - Thresholds chosen on the scored set are optimistic. Each model was therefore also scored with two-fold cross-validation: 50 random splits, a threshold chosen on one half (at least 10 accepts, FAR at most 2%), and the other half scored.
-- Baseline: the `evaluate` recommendation over the Tesseract strategy grid, rerun after the label corrections.
+- Baseline: the `evaluate` recommendation over the Tesseract strategy grid, rerun after the label corrections. It is the best in-sample configuration, which can differ from the family a bank ships. The survey lists shipped-family coverage.
 
 ## Result
 
@@ -27,9 +27,11 @@ Evidence recorded on 2026-12-08. The corpora are private and outside the reposit
 | Taishin | 60 | 98.3% | 60 / 60 | 100% / 100% | 97.1% (0.0%) | 97.0% (0.0%) |
 | FEIB | 60 | 100% | 60 / 60 | 100% / 100% | 96.9% (0.0%) | 96.1% (0.0%) |
 
-The weak Tesseract families gain the most. Mega rises from 28.5% to about 96%, Rakuten from 49.7% to about 93%, and O-Bank from 40% to about 72%. The strong families stay at or near full coverage.
+The weak Tesseract families gain the most. At the in-sample gate, the same basis as the Tesseract column, Mega rises from 28.5% to 100% with `common_old.onnx`. With `common.onnx`, Rakuten rises from 49.7% to 96.7%, O-Bank from 40.0% to 68.3%, and Yuanta Bank from no passing configuration to 73.8%. The strong families stay at or near full coverage.
 
-The Yuanta Bank stage declares no in-page refresh, so a round ends after one challenge whether its answer is wrong or missing. Its shipped plan, replayed from the cached Tesseract candidates, submits an answer for 65 of 80 images, and 14 of those are wrong, so 51 of 80 rounds would succeed. The replay covers the plan's two `remove-interference-lines` strategies at confidence 0.9. Its third strategy, grayscale output without preprocessing, is not in the cache. ddddocr reads 69 of 80 correctly with either model.
+Cross-validation is stricter. The held-out false-accept rate stays at or below 2% on Mega, KGI, First Bank, Taishin, FEIB, and Rakuten with `common.onnx`. It exceeds 2% on O-Bank (4.0% with `common.onnx`), Yuanta Bank (2.9%), Next Bank (5.3%), and Rakuten with `common_old.onnx` (2.3%). Those families need more labels or a stricter rule before ddddocr alone meets the gate.
+
+The Yuanta Bank stage declares no in-page refresh, so a round ends after one challenge whether its answer is wrong or missing. Its shipped plan, replayed from the cached Tesseract candidates, submits an answer for 65 of 80 images, and 11 of those are wrong, so 54 of 80 rounds would succeed. The replay runs the plan's two `remove-interference-lines` strategies and applies the stage's confidence-only acceptance at 0.9, which takes the eligible candidate with the highest confidence. Its third strategy, grayscale output without preprocessing, is not in the cache. ddddocr reads 69 of 80 correctly with either model.
 
 The Wilson 95% upper bounds of the false-accept rate at the in-sample gate are 4.5% (KGI) to 15.5% (Next Bank). The samples are too small to show a true rate below 2%, which is also true of the Tesseract families.
 
@@ -38,7 +40,7 @@ The Wilson 95% upper bounds of the false-accept rate at the in-sample gate are 4
 - `common.onnx` is better on Rakuten, O-Bank, Next Bank, and Yuanta Bank. `common_old.onnx` is better on Mega. Neither model is better everywhere.
 - ddddocr's own `confidence` is the mean of the highest probability over every frame, blank frames included. With it, no threshold passes the gate on O-Bank or Next Bank, and Mega's in-sample coverage falls to 89% with `common_old.onnx`. The minimum character probability of the constrained decoding is the usable signal.
 - ddddocr's `set_ranges` drops characters outside the range after choosing the best character from its 8,210-symbol set. It does not choose within the range. The constrained decoding chooses within the range, and it gives equal or more exact answers on every bank.
-- Accepting whenever the two models give the same answer, with no threshold, accepts 80% to 100% of each corpus. It accepted 7 wrong answers on O-Bank and 4 on Next Bank, so model agreement alone is not a safe acceptance rule.
+- Accepting whenever the two models give the same answer, with no threshold, accepts 80% to 100% of each corpus. It accepted wrong answers on six of the nine corpora: 7 on O-Bank, 4 on Next Bank, 3 each on Mega and Yuanta Bank, 2 on Rakuten, and 1 on KGI. Model agreement alone is not a safe acceptance rule.
 
 ## Label review
 

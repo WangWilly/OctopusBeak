@@ -2,6 +2,8 @@
 
 Desk research recorded on 2026-12-08. No CAPTCHA image was opened, labelled, or passed to a model. No bank request was sent. Package sizes come from registry tarballs unpacked outside the repository or from the installed `node_modules`, for darwin-arm64 only.
 
+This survey predates the [ddddocr experiment](2026-12-08-ddddocr-captcha-experiment.md), which ran ddddocr on the labelled corpora, including Yuanta Bank, and found `common.onnx` better than `common_old.onnx` on most weak families. Where the two notes differ, the experiment's measurements replace this note's expectations.
+
 Each claim carries a tag. **[M]** is measured on this machine. **[R]** is reported by the linked source. **[I]** is inferred.
 
 ## Question
@@ -25,7 +27,7 @@ The current pipeline is tesseract.js 7.0.0 running `OEM.LSTM_ONLY` with `eng` [M
 | Mega | 200 | 104/200 | 28% |
 | Next Bank (image) | 60 | 10/60 | not calibrated, moved to audio |
 
-Yuanta Bank returned an answer on 24 of 30 offline samples, with unknown accuracy until labels exist (brief). The weak families are Mega, Rakuten, O-Bank, and Next Bank's image challenge. Those are where another recognizer could matter.
+An earlier offline sample of 30 Yuanta Bank captures returned an answer on 24, with accuracy unknown until labels existed. The weak families are Mega, Rakuten, O-Bank, and Next Bank's image challenge. Those are where another recognizer could matter.
 
 ## Comparison
 
@@ -158,7 +160,7 @@ Defer the general models, which are larger with no CAPTCHA evidence, and per-fam
 Use the corpora that already hold confirmed labels: `mega` (200), `rakuten` (183), `kgibank` (122), `firstbank` (62), `taishin` (60), `obank` (60), `feib` (60), and the Next Bank image set (60). Add `yuantabank` when its labels exist.
 
 1. Extend the development-only `prelabel` to record extra cached candidates under new strategy labels. Suggested labels are `engine=vision-accurate`, `engine=vision-fast`, `engine=ddddocr-common-old`, `engine=tesseract-legacy`, and `engine=tesseract-best`. Each runs on the raw image and on the existing grid's preprocessed image. `evaluate` currently maps labels back to `STRATEGY_GRID` entries [M, `evaluate.ts`], so it needs the same extension. The installer does not include this tool, so the experiment needs no production change or constraint change.
-2. The maintainer runs `npm run calibrate:captcha -- prelabel <bank>` on their own machine. No agent runs a model on these images.
+2. Run `npm run calibrate:captcha -- prelabel <bank>`, by the maintainer or by an agent at the maintainer's request. No agent opens an image or assigns a label.
 3. Freeze the engine settings before scoring. Run `npm run calibrate:captcha -- evaluate <bank>`. It replays cached candidates through `solveVerificationChallenge` for singles, pairs, and triples under each policy and threshold [M].
 4. Compare coverage at the existing gate: observed FAR at most 2% over at least 20 accepts. Report it for each new engine alone and for each new engine paired with the shipped family's strategies. Confirm the winner on the held-out Rakuten (60) and KGI (60) subsets.
 
@@ -170,7 +172,7 @@ Decision rule:
 
 ## Limits
 
-- No candidate was run on any CAPTCHA. Every accuracy claim for these families is unmeasured.
+- This survey ran no candidate on any CAPTCHA. The experiment note has the measurements.
 - The Vision confidence quantization comes from one forum report, not from Apple.
 - Model sizes are file sizes. Runtime memory and latency were not measured.
-- `onnxruntime-node` sizes are for 1.31.1. PR #582 measured 74 MB for the version it removed.
+- `onnxruntime-node` sizes are for 1.31.1. PR #582 removed 1.27.0, whose package held 259 MB for all platforms and 74 MB for darwin-arm64.
