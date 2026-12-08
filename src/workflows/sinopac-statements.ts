@@ -484,7 +484,6 @@ export function sinopacCaptchaAssistanceStage(
     challengeKind: "text-captcha",
     charset: "digits",
     ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-    solveAcceptancePolicy: { mode: "confidence-only" },
     solverConfidenceThreshold: 0.6,
     expectedAnswerLength: 6,
     challengeImageRegion: {

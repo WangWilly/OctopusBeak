@@ -338,7 +338,6 @@ export function hncbCaptchaAssistanceStage(
     challengeKind: "text-captcha",
     charset: "digits",
     ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-    solveAcceptancePolicy: { mode: "confidence-only" },
     solverConfidenceThreshold: 0.5,
     expectedAnswerLength: 4,
     challengeImageRegion: {

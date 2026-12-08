@@ -282,7 +282,6 @@ try {
   assert.equal(captchaContract.challengeKind, "text-captcha");
   assert.equal(captchaContract.charset, "digits");
   assert.deepEqual(captchaContract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-  assert.deepEqual(captchaContract.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(captchaContract.solverConfidenceThreshold, 0.95);
   assert.equal(captchaContract.expectedAnswerLength, 4);
   assert.equal(

@@ -71,7 +71,7 @@ test("the strategy type rejects Tesseract settings and model names at compile ti
   assert.equal(rejected.length, 3);
 });
 
-test("a recorded contract with Tesseract settings reads back without them", () => {
+test("a recorded contract reads back without its Tesseract settings or acceptance policy", () => {
   const recorded = (fields: Record<string, unknown>) => JSON.stringify({
     humanAssistanceContract: {
       ...createHumanAssistanceContract({ ...base, challengeKind: "text-captcha", charset: "digits", expectedAnswerLength: 6 }, 3),
@@ -88,7 +88,7 @@ test("a recorded contract with Tesseract settings reads back without them", () =
     ocrPageSegmentationMode: "single-word",
     ocrAttemptPlan: [{ ocrPageSegmentationMode: "single-line" }, { imagePreprocessing: ["mask-bottom-interference-band"] }],
     solveAcceptancePolicy: { mode: "agreement-only" },
-  })), expected, "a Tesseract plan is dropped with the policy that combined it");
+  })), expected, "a Tesseract plan is dropped, and so is its policy");
   assert.deepEqual(parseHumanAssistanceContract(recorded({
     ocrAttemptPlan: [{ recognizer: "ddddocr" }, { imagePreprocessing: [] }],
     solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
@@ -96,7 +96,7 @@ test("a recorded contract with Tesseract settings reads back without them", () =
   assert.deepEqual(parseHumanAssistanceContract(recorded({
     ocrAttemptPlan: [{ recognizer: "ddddocr" }],
     solveAcceptancePolicy: { mode: "confidence-only" },
-  })), { ...expected, ocrAttemptPlan: [{ recognizer: "ddddocr" }], solveAcceptancePolicy: { mode: "confidence-only" } });
+  })), { ...expected, ocrAttemptPlan: [{ recognizer: "ddddocr" }] }, "a recorded acceptance policy is not read back");
 });
 
 test("a challenge declaration carries its challenge kind and solver image region", () => {
@@ -204,64 +204,13 @@ test("an unknown challenge character set is rejected with a clear error", () => 
   );
 });
 
-test("a challenge declaration carries an OCR attempt plan and its solve acceptance policy", () => {
+test("a challenge declaration carries its OCR attempt plan", () => {
   const contract = createHumanAssistanceContract({
     ...base,
     challengeKind: "text-captcha",
     ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-    solveAcceptancePolicy: { mode: "confidence-only" },
   }, 1);
   assert.deepEqual(contract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-  assert.deepEqual(contract.solveAcceptancePolicy, { mode: "confidence-only" });
-});
-
-test("invalid OCR agreement policies are rejected", () => {
-  for (const mode of ["agreement-only", "confidence-or-agreement"] as const) {
-    assert.throws(
-      () => createHumanAssistanceContract({
-        ...base,
-        challengeKind: "text-captcha",
-        ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-        solveAcceptancePolicy: mode === "agreement-only" ? { mode } : { mode, conflictResolution: "reject" },
-      }, 1),
-      /OCR agreement requires at least two distinct strategies/,
-      "the one ddddocr strategy cannot reach OCR Agreement",
-    );
-  }
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      challengeKind: "text-captcha",
-      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-      solveAcceptancePolicy: {
-        mode: "confidence-or-agreement",
-        conflictResolution: "provider-default" as never,
-      },
-    }, 1),
-    /unknown solve conflict resolution provider-default/,
-  );
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      solveAcceptancePolicy: {
-        mode: "confidence-only",
-        conflictResolution: "reject",
-      } as never,
-    }, 1),
-    /confidence-only policy cannot declare conflict resolution/,
-  );
-  assert.throws(
-    () => createHumanAssistanceContract({
-      ...base,
-      challengeKind: "text-captcha",
-      ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-      solveAcceptancePolicy: {
-        mode: "agreement-only",
-        conflictResolution: "reject",
-      } as never,
-    }, 1),
-    /agreement-only policy cannot declare conflict resolution/,
-  );
 });
 
 test("misplaced, empty, or oversized OCR attempt plans are rejected", () => {
@@ -310,7 +259,6 @@ test("contract projection preserves all actor-neutral metadata through transform
     },
     charset: "digits",
     ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-    solveAcceptancePolicy: { mode: "confidence-only" },
     solverConfidenceThreshold: 0.9,
     expectedAnswerLength: 6,
     prompt: "Enter six digits.",
@@ -321,7 +269,6 @@ test("contract projection preserves all actor-neutral metadata through transform
   assert.equal("version" in projected, false);
   assert.deepEqual(projected.challengeImageRegion, contract.challengeImageRegion);
   assert.deepEqual(projected.ocrAttemptPlan, contract.ocrAttemptPlan);
-  assert.deepEqual(projected.solveAcceptancePolicy, { mode: "confidence-only" });
   assert.equal(projected.expectedAnswerLength, 6);
 
   const transformed = transformHumanAssistanceContract(contract, (input) => ({
@@ -339,7 +286,6 @@ test("contract projection preserves all actor-neutral metadata through transform
   });
   assert.deepEqual(transformed.challengeImageRegion, contract.challengeImageRegion);
   assert.deepEqual(transformed.ocrAttemptPlan, contract.ocrAttemptPlan);
-  assert.deepEqual(transformed.solveAcceptancePolicy, contract.solveAcceptancePolicy);
 });
 
 test("an empty prompt is rejected with a clear error", () => {

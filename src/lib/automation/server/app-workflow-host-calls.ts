@@ -90,7 +90,7 @@ function validTdccSignInLease(value: unknown): value is TdccSignInLease {
 
 const contractKeys = [
   "stageId", "title", "targets", "contextRegions", "completion", "focus", "challengeKind",
-  "challengeImageRegion", "challengeAudioSource", "charset", "ocrAttemptPlan", "solveAcceptancePolicy",
+  "challengeImageRegion", "challengeAudioSource", "charset", "ocrAttemptPlan",
   "solverConfidenceThreshold", "expectedAnswerLength", "prompt",
 ] as const;
 
@@ -120,7 +120,6 @@ function validHumanContract(value: unknown): value is HumanAssistanceContractInp
     || !validRect(contract.challengeImageRegion.rect)
   )) return false;
   if (contract.challengeAudioSource !== undefined && !allowNestedKeys(contract.challengeAudioSource, ["id", "label", "semanticId"])) return false;
-  if (contract.solveAcceptancePolicy !== undefined && !allowNestedKeys(contract.solveAcceptancePolicy, ["mode", "conflictResolution"])) return false;
   if (contract.ocrAttemptPlan !== undefined && !contract.ocrAttemptPlan.every((plan) => allowNestedKeys(plan, ["recognizer"]))) return false;
   try {
     createHumanAssistanceContract(contract, 1);

@@ -2,7 +2,6 @@ import type {
   CaptchaOcrAttemptStrategy,
   ChallengeCharacterSet,
   HumanAssistanceContract,
-  SolveAcceptancePolicy,
 } from "../human-assistance.ts";
 import { resolveHumanAssistanceSolverMetadata } from "../human-assistance.ts";
 import {
@@ -218,7 +217,6 @@ export async function routeVerificationActor(input: {
   prompt?: string;
   charset?: ChallengeCharacterSet;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
-  solveAcceptancePolicy?: SolveAcceptancePolicy;
   expectedAnswerLength?: number;
   seams: VerificationRoutingSeams;
 }): Promise<VerificationRoutingOutcome> {
@@ -254,7 +252,6 @@ export async function routeVerificationActor(input: {
       prompt: input.prompt,
       charset: input.charset,
       ocrAttemptPlan: input.ocrAttemptPlan,
-      solveAcceptancePolicy: input.solveAcceptancePolicy,
       expectedAnswerLength: input.expectedAnswerLength,
     });
     const solveDependencies: SolveDependencies = {

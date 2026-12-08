@@ -1,5 +1,4 @@
 import type { ChallengeCharacterSet, CaptchaOcrAttemptStrategy } from "../automation/human-assistance.ts";
-import type { SolveAcceptancePolicy } from "../automation/solve-acceptance-policy.ts";
 import { textCaptchaSolver } from "../automation/server/text-captcha-solver.ts";
 import type { DdddocrRecognizer } from "../automation/server/ddddocr-recognition.ts";
 import { appDdddocrRecognizer } from "../automation/server/ddddocr-worker-recognizer.ts";
@@ -19,7 +18,6 @@ export type PreviewCaptchaFamily = Readonly<{
   expectedAnswerLength: number;
   answerPattern: RegExp;
   ocrAttemptPlan: readonly CaptchaOcrAttemptStrategy[];
-  solveAcceptancePolicy: SolveAcceptancePolicy;
   solverConfidenceThreshold: number;
 }>;
 
@@ -36,7 +34,6 @@ export const TAISHIN_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 6,
   answerPattern: /^\d{6}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.9,
 };
 
@@ -47,7 +44,6 @@ export const MEGA_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 5,
   answerPattern: /^\d{5}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.85,
 };
 
@@ -58,7 +54,6 @@ export const RAKUTEN_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 4,
   answerPattern: /^[0-9A-Z]{4}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.65,
 };
 
@@ -69,7 +64,6 @@ export const KGIBANK_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 6,
   answerPattern: /^\d{6}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.99,
 };
 
@@ -80,7 +74,6 @@ export const FEIB_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 6,
   answerPattern: /^\d{6}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.99,
 };
 
@@ -92,7 +85,6 @@ export const OBANK_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 4,
   answerPattern: /^[0-9A-Z]{4}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.99,
 };
 
@@ -103,7 +95,6 @@ export const FIRSTBANK_CAPTCHA_FAMILY: PreviewCaptchaFamily = {
   expectedAnswerLength: 4,
   answerPattern: /^[0-9A-Z]{4}$/u,
   ocrAttemptPlan: DDDDOCR_PLAN,
-  solveAcceptancePolicy: { mode: "confidence-only" },
   solverConfidenceThreshold: 0.7,
 };
 
@@ -139,7 +130,6 @@ export function calibratedCaptchaSolver(
       injectAnswer: async (answer) => { accepted = answer; },
       charset: family.charset,
       ocrAttemptPlan: family.ocrAttemptPlan,
-      solveAcceptancePolicy: family.solveAcceptancePolicy,
       expectedAnswerLength: family.expectedAnswerLength,
     });
     return accepted !== null && family.answerPattern.test(accepted) ? accepted : null;

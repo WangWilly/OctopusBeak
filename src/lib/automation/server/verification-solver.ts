@@ -1,19 +1,12 @@
-import {
-  ocrAttemptFingerprint,
-  type CaptchaOcrAttemptStrategy,
-  type ChallengeCharacterSet,
-  type HumanAssistanceContract,
-  type SolveAcceptancePolicy,
+import type {
+  CaptchaOcrAttemptStrategy,
+  ChallengeCharacterSet,
+  HumanAssistanceContract,
 } from "../human-assistance.ts";
 import {
   isSolverChallengeKind,
   type SolverChallengeKind,
 } from "../verification-config.ts";
-import {
-  assertSolveAcceptancePolicy,
-  selectAcceptedSolveCandidate,
-  type SolveAcceptanceCandidate,
-} from "../solve-acceptance-policy.ts";
 
 export const MAX_SOLVE_ATTEMPTS = 3;
 
@@ -94,7 +87,6 @@ export type SolveDependencies = {
   prompt?: string;
   charset?: ChallengeCharacterSet;
   ocrAttemptPlan?: readonly CaptchaOcrAttemptStrategy[];
-  solveAcceptancePolicy?: SolveAcceptancePolicy;
   expectedAnswerLength?: number;
 };
 
@@ -102,12 +94,6 @@ export type SolveOutcome =
   | { status: "solved" }
   | { status: "absent" }
   | { status: "exhausted" };
-
-type PlannedCandidate = {
-  result: VerificationSolverResult;
-  attempt: number;
-  strategyFingerprint: string;
-};
 
 function isStructurallyValid(
   result: VerificationSolverResult,
@@ -128,12 +114,6 @@ export async function solveVerificationChallenge(
   deps: SolveDependencies,
 ): Promise<SolveOutcome> {
   const plannedAttempts = deps.ocrAttemptPlan;
-  if (deps.solveAcceptancePolicy !== undefined) {
-    assertSolveAcceptancePolicy(deps.solveAcceptancePolicy, {
-      challengeKind: deps.challengeKind,
-      strategyCount: plannedAttempts?.length ?? 0,
-    });
-  }
   let capturedImage: Buffer | null = null;
   if (plannedAttempts) {
     // Every attempt in a declared plan reads one captured challenge. The
@@ -177,42 +157,22 @@ export async function solveVerificationChallenge(
   }
 
   if (plannedAttempts) {
-    const candidates: PlannedCandidate[] = [];
+    let winner: VerificationSolverResult | undefined;
     for (let attempt = 1; attempt <= attemptCount; attempt += 1) {
-      const strategy = plannedAttempts[attempt - 1]!;
       const result = await deps.solver.solve({
         image: capturedImage!,
         attempt,
-        strategy,
+        strategy: plannedAttempts[attempt - 1]!,
         challengeKind: deps.challengeKind,
         prompt: deps.prompt,
         charset: deps.charset,
         expectedAnswerLength: deps.expectedAnswerLength,
       });
-      if (!isStructurallyValid(result, deps)) continue;
-      candidates.push({
-        result,
-        attempt,
-        strategyFingerprint: ocrAttemptFingerprint(strategy),
-      });
+      // Equal confidence keeps the earlier strategy, so declaration order breaks ties.
+      if (isEligible(result) && (!winner || result.confidence > winner.confidence)) {
+        winner = result;
+      }
     }
-    const winner = selectAcceptedSolveCandidate(
-      candidates.map<SolveAcceptanceCandidate<VerificationSolverResult>>((candidate) => ({
-        value: candidate.result,
-        confidence: candidate.result.confidence,
-        strategyFingerprint: candidate.strategyFingerprint,
-      })),
-      deps.solveAcceptancePolicy,
-      {
-        challengeKind: deps.challengeKind,
-        confidenceThreshold: deps.confidenceThreshold,
-        strategyCount: plannedAttempts?.length,
-        identityKey: (result) => "answer" in result
-          ? result.answer
-          : JSON.stringify(result.selections),
-        agreementKey: (result) => "answer" in result ? result.answer : null,
-      },
-    ).candidate?.value;
     if (!winner) return { status: "exhausted" };
     if (deps.validateChallengeImage && !await deps.validateChallengeImage()) {
       return { status: "exhausted" };

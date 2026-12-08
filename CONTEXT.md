@@ -1094,7 +1094,7 @@ The party that performs a verification target. `solver` is the only actor, in pa
 _Avoid_: Viewer mode, interaction mode, fallback actor, human actor
 
 **Verification completion**:
-The condition that permits an automation task to resume after verification. Completion is a solver answer that satisfies the declared Solve Acceptance Policy, or a declared click the host performs. An independent verification flow additionally needs confirmation from the workflow or host. Login success remains the final correctness check. A solver route that ends without resuming the stage fails the run.
+The condition that permits an automation task to resume after verification. Completion is a solver answer that satisfies the Solve Acceptance Policy, or a declared click the host performs. An independent verification flow additionally needs confirmation from the workflow or host. Login success remains the final correctness check. A solver route that ends without resuming the stage fails the run.
 _Avoid_: Input has value means verification succeeded
 
 **Verification context region**:
@@ -1134,23 +1134,19 @@ A future Verification Solver deployment boundary for provider-specific trained m
 _Avoid_: Hidden remote fallback, unconsented CAPTCHA upload
 
 **Solve confidence**:
-The probability a Verification Solver reports with its answer. It is one form of acceptance evidence; a result below the challenge's confidence threshold is insufficient by itself but may contribute to a declared OCR Agreement.
+The probability a Verification Solver reports with its answer. It is the only acceptance evidence: a result below the challenge's confidence threshold is never submitted.
 _Avoid_: Absolute certainty, human confidence
 
 **Solve acceptance policy**:
-The provider-declared rule that determines whether solver evidence supports submitting one answer. Confidence-only acceptance is the default; a provider may additionally accept agreement alongside confidence or require agreement among distinct declared strategies. Under agreement-only acceptance, Solve Confidence never substitutes for missing agreement. One provider's policy does not change another provider's policy.
-_Avoid_: Global lowered threshold, provider-name special case, implicit fallback
-
-**OCR agreement**:
-The concordance reached when two or more provider-declared OCR strategies evaluate the same verification challenge and return the same normalized answer. It is acceptance evidence distinct from Solve Confidence and cannot be established by repeating an identical strategy. With the Pretrained CAPTCHA Recognizer as the only text engine, a plan holds one distinct strategy, so no CAPTCHA family can declare it today.
-_Avoid_: Repeated OCR attempt, inflated confidence, majority guess
+The rule that decides whether solver evidence supports submitting one answer. An answer is submitted only when its Solve Confidence reaches the challenge's confidence threshold; otherwise nothing is submitted. When a declared OCR attempt plan reads one challenge in several ways, the structurally valid answer with the highest Solve Confidence is chosen, and equal confidence goes to the earlier declared strategy. One provider's threshold does not change another provider's (ADR 0167).
+_Avoid_: Global lowered threshold, provider-name special case, implicit fallback, OCR agreement, majority guess
 
 **Solve attempt**:
-One invocation of a distinct provider-declared OCR strategy against the image belonging to one CAPTCHA Challenge Round. A round permits at most three Solve Attempts; repeating an identical strategy does not create another attempt or establish OCR Agreement.
+One invocation of a distinct provider-declared OCR strategy against the image belonging to one CAPTCHA Challenge Round. A round permits at most three Solve Attempts; repeating an identical strategy does not create another attempt.
 _Avoid_: CAPTCHA refresh, challenge retry, repeated identical OCR strategy
 
 **CAPTCHA challenge round**:
-The CAPTCHA image or audio successfully captured by one workflow execution, the provider-declared Solve Attempts that may evaluate it, and at most one submitted answer selected by its Solve Acceptance Policy. A round is consumed only after media capture succeeds; challenge absence and failures to load, locate, or capture the challenge are ordinary workflow outcomes outside the retry budget, while captured media that violates the declared challenge contract consumes a round without submission. Campaigns apply to solver-backed `text-captcha`, `audio-captcha`, and supported `image-selection` challenges, not ordinary checkbox interaction, and use the same fixed limit of three rounds with no provider or user override. A round submits at most one answer; a provider with In-page CAPTCHA Refresh evidence may refresh an unaccepted challenge without submitting, up to five challenges within the round. A rejected submitted answer, or exhausting the round's challenges without an accepted candidate, restarts the provider workflow before capturing the next challenge; the restarted execution is the new-round boundary and does not compare media identity across rounds.
+The CAPTCHA image or audio successfully captured by one workflow execution, the provider-declared Solve Attempts that may evaluate it, and at most one submitted answer selected by the Solve Acceptance Policy. A round is consumed only after media capture succeeds; challenge absence and failures to load, locate, or capture the challenge are ordinary workflow outcomes outside the retry budget, while captured media that violates the declared challenge contract consumes a round without submission. Campaigns apply to solver-backed `text-captcha`, `audio-captcha`, and supported `image-selection` challenges, not ordinary checkbox interaction, and use the same fixed limit of three rounds with no provider or user override. A round submits at most one answer; a provider with In-page CAPTCHA Refresh evidence may refresh an unaccepted challenge without submitting, up to five challenges within the round. A rejected submitted answer, or exhausting the round's challenges without an accepted candidate, restarts the provider workflow before capturing the next challenge; the restarted execution is the new-round boundary and does not compare media identity across rounds.
 _Avoid_: OCR strategy, repeated screenshot within one workflow execution, unbounded CAPTCHA retry
 
 **In-page CAPTCHA refresh**:
@@ -1166,7 +1162,7 @@ The provider, collection choices, verification configuration, and Sign-in Detail
 _Avoid_: Per-round settings reload, persisted authentication secret, mixed-configuration campaign
 
 **CAPTCHA retry trigger**:
-The provider-verifiable reason that permits a CAPTCHA Retry Campaign to advance to another round: either the current round produced no answer satisfying its Solve Acceptance Policy, or a provider-specific rejection probe explicitly establishes that the provider rejected the submitted CAPTCHA answer. A provider without fixture or live evidence for a stable rejection signal may retry solver exhaustion but must treat an ambiguous post-submission failure as non-retryable. Incorrect sign-in details, account restrictions, transport or browser-control failures, workflow defects, and ambiguous login failures are non-retryable and end the campaign without consuming another round.
+The provider-verifiable reason that permits a CAPTCHA Retry Campaign to advance to another round: either the current round produced no answer satisfying the Solve Acceptance Policy, or a provider-specific rejection probe explicitly establishes that the provider rejected the submitted CAPTCHA answer. A provider without fixture or live evidence for a stable rejection signal may retry solver exhaustion but must treat an ambiguous post-submission failure as non-retryable. Incorrect sign-in details, account restrictions, transport or browser-control failures, workflow defects, and ambiguous login failures are non-retryable and end the campaign without consuming another round.
 _Avoid_: Any login failure, inferred CAPTCHA rejection, generic workflow error retry
 
 **CAPTCHA round outcome**:
@@ -1184,10 +1180,6 @@ _Avoid_: Yuanta Trade image-selection solver, mixed-mode Yuanta Trade CAPTCHA co
 **Bank SinoPac login CAPTCHA**:
 The single supported CAPTCHA family on the Bank SinoPac login workflow: a 120-by-40-pixel image whose answer is exactly six decimal digits and whose glyphs are crossed by multiple colored straight interference lines. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.6. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Bank SinoPac CAPTCHA, mixed-layout Bank SinoPac CAPTCHA corpus
-
-**E-Invoice login CAPTCHA**:
-The single supported CAPTCHA family on the E-Invoice login workflow: a 150-by-40-pixel image whose answer is exactly five decimal digits and whose interference appears along the lower part of the image. A capture with different dimensions, answer length, character set, or interference layout is unsupported and must not be submitted automatically.
-_Avoid_: Unrestricted E-Invoice CAPTCHA, mixed-layout E-Invoice CAPTCHA corpus
 
 **Taipei Fubon login CAPTCHA**:
 The supported local-solver CAPTCHA family on the Taipei Fubon Bank login workflow: a 158-by-30-pixel white-background image whose answer is exactly six decimal digits rendered as colored, variably tilted glyphs without an interference-line requirement. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.

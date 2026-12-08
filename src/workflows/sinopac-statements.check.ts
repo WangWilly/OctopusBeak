@@ -54,9 +54,6 @@ const captchaStage = sinopacCaptchaAssistanceStage({
 assert.equal(captchaStage.challengeKind, "text-captcha");
 assert.equal(captchaStage.charset, "digits");
 assert.deepEqual(captchaStage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-assert.deepEqual(captchaStage.solveAcceptancePolicy, {
-  mode: "confidence-only",
-});
 assert.equal(captchaStage.solverConfidenceThreshold, 0.6);
 assert.equal(captchaStage.expectedAnswerLength, 6);
 assert.equal(
