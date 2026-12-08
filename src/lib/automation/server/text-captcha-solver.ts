@@ -8,7 +8,6 @@ import type {
   CaptchaOcrCharacterSegmentation,
   CaptchaOcrPageSegmentationMode,
   ChallengeCharacterSet,
-  DdddocrModel,
 } from "../human-assistance.ts";
 import type { DdddocrRecognizer } from "./ddddocr-recognition.ts";
 import type { VerificationSolver, VerificationSolverResult } from "./verification-solver.ts";
@@ -26,9 +25,6 @@ export type TextRecognitionEngine = {
     ocrCharacterSegmentation?: CaptchaOcrCharacterSegmentation,
   ): Promise<{ text: string; confidence: number }>;
 };
-
-/** The recognizer for each ddddocr model the solver may run. */
-export type DdddocrRecognizers = Readonly<Partial<Record<DdddocrModel, DdddocrRecognizer>>>;
 
 const TESSERACT_CHARACTER_WHITELISTS: Record<ChallengeCharacterSet, string> = {
   digits: "0123456789",
@@ -78,10 +74,10 @@ function plannedAnswer(
 }
 
 /**
- * A ddddocr attempt runs only on the recognizer injected for its model. With
- * none, it yields no answer and never falls back to Tesseract.
+ * A ddddocr attempt runs only on the injected recognizer. Without one, it
+ * fails and never falls back to Tesseract.
  */
-export function textCaptchaSolver(engine: TextRecognitionEngine, ddddocr: DdddocrRecognizers = {}): VerificationSolver {
+export function textCaptchaSolver(engine: TextRecognitionEngine, ddddocr?: DdddocrRecognizer): VerificationSolver {
   return {
     async solve({
       image,
@@ -101,11 +97,10 @@ export function textCaptchaSolver(engine: TextRecognitionEngine, ddddocr: Ddddoc
         throw new Error("OCR solver requires a challenge image.");
       }
       if (strategy?.recognizer === "ddddocr") {
-        const recognizer = ddddocr[strategy.ddddocrModel];
-        if (!recognizer) {
-          throw new Error(`This solver has no ddddocr recognizer for ${strategy.ddddocrModel}, so a plan that declares one cannot run.`);
+        if (!ddddocr) {
+          throw new Error("This solver has no ddddocr recognizer, so a plan that declares one cannot run.");
         }
-        const recognition = await recognizer.recognize(image, charset ?? "alphanumeric");
+        const recognition = await ddddocr.recognize(image, charset ?? "alphanumeric");
         return plannedAnswer(recognition.text, recognition.confidence, charset, expectedAnswerLength);
       }
       const effectiveImagePreprocessing = strategy?.imagePreprocessing

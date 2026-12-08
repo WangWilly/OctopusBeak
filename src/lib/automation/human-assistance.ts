@@ -79,10 +79,6 @@ export const CAPTCHA_IMAGE_PREPROCESSING_MODES = [
 export type CaptchaImagePreprocessingMode =
   typeof CAPTCHA_IMAGE_PREPROCESSING_MODES[number];
 
-export const DDDDOCR_MODELS = ["common", "common-old"] as const;
-
-export type DdddocrModel = typeof DDDDOCR_MODELS[number];
-
 export type HumanVerificationRect = {
   x: number;
   y: number;
@@ -163,13 +159,18 @@ export type TesseractOcrAttemptStrategy = {
   ocrOutputStage?: CaptchaOcrOutputStage;
   /** Fixed per-character pipeline; owns its page segmentation and output stage. */
   ocrCharacterSegmentation?: CaptchaOcrCharacterSegmentation;
-  ddddocrModel?: never;
 };
 
-/** A pretrained ddddocr model reads the raw image (ADR 0165). */
+const TESSERACT_OCR_ATTEMPT_SETTINGS: readonly string[] = [
+  "imagePreprocessing",
+  "ocrPageSegmentationMode",
+  "ocrOutputStage",
+  "ocrCharacterSegmentation",
+] satisfies readonly Exclude<keyof TesseractOcrAttemptStrategy, "recognizer">[];
+
+/** The pretrained ddddocr model reads the raw image (ADR 0165). */
 export type DdddocrOcrAttemptStrategy = {
   recognizer: "ddddocr";
-  ddddocrModel: DdddocrModel;
   imagePreprocessing?: never;
   ocrPageSegmentationMode?: never;
   ocrOutputStage?: never;
@@ -179,7 +180,7 @@ export type DdddocrOcrAttemptStrategy = {
 export type CaptchaOcrAttemptStrategy = TesseractOcrAttemptStrategy | DdddocrOcrAttemptStrategy;
 
 function copyOcrAttemptStrategy(strategy: CaptchaOcrAttemptStrategy): CaptchaOcrAttemptStrategy {
-  if (strategy.recognizer === "ddddocr") return { recognizer: "ddddocr", ddddocrModel: strategy.ddddocrModel };
+  if (strategy.recognizer === "ddddocr") return { recognizer: "ddddocr" };
   return {
     ...(strategy.imagePreprocessing === undefined
       ? {}
@@ -205,7 +206,7 @@ export function ocrAttemptFingerprint(
   }>,
 ): string {
   if (strategy.recognizer === "ddddocr") {
-    return JSON.stringify({ recognizer: "ddddocr", ddddocrModel: strategy.ddddocrModel });
+    return JSON.stringify({ recognizer: "ddddocr" });
   }
   return JSON.stringify({
     imagePreprocessing: strategy.imagePreprocessing
@@ -480,25 +481,17 @@ export function createHumanAssistanceContract(
           `Invalid human assistance contract: unknown OCR attempt recognizer ${String(recognizer)}.`,
         );
       }
+      const settings = Object.keys(strategy).filter((key) => key !== "recognizer");
+      const unknownSetting = settings.find((key) => !TESSERACT_OCR_ATTEMPT_SETTINGS.includes(key));
       if (strategy.recognizer === "ddddocr") {
-        if (!DDDDOCR_MODELS.includes(strategy.ddddocrModel)) {
+        if (settings.length > 0) {
           throw new Error(
-            `Invalid human assistance contract: unknown ddddocr model ${String(strategy.ddddocrModel)}.`,
+            `Invalid human assistance contract: OCR attempt strategy ${index + 1} runs ddddocr and cannot carry ${settings.join(", ")}.`,
           );
         }
-        if (
-          strategy.imagePreprocessing !== undefined
-          || strategy.ocrPageSegmentationMode !== undefined
-          || strategy.ocrOutputStage !== undefined
-          || strategy.ocrCharacterSegmentation !== undefined
-        ) {
-          throw new Error(
-            `Invalid human assistance contract: OCR attempt strategy ${index + 1} runs ddddocr and cannot carry Tesseract settings.`,
-          );
-        }
-      } else if (strategy.ddddocrModel !== undefined) {
+      } else if (unknownSetting !== undefined) {
         throw new Error(
-          `Invalid human assistance contract: OCR attempt strategy ${index + 1} declares a ddddocr model without the ddddocr recognizer.`,
+          `Invalid human assistance contract: OCR attempt strategy ${index + 1} has unknown setting ${unknownSetting}.`,
         );
       } else if (
         strategy.imagePreprocessing === undefined

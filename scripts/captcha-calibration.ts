@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stderr, stdout } from "node:process";
+import { createDdddocrRecognizer, ddddocrModelFiles } from "../src/lib/automation/server/ddddocr-recognition.ts";
 import { tesseractTextRecognitionEngine } from "../src/lib/automation/server/text-captcha-solver.ts";
 import { parseArguments, USAGE } from "./captcha-calibration/arguments.ts";
 import { CALIBRATION_BANK_SPECS } from "./captcha-calibration/banks.ts";
@@ -8,7 +9,7 @@ import { collectCorpus, DeniedRequestError } from "./captcha-calibration/collect
 import { CorpusLocationError, readCaptures, readLabels, resolveCorpusDirectory } from "./captcha-calibration/corpus.ts";
 import { evaluateCorpus, formatEvaluation } from "./captcha-calibration/evaluate.ts";
 import { startLabelServer } from "./captcha-calibration/label-server.ts";
-import { ddddocrRecognizers, prelabelCorpus } from "./captcha-calibration/prelabel.ts";
+import { DDDDOCR_MODEL_DIRECTORY, prelabelCorpus } from "./captcha-calibration/prelabel.ts";
 import { engineGrid, STRATEGY_GRID } from "./captcha-calibration/strategies.ts";
 import { createDevelopmentBrowserPort } from "./workflow-dev.ts";
 
@@ -77,7 +78,7 @@ async function main(args: readonly string[]): Promise<number> {
       corpusDirectory,
       bank,
       engine: tesseractTextRecognitionEngine,
-      ddddocr: ddddocrRecognizers(),
+      ddddocr: createDdddocrRecognizer(ddddocrModelFiles(DDDDOCR_MODEL_DIRECTORY)),
       log,
     });
     await print(`Prelabelled ${result.labelled} captures. Suggestions stay unconfirmed until you label them.\n`);

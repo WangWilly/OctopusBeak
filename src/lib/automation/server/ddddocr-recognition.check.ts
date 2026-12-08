@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG, type ColorType } from "pngjs";
-import { DDDDOCR_MODELS } from "../human-assistance.ts";
 import { constantLogitsOnnxModel } from "./ddddocr-check-support.ts";
 import {
   convertToLuminance,
@@ -261,15 +260,8 @@ test("files whose digests differ from the declared pairing are refused before a 
   );
 }));
 
-test("each shipped ddddocr model is pinned to its own charset", async () => {
-  const [common, commonOld] = DDDDOCR_MODELS.map((model) => ddddocrModelFiles(SHIPPED_MODELS, model));
-  for (const files of [common!, commonOld!]) {
-    assert.equal(sha256(readFileSync(files.modelPath)), files.sha256!.model, `${files.modelPath} matches its pin`);
-    assert.equal(sha256(readFileSync(files.charsetPath)), files.sha256!.charset, `${files.charsetPath} matches its pin`);
-  }
-  await assert.rejects(
-    createDdddocrRecognizer({ ...common!, charsetPath: commonOld!.charsetPath }).recognize(syntheticPng(2, 4, 4), "digits"),
-    /has SHA-256/,
-    "a swapped charset is refused although both have 8210 entries",
-  );
+test("the shipped ddddocr model and charset match their pins", () => {
+  const files = ddddocrModelFiles(SHIPPED_MODELS);
+  assert.equal(sha256(readFileSync(files.modelPath)), files.sha256!.model, `${files.modelPath} matches its pin`);
+  assert.equal(sha256(readFileSync(files.charsetPath)), files.sha256!.charset, `${files.charsetPath} matches its pin`);
 });

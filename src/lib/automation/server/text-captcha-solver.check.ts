@@ -213,39 +213,34 @@ function engineThatMustNotRun(): TextRecognitionEngine {
   };
 }
 
-test("a ddddocr attempt runs on the recognizer injected for its model", async () => {
-  const common = ddddocrReturning("12a45", 0.91);
-  const commonOld = ddddocrReturning("99999", 0.99);
-  const solver = textCaptchaSolver(engineThatMustNotRun(), { common, "common-old": commonOld });
+test("a ddddocr attempt runs on the injected recognizer", async () => {
+  const ddddocr = ddddocrReturning("12a45", 0.91);
+  const solver = textCaptchaSolver(engineThatMustNotRun(), ddddocr);
   const result = await solver.solve({
     image: fixtureImage,
     challengeKind: "text-captcha",
     charset: "digits",
     expectedAnswerLength: 4,
-    strategy: { recognizer: "ddddocr", ddddocrModel: "common" },
+    strategy: { recognizer: "ddddocr" },
   });
   assert.deepEqual(result, { answer: "1245", confidence: 0.91 });
-  assert.deepEqual(common.received, [[fixtureImage, "digits"]]);
-  assert.deepEqual(commonOld.received, []);
+  assert.deepEqual(ddddocr.received, [[fixtureImage, "digits"]]);
   assert.deepEqual(await solver.solve({
     image: fixtureImage,
     challengeKind: "text-captcha",
     charset: "digits",
-    expectedAnswerLength: 4,
-    strategy: { recognizer: "ddddocr", ddddocrModel: "common-old" },
+    expectedAnswerLength: 5,
+    strategy: { recognizer: "ddddocr" },
   }), { answer: "", confidence: 0 }, "a wrong-length answer yields nothing");
 });
 
-test("a ddddocr attempt without a recognizer for its model fails and never reaches Tesseract", async () => {
-  const strategy = { recognizer: "ddddocr", ddddocrModel: "common-old" } as const;
-  for (const ddddocr of [undefined, { common: ddddocrReturning("1234", 0.99) }]) {
-    await assert.rejects(textCaptchaSolver(engineThatMustNotRun(), ddddocr).solve({
-      image: fixtureImage,
-      challengeKind: "text-captcha",
-      charset: "digits",
-      strategy,
-    }), /no ddddocr recognizer for common-old/);
-  }
+test("a ddddocr attempt without a recognizer fails and never reaches Tesseract", async () => {
+  await assert.rejects(textCaptchaSolver(engineThatMustNotRun()).solve({
+    image: fixtureImage,
+    challengeKind: "text-captcha",
+    charset: "digits",
+    strategy: { recognizer: "ddddocr" },
+  }), /no ddddocr recognizer, so a plan that declares one cannot run/);
 });
 
 test("a mixed plan fails instead of solving with only its Tesseract attempts", async () => {
@@ -262,23 +257,23 @@ test("a mixed plan fails instead of solving with only its Tesseract attempts", a
     ocrAttemptPlan: [
       { ocrPageSegmentationMode: "single-line" },
       { ocrPageSegmentationMode: "single-word" },
-      { recognizer: "ddddocr", ddddocrModel: "common" },
+      { recognizer: "ddddocr" },
     ],
     solveAcceptancePolicy: { mode: "confidence-or-agreement", conflictResolution: "reject" },
   });
-  await assert.rejects(outcome, /no ddddocr recognizer for common/);
+  await assert.rejects(outcome, /no ddddocr recognizer/);
 });
 
 test("a Tesseract attempt never reaches an injected ddddocr recognizer", async () => {
-  const common = ddddocrReturning("9999", 0.99);
-  const result = await textCaptchaSolver(engineReturning("1234", 0.8), { common }).solve({
+  const ddddocr = ddddocrReturning("9999", 0.99);
+  const result = await textCaptchaSolver(engineReturning("1234", 0.8), ddddocr).solve({
     image: fixtureImage,
     challengeKind: "text-captcha",
     charset: "digits",
     strategy: { imagePreprocessing: [] },
   });
   assert.deepEqual(result, { answer: "1234", confidence: 0.8 });
-  assert.deepEqual(common.received, []);
+  assert.deepEqual(ddddocr.received, []);
 });
 
 test("the OCR solver applies a planned strategy over the base metadata", async () => {
