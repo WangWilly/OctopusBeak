@@ -1,6 +1,6 @@
 # ddddocr on the labelled CAPTCHA corpora
 
-Evidence recorded on 2026-12-08. The corpora are private and outside the repository at `~/OctopusBeakCalibration/<bank>`. The maintainer labelled every image by hand. No agent assigned a label or opened an image. The scripts reported counts. Six disagreements went to the maintainer for review, as Label review describes. No bank request or sign-in was sent.
+Evidence recorded on 2026-12-08. The corpora are private and outside the repository at `~/OctopusBeakCalibration/<bank>`. The maintainer labelled every image by hand. No agent assigned a label or opened an image. The scripts reported counts. Six disagreements went to the maintainer, who corrected four labels, as Label review describes. No bank request or sign-in was sent.
 
 [On-device recognizers for the text-CAPTCHA solver](2026-12-08-on-device-captcha-recognizers.md) lists ddddocr as the only CAPTCHA-trained candidate. This experiment measures it.
 
@@ -11,24 +11,22 @@ Evidence recorded on 2026-12-08. The corpora are private and outside the reposit
 - Decoding: greedy CTC over the blank symbol and the bank's allowed characters only. For an alphanumeric bank, the upper- and lower-case probabilities of a letter are summed. Each frame is renormalized over that reduced set. A character's confidence is its highest frame probability. The answer's confidence is the minimum over its characters. The answer is normalized as `normalizeCaptchaText` does.
 - Scoring: the definitions of `evaluate.ts`. Coverage is accepted / total. The false-accept rate (FAR) is wrong / accepted. A wrong-length answer is never accepted. The gate is FAR at most 2% over at least 20 accepts.
 - Thresholds chosen on the scored set are optimistic. Each model was therefore also scored with two-fold cross-validation: 50 random splits, a threshold chosen on one half (at least 10 accepts, FAR at most 2%), and the other half scored.
-- Baseline: the recommendation in each corpus's latest `evaluation.json`, which searches the Tesseract strategy grid.
+- Baseline: the `evaluate` recommendation over the Tesseract strategy grid, rerun after the label corrections.
 
 ## Result
 
 | Bank | Labels | Tesseract coverage | Exact answers, old / beta | In-sample gate, old / beta | Cross-validated coverage (FAR), old | Cross-validated coverage (FAR), beta |
 | --- | ---: | --- | --- | --- | --- | --- |
 | Mega | 200 | 28.5% | 196 / 191 | 100% / 93.0% | 96.5% (1.9%) | 93.6% (1.6%) |
-| Rakuten | 183 | 49.7% | 167 / 174 | 85.2% / 96.2% | 78.4% (2.7%) | 85.6% (2.0%) |
+| Rakuten | 183 | 49.7% | 169 / 176 | 89.6% / 96.7% | 87.1% (2.3%) | 92.7% (1.5%) |
 | O-Bank | 60 | 40.0% | 51 / 52 | 48.3% / 68.3% | 51.5% (4.5%) | 71.6% (4.0%) |
 | Next Bank image | 60 | no configuration passes | 45 / 49 | 35.0% / 43.3% | 33.0% (7.9%) | 47.3% (5.3%) |
 | KGI | 122 | 95.1% | 121 / 121 | 100% / 100% | 98.3% (0.7%) | 98.2% (0.0%) |
-| First Bank | 62 | 87.1% | 61 / 61 | 100% / 100% | 48.8% (3.3%) | 48.7% (3.3%) |
-| Taishin | 60 | 98.3% | 59 / 59 | 100% / 100% | 48.3% (3.4%) | 48.7% (3.4%) |
+| First Bank | 62 | 91.9% | 62 / 62 | 100% / 100% | 97.4% (0.0%) | 97.1% (0.0%) |
+| Taishin | 60 | 98.3% | 60 / 60 | 100% / 100% | 97.1% (0.0%) | 97.0% (0.0%) |
 | FEIB | 60 | 100% | 60 / 60 | 100% / 100% | 96.9% (0.0%) | 96.1% (0.0%) |
 
-The weak Tesseract families gain the most. Mega rises from 28.5% to about 96%, Rakuten from 49.7% to about 86%, and O-Bank from 40% to about 72%. The strong families stay at or near full coverage.
-
-First Bank and Taishin each have one wrong answer, and it is the same image for both models. When that image falls in the training half, no threshold passes the gate on 31 or 30 images, so half the folds accept nothing. Their cross-validated coverage reflects that one image, not a general weakness. Both images are on the review list below.
+The weak Tesseract families gain the most. Mega rises from 28.5% to about 96%, Rakuten from 49.7% to about 93%, and O-Bank from 40% to about 72%. The strong families stay at or near full coverage.
 
 The Wilson 95% upper bounds of the false-accept rate at the in-sample gate are 4.5% (KGI) to 15.5% (Next Bank). The samples are too small to show a true rate below 2%, which is also true of the Tesseract families.
 
@@ -41,7 +39,7 @@ The Wilson 95% upper bounds of the false-accept rate at the in-sample gate are 4
 
 ## Label review
 
-On six images, both models and the recommended Tesseract configuration give the same answer, and that answer differs from the confirmed label: one each for Taishin and First Bank, and two each for Rakuten and O-Bank. The two O-Bank cases differ only between `Q` and `0`. These were shown to the maintainer for review. The tables above use the labels as they stood before that review.
+On six images, both models and the recommended Tesseract configuration gave the same answer, and that answer differed from the confirmed label. The maintainer reviewed all six. The maintainer marked the labels on one Taishin, one First Bank, and two Rakuten images as wrong, and the engines' reading became the confirmed answer. The two O-Bank labels were right. They differ from the engines' reading only between `Q` and `0`. The tables above use the corrected labels.
 
 ## Limits
 
