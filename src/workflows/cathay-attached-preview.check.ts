@@ -138,6 +138,15 @@ test("a malformed amount fails the card product before its write", async () => {
   }).port, NOW), "malformed-amount");
 });
 
+test("a zero-amount trade is left out only after its other fields pass", async () => {
+  await assert.rejects(collectCathayCreditCards(fakePort({
+    "detail:2026-09-20": RESPONSES["detail:2026-09-20"].replace(`"consumeDate":"2026-09-04"`, `"consumeDate":"not a date"`),
+  }).port, NOW), PreviewSourceFailure);
+  await rejectsWith(collectCathayCreditCards(fakePort({
+    "detail:2026-09-20": RESPONSES["detail:2026-09-20"].replace(`"transDesc":"fee waived","amount":0,"currency":"TWD"`, `"transDesc":"fee waived","amount":0,"currency":"USD"`),
+  }).port, NOW), "unexpected-response");
+});
+
 test("a missing balance operand fails the card product before its write", async () => {
   await rejectsWith(collectCathayCreditCards(fakePort({ overviewText: OVERVIEW_TEXT.replace(/剩餘可用額度.*/u, "") }).port, NOW), "incomplete-data");
   await rejectsWith(collectCathayCreditCards(fakePort({ overviewText: OVERVIEW_TEXT.replace(/永久信用額度.*/u, "") }).port, NOW), "incomplete-data");
