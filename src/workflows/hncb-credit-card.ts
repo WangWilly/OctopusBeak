@@ -218,7 +218,6 @@ function cardRows(html: string, anchor: string): readonly CardRow[] {
       }
       const amountCell = row[columns.amount] ?? "";
       const amount = exactDecimal(amountCell.replace(/\s+/gu, ""), "card row amount");
-      if (isZeroDecimal(amount)) return fail("malformed-amount", "card row amount is zero");
       const currency = "fixed" in columns.currency
         ? columns.currency.fixed
         : "column" in columns.currency
@@ -227,6 +226,8 @@ function cardRows(html: string, anchor: string): readonly CardRow[] {
       if (currency !== CURRENCY) return fail("unexpected-response", `card row billed in ${currency}, not ${CURRENCY}`);
       const postCell = columns.post === null ? "" : row[columns.post] ?? "";
       const postingDate = postCell === "" || postCell === "-" ? null : rowDate(postCell, anchor) ?? fail("unexpected-response", "card row 入帳日 is not a date");
+      // A zero amount moves no money, so the row is left out, but only after its other cells pass.
+      if (isZeroDecimal(amount)) continue;
       const cardCell = columns.card === null ? "" : row[columns.card] ?? "";
       rows.push({
         consumedAt: { precision: "day", value: consumedOn },
