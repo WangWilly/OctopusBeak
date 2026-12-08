@@ -154,7 +154,9 @@ const CAPTCHA_IMAGE_LOAD_WAIT_MS = 5_000;
 /** Reads the pixels the way the production source owner does (inspectCaptchaImageSource), so the corpus holds what the solver sees. */
 async function loadedImagePng(node: SVGElement | HTMLElement, waitMs: number) {
   if (!(node instanceof HTMLImageElement)) return null;
-  await Promise.race([node.decode().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, waitMs); })]);
+  // A page can show the image before assigning its source; decode() rejects at once then, so wait for pixels instead.
+  const deadline = Date.now() + waitMs;
+  while (!(node.complete && node.naturalWidth > 0) && Date.now() < deadline) await new Promise((resolve) => { setTimeout(resolve, 50); });
   if (!node.complete || node.naturalWidth === 0 || node.naturalHeight === 0) return null;
   const canvas = document.createElement("canvas");
   canvas.width = node.naturalWidth;

@@ -221,6 +221,7 @@ function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
 function postSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   return (method, url) => {
     if (url.host !== "ipost.post.gov.tw" || method !== "GET") return null;
+    // Like iPost's Angular page, the image is visible before its source is assigned.
     if (url.pathname === "/pst/home.html") {
       return html(`<html><body>
         <div id="tab1"><input id="cifID"><div id="userID_1_Input"><input></div><div id="userPWD_1_Input"><input type="password"></div>
@@ -228,7 +229,7 @@ function postSite(image, { beforeImage = "Promise.resolve()" } = {}) {
           <div class="codes_img"><img width="200" height="45"><a href="#" class="codes_replace">更換</a></div>
           <div class="loginbtn"><a>登入</a></div></div>
         <div style="position: fixed; inset: 0; background: #fffc"><button class="css_btn_class" ng-click="closeBox()">關閉</button></div>
-        <script>${beforeImage}.finally(() => { document.querySelector(".codes_img img").src = "jcaptcha?uuid=1"; });</script>
+        <script>${beforeImage}.finally(() => setTimeout(() => { document.querySelector(".codes_img img").src = "jcaptcha?uuid=1"; }, 300));</script>
       </body></html>`);
     }
     if (url.pathname === "/pst/jcaptcha") {
