@@ -169,7 +169,7 @@ function fubonSite(image, { beforeImage = "Promise.resolve()" } = {}) {
       return html(`<html><body><form id="form1" method="post" action="/B2C/common/PreLogin.faces">
         <input id="m1_DWXUIVIJCC" type="password"><input id="m1_SARBBXEKMJ" type="password"><input id="m1_IODAFTXXCC" type="password">
         <input id="m1_userCaptcha" type="text"><img id="captcha" width="120" height="24">
-        <a id="btnLogin2" href="#" onclick="return false;">登入</a>
+        <a id="btnLogin2" href="#" onclick="fetch('/B2C/B2CLoginServlet', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'loginType=m1&action=login' }); return false;">登入</a>
         <script>${beforeImage}.finally(() => { document.getElementById("captcha").src = "/B2C/captchaImage?timestamp=1"; });</script>
       </form></body></html>`);
     }
@@ -189,7 +189,7 @@ function sinopacSite(image, { beforeImage = "Promise.resolve()" } = {}) {
         <input class="selectable"><input class="selectable"><input class="selectable" type="password">
         <input id="ctl00_ctl00_ContentPlaceHolder1_DefaultContent_sino_keyword3">
         <img id="imgCode" name="imgCode" width="100" height="35">
-        <a id="MMA_Login" onclick="return false;">登入</a>
+        <a id="MMA_Login" onclick="fetch('/ws/member/login/ws_validatecaptcha.ashx', { method: 'POST', body: 'Captcha=000000' }); return false;">登入</a>
         <script>${beforeImage}.finally(() => { document.getElementById("imgCode").src = "/Share/OnlineService/ValidateNumber.ashx?1"; });</script>
       </form></body></html>`);
     }
@@ -207,7 +207,7 @@ function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
       return html(`<html><body><form name="LoginForm" id="LoginForm_post" method="post" action="/netbank/servlet/TrxDispatcher">
         <input id="USERIDTEXT"><input id="NICKNAME"><input id="password" type="password"><input id="TrxCaptchaKey">
         <img id="code_Cap" width="80" height="30">
-        <ul><li id="WannaLogin"><a href="javascript:void( 0 )" onclick="return false;">登入</a></li></ul>
+        <ul><li id="WannaLogin"><a href="javascript:void( 0 )" onclick="document.getElementById('LoginForm_post').submit(); return false;">登入</a></li></ul>
         <script>${beforeImage}.finally(() => { document.getElementById("code_Cap").src = "/netbank/pages/jsp/html/CaptchaImage_2.jsp"; });</script>
       </form></body></html>`);
     }
@@ -227,7 +227,7 @@ function postSite(image, { beforeImage = "Promise.resolve()" } = {}) {
         <div id="tab1"><input id="cifID"><div id="userID_1_Input"><input></div><div id="userPWD_1_Input"><input type="password"></div>
           <input name="captcha" type="tel" maxlength="4">
           <div class="codes_img"><img width="200" height="45"><a href="#" class="codes_replace">更換</a></div>
-          <div class="loginbtn"><a>登入</a></div></div>
+          <div class="loginbtn"><a onclick="fetch('/pst/EsoafDispatcher', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ header: { InputVOClass: 'LOGIN', TxnCode: 'loginInquire' } }) })">登入</a></div></div>
         <div style="position: fixed; inset: 0; background: #fffc"><button class="css_btn_class" ng-click="closeBox()">關閉</button></div>
         <script>${beforeImage}.finally(() => setTimeout(() => { document.querySelector(".codes_img img").src = "jcaptcha?uuid=1"; }, 300));</script>
       </body></html>`);
@@ -440,12 +440,15 @@ test("fubon: sign-in posts are denied while the login-state check and the sessio
   assert.equal(post("/B2C/B2CLoginServlet", "action=checkLogin&menuId=&action=login"), "fubon-login-servlet");
   assert.equal(post("/B2C/common/PreLogin.faces", "ajaxAction=celebrusEncryptUserId&encryptUid=x"), "fubon-b2c-post");
   assert.equal(post("/B2C/common/ContextFrame.faces", "header_form%3Aheader_logout=1"), "fubon-context-frame-post");
+  assert.equal(post("/B2C/common/ContextFrame.faces", "ajaxAction=celebrusEncryptUserId&ajaxAction=doResumeAction"), "fubon-context-frame-post",
+    "a second ajaxAction cannot ride on the session resume");
   assert.equal(deniedRule("fubon", "ebank.taipeifubon.com.tw", "GET", "/B2C/captchaImage"), null);
 });
 
 test("sinopac: sign-in and CAPTCHA-validation posts are denied while the menu and advert lookups are allowed", () => {
   const post = (host, path) => deniedRule("sinopac", host, "POST", path, "x");
-  for (const path of ["/MemberPortal/Member/MMALogin.aspx", "/ws/member/login/ws_validatecaptcha.ashx", "/Share/OnlineService/ValidateNumber.ashx"])
+  for (const path of ["/MemberPortal/Member/MMALogin.aspx", "/ws/member/login/ws_validatecaptcha.ashx", "/Share/OnlineService/ValidateNumber.ashx",
+    "/memberportal/member/mmalogin.aspx", "/WS/member/login/ws_validatecaptcha.ashx"])
     assert.equal(post("mma.sinopac.com", path), "sinopac-mma-post", `${path} is denied`);
   for (const [host, path] of [["mma.sinopac.com", "/Shared/ws_WebMenu.ashx"], ["mma.sinopac.com", "/Shared/ws_Adv.ashx"], ["dmp.sinopac.com", "/DMP_SA/API/"]])
     assert.equal(post(host, path), null, `${path} is allowed`);

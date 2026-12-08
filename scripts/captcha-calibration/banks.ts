@@ -355,7 +355,8 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
         name: "fubon-context-frame-post",
         method: "POST",
         path: /^\/B2C\/common\/ContextFrame\.faces$/u,
-        body: /^(?![\s\S]*(?:^|&)ajaxAction=doResumeAction(?:&|$))/u,
+        // A servlet reads the first ajaxAction, so any other ajaxAction value is denied too.
+        body: /^(?![\s\S]*(?:^|&)ajaxAction=doResumeAction(?:&|$))|(?:^|&)ajaxAction=(?!doResumeAction(?:&|$))/u,
       },
     ],
     capture: captureFubon,
@@ -370,7 +371,8 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     preprocessing: ["remove-interference-lines"],
     // The page's own POSTs before sign-in go to /Shared/ (menu and adverts) and third-party analytics. Sign-in posts the
     // form back to /MemberPortal/Member/MMALogin.aspx after sending the credentials and CAPTCHA to /ws/member/login/ws_validatecaptcha.ashx.
-    denyRules: [{ name: "sinopac-mma-post", method: "POST", path: /^\/(?:MemberPortal|ws|Share)\//u }],
+    // ASP.NET matches paths case-insensitively, so the rule does too.
+    denyRules: [{ name: "sinopac-mma-post", method: "POST", path: /^\/(?:MemberPortal|ws|Share)\//iu }],
     capture: captureSinopac,
   },
   hncb: {
