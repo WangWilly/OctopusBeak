@@ -11,7 +11,7 @@ import { browserHttp } from "../../src/lib/preview-sources/browser-http.ts";
 import { CALIBRATION_BANK_SPECS, deniedBy } from "./banks.ts";
 import { DeniedRequestError, collectCorpus, guardedBrowser } from "./collect.ts";
 import { readCaptures } from "./corpus.ts";
-import { solidPng } from "./check-fixtures.mjs";
+import { patternPng, solidPng } from "./check-fixtures.mjs";
 
 const LOGIN_REQUEST = [
   /\/resource\/login$/u,
@@ -139,7 +139,9 @@ function yuantabankSite(image, { beforeImage = "Promise.resolve()" } = {}) {
         </script></body></html>`);
     }
     // The delay leaves the image visible at its CSS size before its pixels load.
-    if (url.pathname.startsWith("/nib/images/gotp/GOTP")) return { status: 200, contentType: "image/jpeg", body: image, delayMs: 300 };
+    if (url.pathname.startsWith("/nib/images/gotp/GOTP")) {
+      return { status: 200, contentType: isPng(image) ? "image/png" : "image/jpeg", body: image, delayMs: 300 };
+    }
     return null;
   };
 }
@@ -195,6 +197,10 @@ function fakeBrowserPort(site, contextOptions = {}) {
   };
 }
 
+function isPng(bytes) {
+  return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+}
+
 async function jpeg(width, height) {
   const page = await browser.newPage({ viewport: { width, height } });
   try { return await page.screenshot({ type: "jpeg" }); } finally { await page.close(); }
@@ -210,12 +216,14 @@ const BANK_CASES = [
   { bank: "feib", site: feibSite, image: () => solidPng(90, 30), size: [90, 30], mediaType: "image/png" },
   { bank: "obank", site: obankSite, image: () => solidPng(100, 30), size: [100, 30], mediaType: "image/png" },
   { bank: "yuantabank", inputFormat: "JPEG", site: yuantabankSite, image: () => jpeg(180, 50), size: [180, 50], mediaType: "image/png" },
+  { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
 ];
 
-for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat } of BANK_CASES) {
+for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
   test(`${id}${inputFormat ? ` (${inputFormat})` : ""}: collects two PNG captures and sends no sign-in request`, async () => {
     const bank = CALIBRATION_BANK_SPECS[id];
-    const port = fakeBrowserPort(site(await image()), bank.contextOptions);
+    const source = await image();
+    const port = fakeBrowserPort(site(source), bank.contextOptions);
     const corpusDirectory = await mkdtemp(join(tmpdir(), `captcha-collect-${id}-`));
     const log = [];
     const sleeps = [];
@@ -252,6 +260,7 @@ for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat
       );
       const png = PNG.sync.read(await readFile(join(corpusDirectory, capture.file)));
       assert.deepEqual([png.width, png.height], size, "the stored file is a decodable PNG of the source size");
+      if (exactPixels) assert.ok(png.data.equals(PNG.sync.read(source).data), "the stored pixels are the served image's pixels");
     }
     assert.deepEqual(port.unexpected, [], "every request went to a faked pre-login endpoint");
     const allRules = Object.values(CALIBRATION_BANK_SPECS).flatMap((spec) => spec.denyRules);
