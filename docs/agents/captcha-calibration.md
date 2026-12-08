@@ -8,7 +8,7 @@ A separate tool validates the Next Bank audio CAPTCHA: `npm run validate:nextban
 
 ## Run the four steps for a bank
 
-Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, or `feib` for the other banks.
+Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib`, or `yuantabank` for the other banks. `yuantabank` is the Yuanta Bank ebank login, a Verified source workflow rather than a preview source.
 
 1. Collect the images. The browser window opens on your screen. Add `--headless` to hide it.
 
@@ -57,13 +57,14 @@ To collect more images, run `collect` again. It appends to the corpus. Run `prel
 | `firstbank` | Preview source page driver | The iBank login page. `page.captchaImage()` takes the `code_verify1.jpg` response bytes and decodes them to PNG. |
 | `obank` | Preview source through guarded browser HTTP | OAuth client credentials, public MobileFirst adapter bootstrap, `emptyLogin`, login-page metadata and audit, then `common/CMN01001/010`. The browser serves an inert same-origin page so the web app cannot redirect during those requests. No credentials are sent. Production retains its Node transport. |
 | `feib` | Preview source page driver | The personal web bank login page (`mainIndex6.jsp`). `page.captchaImage()` waits for the login form and takes the `VerifyCodeServlet` response bytes, decoded to PNG. The deny rule blocks the `TrxDispatcher` POST whose body says `state=login`. |
+| `yuantabank` | Calibration reader | The ebank frameset (`/nib/ibanc.jsp`), its `main` login frame (`/nib/ibanc_b.jsp`), and the `GOTP` JPEG in that frame, all GET requests, and the page's own `tx/announcementAction` POST. The capture waits for the image to load and draws it onto a canvas at its natural size (180×50), as the production solver reads it, so `sourceMediaType` is `image/png`. It does not close the notice popup or touch the form. The deny rule blocks every other POST under `/nib/`, which includes sign-in (`tx/login`), the AJAX CAPTCHA check (`tx/loginCheck`), and the card sign-in (`cardctl/BeforeAX.jsp`). |
 
 Two guards keep `collect` from signing in:
 
-- The preview sources run with a solver that records the image and then throws. The source never reaches its login request. The Taishin capture calls only `form.captcha()`, so it never fills or submits the form.
+- The preview sources run with a solver that records the image and then throws. The source never reaches its login request. The Taishin capture calls only `form.captcha()`, so it never fills or submits the form. The Yuanta Bank capture only loads the login page and reads the image.
 - Each bank in `scripts/captcha-calibration/banks.ts` lists deny rules for its login requests. The browser aborts any request that matches a rule, and the whole collection stops with an error.
 
-The browser check `scripts/captcha-calibration/collect.check.mjs` runs each bank capture against fake bank hosts. It asserts that no request matches a deny rule or a login path, including O-Bank's `submitCredentials` and authenticated `sendAndReceive` adapter.
+The browser check `scripts/captcha-calibration/collect.check.mjs` runs each bank capture against fake bank hosts. It asserts that no request matches a deny rule or a login path, including O-Bank's `submitCredentials` and authenticated `sendAndReceive` adapter. It also asserts that the Taishin and Yuanta Bank deny rules abort a sign-in POST before it leaves the browser. The Yuanta Bank POST comes from inside the login frame.
 
 ## Stay within the politeness limits
 
@@ -145,3 +146,5 @@ Phase 2 turns a recommendation into a production solver for one preview source. 
 3. Pass `calibratedCaptchaSolver(family)` as the source's default `solveCaptcha`, and get the answer through `solveChallengeRound`.
 
 ADR 0039 still applies. A source without a calibrated family must not submit a CAPTCHA answer.
+
+Yuanta Bank is a Verified source workflow, so it has no `PreviewCaptchaFamily`. Its solver settings are fields of `yuantaBankCaptchaAssistanceStage` in `src/workflows/yuanta-auth.ts`, with the same names as the recommended declaration: `ocrAttemptPlan`, `solveAcceptancePolicy`, `solverConfidenceThreshold`, and `expectedAnswerLength`. The printed family entry calls it a preview source, and `CONTEXT.md` already has a **Yuanta Bank login CAPTCHA** entry. Update that entry instead of adding the printed one.
