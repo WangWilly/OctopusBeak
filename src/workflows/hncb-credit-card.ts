@@ -119,12 +119,16 @@ function sourceDate(value: string): string | null {
   if (!match) return null;
   const year = Number(match[1]) < 1900 ? Number(match[1]) + 1911 : Number(match[1]);
   const date = `${year}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}`;
-  return new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date ? date : null;
+  // A month past 12 is an invalid Date, whose toISOString throws instead of returning.
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
 }
 
-function labelledDate(text: string, label: string): string | null {
-  const match = new RegExp(`(?:${label})\\s*[：:]?\\s*([0-9]{2,4}[/.-][0-9]{1,2}[/.-][0-9]{1,2})`, "u").exec(text);
-  return match ? sourceDate(match[1]!) : null;
+/** A missing label reads as null; a printed date that is not on the calendar fails the page. */
+function labelledDate(text: string, labels: string, field: string): string | null {
+  const match = new RegExp(`(?:${labels})\\s*[：:]?\\s*([0-9]{2,4}[/.-][0-9]{1,2}[/.-][0-9]{1,2})`, "u").exec(text);
+  if (!match) return null;
+  return sourceDate(match[1]!) ?? fail("unexpected-response", `${field} is not a date`);
 }
 
 function billingPeriod(text: string): string | null {
@@ -287,8 +291,8 @@ function billPage(text: string, html: string): BillPage | null {
     // previous balance, already inside 本期應繳總額, so it is not this operand.
     paidAmount: labelled(text, ["本期已繳(?:款)?(?:金額|總額)"], "本期已繳金額"),
     minimumPayment: labelled(text, ["最低應繳金額"], "最低應繳金額"),
-    closingDate: labelledDate(text, "帳單結帳日|結帳日"),
-    dueDate: labelledDate(text, "繳款截止日"),
+    closingDate: labelledDate(text, "帳單結帳日|結帳日", "帳單結帳日"),
+    dueDate: labelledDate(text, "繳款截止日", "繳款截止日"),
     creditLimit: labelled(text, ["信用額度"], "信用額度"),
     rows: cardRows(html, period),
   };

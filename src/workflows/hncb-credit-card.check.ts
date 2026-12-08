@@ -236,6 +236,17 @@ test("a zero-value card row with an unsupported cell still fails before write", 
   await failsBeforeWrite({ ...PAGES, 2: zeroOnlyBill.replace("新臺幣金額", "金額") }, "source-validation-failed", /missing-currency.*names no currency/u);
 });
 
+test("a date that is not on the calendar fails before write", async () => {
+  for (const consume of ["13/05", "115/13/05", "02/30"]) {
+    await failsBeforeWrite({ ...PAGES, 0: withCurrentRow(CURRENT, currentRow(4, consume, "", "合成超商", "100", "正卡/1234")) }, "source-validation-failed", /unexpected-response.*no consume date/u);
+  }
+  await failsBeforeWrite({ ...PAGES, 0: withCurrentRow(CURRENT, currentRow(4, "10/08", "13/09", "合成超商", "100", "正卡/1234")) }, "source-validation-failed", /unexpected-response.*入帳日 is not a date/u);
+  for (const closing of ["2026/13/25", "2026/02/30"]) {
+    await failsBeforeWrite({ ...PAGES, 1: BILL_SEP.replace("2026/09/25", closing) }, "source-validation-failed", /unexpected-response.*帳單結帳日 is not a date/u);
+  }
+  await failsBeforeWrite({ ...PAGES, 2: BILL_AUG.replace("2026/09/10", "115/13/10") }, "source-validation-failed", /unexpected-response.*繳款截止日 is not a date/u);
+});
+
 test("a malformed zero-like card amount still fails before write", async () => {
   for (const amount of ["0e0", "0.0.0", "0,0"]) {
     await failsBeforeWrite({ ...PAGES, 0: CURRENT.replace(">230<", `>${amount}<`) }, "source-validation-failed", /malformed-amount.*card row amount/u);
