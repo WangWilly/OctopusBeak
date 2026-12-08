@@ -1094,7 +1094,7 @@ The party that performs a verification target. `solver` is the only actor, in pa
 _Avoid_: Viewer mode, interaction mode, fallback actor, human actor
 
 **Verification completion**:
-The condition that permits an automation task to resume after verification. Completion is a solver answer that satisfies the declared Solve Acceptance Policy, or a declared click the host performs. An independent verification flow additionally needs confirmation from the workflow or host. Login success remains the final correctness check. A solver route that ends without resuming the stage fails the run.
+The condition that permits an automation task to resume after verification. Completion is a solver answer that satisfies the Solve Acceptance Policy, or a declared click the host performs. An independent verification flow additionally needs confirmation from the workflow or host. Login success remains the final correctness check. A solver route that ends without resuming the stage fails the run.
 _Avoid_: Input has value means verification succeeded
 
 **Verification context region**:
@@ -1134,19 +1134,15 @@ A future Verification Solver deployment boundary for provider-specific trained m
 _Avoid_: Hidden remote fallback, unconsented CAPTCHA upload
 
 **Solve confidence**:
-The probability a Verification Solver reports with its answer. It is one form of acceptance evidence; a result below the challenge's confidence threshold is insufficient by itself but may contribute to a declared OCR Agreement.
+The probability a Verification Solver reports with its answer. It is the only acceptance evidence: a result below the challenge's confidence threshold is never submitted.
 _Avoid_: Absolute certainty, human confidence
 
 **Solve acceptance policy**:
-The provider-declared rule that determines whether solver evidence supports submitting one answer. Confidence-only acceptance is the default; a provider may additionally accept agreement alongside confidence or require agreement among distinct declared strategies. Under agreement-only acceptance, Solve Confidence never substitutes for missing agreement. One provider's policy does not change another provider's policy.
-_Avoid_: Global lowered threshold, provider-name special case, implicit fallback
-
-**OCR agreement**:
-The concordance reached when two or more provider-declared OCR strategies evaluate the same verification challenge and return the same normalized answer. It is acceptance evidence distinct from Solve Confidence and cannot be established by repeating an identical strategy. With the Pretrained CAPTCHA Recognizer as the only text engine, a plan holds one distinct strategy, so no CAPTCHA family can declare it today.
-_Avoid_: Repeated OCR attempt, inflated confidence, majority guess
+The rule that decides whether solver evidence supports submitting one answer. Among the structurally valid answers to one challenge, the one with the highest Solve Confidence is submitted when that confidence reaches the CAPTCHA family's confidence threshold; equal confidence goes to the earlier declared strategy. Otherwise nothing is submitted. Each family's threshold comes from calibration, and one provider's threshold does not change another provider's (ADR 0167).
+_Avoid_: Global lowered threshold, provider-name special case, implicit fallback, OCR agreement, majority guess
 
 **Solve attempt**:
-One invocation of a distinct provider-declared OCR strategy against the image belonging to one CAPTCHA Challenge Round. A round permits at most three Solve Attempts; repeating an identical strategy does not create another attempt or establish OCR Agreement.
+One invocation of a distinct provider-declared OCR strategy against the image belonging to one CAPTCHA Challenge Round. A round permits at most three Solve Attempts; repeating an identical strategy does not create another attempt.
 _Avoid_: CAPTCHA refresh, challenge retry, repeated identical OCR strategy
 
 **CAPTCHA challenge round**:
