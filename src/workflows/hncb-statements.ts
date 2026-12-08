@@ -337,8 +337,10 @@ export function hncbCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    ocrPageSegmentationMode: "single-word",
-    solverConfidenceThreshold: 0.8,
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.5,
+    expectedAnswerLength: 4,
     challengeImageRegion: {
       id: "captcha-image",
       label: "CAPTCHA image",

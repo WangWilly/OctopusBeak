@@ -685,7 +685,7 @@ test("the App provider owns shared Fubon login and assistance", async () => {
   assert.match(source, /context\.verification\.complete/);
 });
 
-test("Fubon declares three distinct agreement-only OCR strategies", () => {
+test("Fubon declares one ddddocr attempt under confidence-only acceptance", () => {
   const locator = {
     boundingBox: async () => ({ x: 0, y: 0, width: 1, height: 1 }),
     first() {
@@ -701,19 +701,11 @@ test("Fubon declares three distinct agreement-only OCR strategies", () => {
   assert.equal(stage.challengeKind, "text-captcha");
   assert.equal(stage.charset, "digits");
   assert.equal(stage.expectedAnswerLength, 6);
-  assert.equal(stage.ocrPageSegmentationMode, "single-word");
-  assert.deepEqual(stage.ocrAttemptPlan, [
-    { imagePreprocessing: [], ocrPageSegmentationMode: "single-word" },
-    {
-      imagePreprocessing: ["fubon-luminance-foreground"],
-      ocrPageSegmentationMode: "single-word",
-    },
-    {
-      imagePreprocessing: ["fubon-min-channel-foreground"],
-      ocrPageSegmentationMode: "single-word",
-    },
-  ]);
-  assert.deepEqual(stage.solveAcceptancePolicy, { mode: "agreement-only" });
+  assert.equal(stage.imagePreprocessing, undefined);
+  assert.equal(stage.ocrPageSegmentationMode, undefined);
+  assert.deepEqual(stage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
+  assert.deepEqual(stage.solveAcceptancePolicy, { mode: "confidence-only" });
+  assert.equal(stage.solverConfidenceThreshold, 0.9);
   assert.equal(
     stage.challengeImageRegion?.semanticId,
     "fubon.login.captcha-image",

@@ -385,8 +385,9 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
   hncb: {
     id: "hncb",
     displayName: "Hua Nan Commercial Bank",
-    // hncbCaptchaAssistanceStage declares the charset but no answer length or OCR plan.
     charset: "digits",
+    // hncbCaptchaAssistanceStage expectedAnswerLength.
+    declaredLength: { value: 4, authority: "source" },
     method: "calibration-reader",
     // The page's only POST before sign-in is its Login.json lookup; sign-in posts LoginForm to /netbank/servlet/TrxDispatcher.
     denyRules: [{ name: "hncb-netbank-post", method: "POST", path: /^\/netbank\/(?!pages\/jsp\/Login\/html\/Login\.json$)/u }],

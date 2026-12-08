@@ -499,10 +499,8 @@ test("typed SinoPac CAPTCHA assistance uses the existing solve contract and acce
       assistanceCalls += 1;
       assert.equal(stage.stageId, "sinopac-login-captcha");
       assert.equal(stage.expectedAnswerLength, 6);
-      assert.equal(stage.solverConfidenceThreshold, 0.9);
-      assert.deepEqual(stage.ocrAttemptPlan, [
-        { imagePreprocessing: ["remove-interference-lines"] },
-      ]);
+      assert.equal(stage.solverConfidenceThreshold, 0.6);
+      assert.deepEqual(stage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
       page.setSignedIn(true);
     },
   });

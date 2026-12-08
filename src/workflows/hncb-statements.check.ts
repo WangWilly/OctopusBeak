@@ -302,8 +302,11 @@ try {
   assert.equal(captchaContract.stageId, "hncb-login-captcha");
   assert.equal(captchaContract.challengeKind, "text-captcha");
   assert.equal(captchaContract.charset, "digits");
-  assert.equal(captchaContract.ocrPageSegmentationMode, "single-word");
-  assert.equal(captchaContract.solverConfidenceThreshold, 0.8);
+  assert.equal(captchaContract.ocrPageSegmentationMode, undefined);
+  assert.deepEqual(captchaContract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
+  assert.deepEqual(captchaContract.solveAcceptancePolicy, { mode: "confidence-only" });
+  assert.equal(captchaContract.solverConfidenceThreshold, 0.5);
+  assert.equal(captchaContract.expectedAnswerLength, 4);
   assert.equal(
     captchaContract.targets[0]?.semanticId,
     "hncb.login.captcha-input",

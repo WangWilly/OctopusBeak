@@ -254,15 +254,9 @@ export function postCaptchaAssistanceStage(
     ],
     challengeKind: "text-captcha",
     charset: "digits",
-    imagePreprocessing: ["remove-interference-lines"],
-    ocrAttemptPlan: [
-      { ocrPageSegmentationMode: "single-line" },
-      { ocrPageSegmentationMode: "single-word" },
-    ],
-    solveAcceptancePolicy: {
-      mode: "confidence-or-agreement",
-      conflictResolution: "reject",
-    },
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solveAcceptancePolicy: { mode: "confidence-only" },
+    solverConfidenceThreshold: 0.95,
     expectedAnswerLength: 4,
     challengeImageRegion: {
       id: "captcha-image",

@@ -54,14 +54,12 @@ const captchaStage = sinopacCaptchaAssistanceStage({
 assert.equal(captchaStage.challengeKind, "text-captcha");
 assert.equal(captchaStage.charset, "digits");
 assert.equal(captchaStage.imagePreprocessing, undefined);
-assert.equal(captchaStage.ocrPageSegmentationMode, "single-line");
-assert.deepEqual(captchaStage.ocrAttemptPlan, [
-  { imagePreprocessing: ["remove-interference-lines"] },
-]);
+assert.equal(captchaStage.ocrPageSegmentationMode, undefined);
+assert.deepEqual(captchaStage.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
 assert.deepEqual(captchaStage.solveAcceptancePolicy, {
   mode: "confidence-only",
 });
-assert.equal(captchaStage.solverConfidenceThreshold, 0.9);
+assert.equal(captchaStage.solverConfidenceThreshold, 0.6);
 assert.equal(captchaStage.expectedAnswerLength, 6);
 assert.equal(
   captchaStage.challengeImageRegion?.semanticId,
