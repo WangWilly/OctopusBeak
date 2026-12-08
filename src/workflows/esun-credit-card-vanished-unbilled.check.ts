@@ -7,6 +7,7 @@ import {
   type StatementRow,
 } from "./esun-credit-card-statements.ts";
 import {
+  EsunCreditCardAdmissionError,
   esunCanonicalSpineCapture,
   esunNeutralCreditCardCapture,
 } from "../ledger/canonical/esun-credit-card-admission.ts";
@@ -60,6 +61,9 @@ const augustTransitUnbilled = row("2026/08/15", "Synthetic Transit", "45", { sta
 const augustTransitBilled = row("2026/08/15", "SYNTHETIC TRANSIT TPE", "46", { status: "billed", period: "2026-08" });
 const augustOtherCardBilled = row("2026/08/15", "Synthetic Parking", "60", { status: "billed", period: "2026-08" }, otherCard);
 const augustOtherCardTaxi = row("2026/08/10", "Synthetic Taxi", "200", { status: "unbilled" }, otherCard);
+// A card-verification charge too small to round to one New Taiwan dollar.
+const augustCardCheck = { ...row("2026/08/18", "Synthetic Card Check", "0", { status: "unbilled" }), foreignCurrency: "USD", foreignAmount: "0.01" };
+const julyZeroAdjustment = row("2026/07/25", "Synthetic Zero Adjustment", "0.00", { status: "billed", period: "2026-07" });
 
 const settled = (period: string, cycleStart: string, cycleEnd: string, dueDate: string, balance: string) => ({
   period, cycleStart, cycleEnd, issueDate: cycleEnd, dueDate, currency: "TWD", balance, minimumPayment: "10",
@@ -70,7 +74,12 @@ const settledPeriods = [
 ];
 
 /** A complete thirteen-month E.SUN timeline queried on `endDate` (`YYYY/MM/DD`). */
-function command(captureId: string, endDate: string, rows: readonly StatementRow[]): PGliteCanonicalCreditCardCaptureRequest {
+function command(
+  captureId: string,
+  endDate: string,
+  rows: readonly StatementRow[],
+  capturedRowCount = rows.length,
+): PGliteCanonicalCreditCardCaptureRequest {
   const [year, month] = endDate.split("/").map(Number) as [number, number];
   const months = Array.from({ length: 13 }, (_, index) =>
     new Date(Date.UTC(year, month - 1 - index, 1)).toISOString().slice(0, 7).replace("-", "/"));
@@ -96,7 +105,7 @@ function command(captureId: string, endDate: string, rows: readonly StatementRow
       months,
       pageCount: 3,
       monthCount: 13,
-      capturedRowCount: rows.length,
+      capturedRowCount,
       terminal: true,
       terminalCursor: 4,
     },
@@ -171,6 +180,42 @@ test("a cancelled unbilled authorization is withdrawn, not recorded as cancelled
     assert.equal(third.withdrawnTransactionCount, 0, "a withdrawn member is no longer expected");
     assert.deepEqual(await transitions(store, "withdrawn"), ["Synthetic Hotel Deposit"]);
   });
+});
+
+test("a zero-value row moves no money, so it is left out and the rest of the capture commits", async () => {
+  await withStore(async (store) => {
+    await commitPGliteCanonicalCreditCardCapture(store, command("zero-1", "2026/08/20", [julyCoffee, julyBooks, augustCardCheck]));
+    assert.deepEqual(await current(store), ["Synthetic Books", "Synthetic Coffee"]);
+    const next = await commitPGliteCanonicalCreditCardCapture(store, command("zero-2", "2026/08/21", [julyCoffee, julyBooks]));
+    assert.equal(next.withdrawnTransactionCount, 0, "a row that was never admitted is never withdrawn");
+  });
+});
+
+test("a billed zero-value row in a settled cycle is left out and the cycle still commits", async () => {
+  await withStore(async (store) => {
+    await commitPGliteCanonicalCreditCardCapture(store, command("zero-billed", "2026/08/20", [julyCoffee, julyBooks, julyZeroAdjustment]));
+    assert.deepEqual(await current(store), ["Synthetic Books", "Synthetic Coffee"]);
+  });
+});
+
+test("a zero-value row still counts toward the captured rows", () => {
+  const rows = [julyCoffee, julyBooks, augustCardCheck];
+  for (const capturedRowCount of [rows.length - 1, rows.length + 1]) {
+    assert.throws(() => command("zero-count", "2026/08/20", rows, capturedRowCount), EsunCreditCardAdmissionError);
+  }
+});
+
+test("a zero-value row with an unsupported field, or a malformed amount, still cancels the capture", () => {
+  const rejected = [
+    { ...augustCardCheck, foreignAmount: "" },
+    { ...augustCardCheck, paymentCurrency: "NT" },
+    { ...augustCardCheck, description: " " },
+    { ...augustCardCheck, consumeDate: "2026/08/32" },
+    { ...augustCardCheck, twdAmount: "0e0" },
+  ];
+  for (const zeroRow of rejected) {
+    assert.throws(() => command("zero-invalid", "2026/08/20", [julyCoffee, zeroRow]), EsunCreditCardAdmissionError);
+  }
 });
 
 test("a withdrawn authorization the issuer lists again is restored", async () => {

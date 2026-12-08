@@ -692,7 +692,7 @@ Optional provenance-bearing conversion evidence connecting an original transacti
 _Avoid_: Bare exchange rate, current market conversion, inferred foreign fee
 
 **Transaction direction**:
-The required classification `inflow` or `outflow` describing money crossing the boundary of the financial account: deposits, refunds, and liability payments enter an account, while withdrawals, card purchases, and loan disbursements leave it. Every Supported Source Integration defines and tests one total, versioned mapping from its signs and debit/credit fields; a conflicting, indeterminate, or unsupported value cancels the attempted Source Capture.
+The required classification `inflow` or `outflow` describing money crossing the boundary of the financial account: deposits, refunds, and liability payments enter an account, while withdrawals, card purchases, and loan disbursements leave it. Every Supported Source Integration defines and tests one total, versioned mapping from its signs and debit/credit fields; a conflicting, indeterminate, or unsupported value cancels the attempted Source Capture. A source row whose booked amount is exactly zero moves no money and has no direction; an integration may leave it out instead of cancelling the capture, when its completeness check still counts that row and its other fields pass the same checks (ADR 0168).
 _Avoid_: Amount sign, debit-or-credit column, unknown canonical direction, balance effect, net-worth effect
 
 **Transaction effective date**:

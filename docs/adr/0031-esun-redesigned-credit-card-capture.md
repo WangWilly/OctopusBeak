@@ -1,6 +1,6 @@
 # E.SUN redesigned credit-card capture
 
-Status: accepted
+Status: accepted; [ADR 0168](0168-e-sun-leaves-zero-value-card-rows-out-of-its-capture.md) amends its completeness rule for zero-value rows
 
 E.SUN's 2026-09-22 banking redesign removed the legacy iframe and combined
 maximum-size grid. The new card transaction view opens through the signed-in

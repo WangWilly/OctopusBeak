@@ -1222,8 +1222,8 @@ export async function stageEsunCreditCard(
         instrumentFingerprintSecret: managedSecret,
         settledPeriods,
       });
-    } catch {
-      throw new Error("E.SUN source failed canonical admission validation.");
+    } catch (error) {
+      throw new Error("E.SUN source failed canonical admission validation.", { cause: error });
     }
     if (!admitted) throw new Error("E.SUN source failed canonical completeness validation.");
     return [{
