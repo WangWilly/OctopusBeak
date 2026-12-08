@@ -1,6 +1,6 @@
 # E.SUN leaves zero-value card rows out of its capture
 
-Status: accepted; amends the completeness rule of [ADR 0031](0031-esun-redesigned-credit-card-capture.md)
+Status: accepted; amends the completeness rule of [ADR 0031](0031-esun-redesigned-credit-card-capture.md). [ADR 0169](0169-every-credit-card-source-leaves-zero-value-rows-out.md) extends it to every credit-card source
 
 E.SUN listed an unbilled USD 0.01 card-verification charge whose TWD amount rounds to `0`. A zero amount has no Transaction Direction, so the admission rejected the row. That rejection cancelled the whole credit-card capture, and every sync after that failed with `source-validation-failed`. [ADR 0035](0035-source-contract-catalog-and-rule-admission.md) requires an explicit decision before the completeness meaning of a contract in current use changes.
 
