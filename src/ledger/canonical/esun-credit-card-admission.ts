@@ -116,6 +116,8 @@ export type EsunCreditCardCompleteness = {
   billedRowCount: number;
   unbilledRowCount: number;
   recordCount: number;
+  /** Source rows left out because their TWD amount is exactly zero, so they move no money. */
+  zeroValueRowCount: number;
   cardRowCounts: Readonly<Record<string, number>>;
   /** True only when explicit settled statement evidence is supplied. */
   settledSummaryEvidencePresent?: boolean;
@@ -612,6 +614,9 @@ function validateCompleteness(
   if (completeness.snapshotMode !== "full")
     fail("E.SUN canonical admission requires a complete capture.");
   const grid = completeness.grid;
+  if (!Number.isSafeInteger(completeness.zeroValueRowCount) || completeness.zeroValueRowCount < 0)
+    fail("E.SUN zero-value row count must be a non-negative integer.");
+  const sourceRowCount = transactions.length + completeness.zeroValueRowCount;
   if (grid.kind === "combined") {
     if (
       grid.currentPage !== 1 ||
@@ -620,10 +625,10 @@ function validateCompleteness(
       !grid.terminal ||
       !Number.isSafeInteger(grid.capturedRowCount) ||
       grid.capturedRowCount < 0 ||
-      grid.capturedRowCount !== transactions.length
+      grid.capturedRowCount !== sourceRowCount
     )
       fail("E.SUN capture requires a terminal page-one maximum-size grid with matching row count.");
-  } else if (!isCompleteMonthTimeline(grid, capture.scope.startDate, capture.scope.endDate, transactions.length)) {
+  } else if (!isCompleteMonthTimeline(grid, capture.scope.startDate, capture.scope.endDate, sourceRowCount)) {
     fail("E.SUN capture requires complete past-year timeline coverage with matching row count.");
   }
   const inventory = esunQueryInventory(grid, capture.scope.startDate, capture.scope.endDate);
@@ -1139,10 +1144,11 @@ export function buildEsunCanonicalCreditCardCapture(
     fail("E.SUN canonical capture requires complete past-year timeline coverage.");
   }
   const identity = resolvedIdentity(options.identity);
-  const allRows = [
+  const sourceRows = [
     ...options.statementRows,
     ...(options.unbilledRows ?? []),
   ];
+  const allRows = sourceRows.filter((row) => signedAmount(row.twdAmount, "TWD amount").sign !== "zero");
   const instrumentsByKey = new Map<string, `${number}${number}${number}${number}`>();
   for (const row of allRows) {
     const instrumentKey = text(row.instrumentKey, "Card instrument key");
@@ -1272,6 +1278,7 @@ export function buildEsunCanonicalCreditCardCapture(
         billedRowCount: billedRows.length,
         unbilledRowCount: unbilledRows.length,
         recordCount: transactions.length,
+        zeroValueRowCount: sourceRows.length - allRows.length,
         cardRowCounts,
         settledSummaryEvidencePresent: statements.length > 0,
       },
