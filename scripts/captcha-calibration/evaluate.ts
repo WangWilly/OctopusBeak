@@ -1,6 +1,5 @@
-import type { CaptchaOcrAttemptStrategy, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
-import type { SolveAcceptancePolicy } from "../../src/lib/automation/solve-acceptance-policy.ts";
-import { MAX_SOLVE_ATTEMPTS, solveVerificationChallenge } from "../../src/lib/automation/server/verification-solver.ts";
+import type { ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
+import { solveVerificationChallenge } from "../../src/lib/automation/server/verification-solver.ts";
 import type { CalibrationBankSpec } from "./banks.ts";
 import type { CaptureRecord, LabelsFile, StrategyCandidate } from "./corpus.ts";
 import { STRATEGY_GRID, type CalibrationStrategy } from "./strategies.ts";
@@ -14,18 +13,8 @@ export const MAX_FALSE_ACCEPT_RATE = 0.02;
 export const MIN_ACCEPTED_SAMPLES = 20;
 export const MIN_CONFIRMED_LABELS = 30;
 
-export const POLICIES = {
-  "confidence-only": { mode: "confidence-only" },
-  "agreement-only": { mode: "agreement-only" },
-  "confidence-or-agreement/reject": { mode: "confidence-or-agreement", conflictResolution: "reject" },
-} as const satisfies Record<string, SolveAcceptancePolicy>;
-export type PolicyName = keyof typeof POLICIES;
-
-export type Configuration = Readonly<{
-  policy: PolicyName;
-  strategies: readonly CalibrationStrategy[];
-  threshold: number | null;
-}>;
+/** One strategy cannot reach OCR Agreement, so every configuration is confidence-only. */
+export type Configuration = Readonly<{ strategy: CalibrationStrategy; threshold: number }>;
 
 export type LabelledItem = Readonly<{
   id: string;
@@ -33,7 +22,7 @@ export type LabelledItem = Readonly<{
   candidates: ReadonlyMap<string, StrategyCandidate>;
 }>;
 
-export type ConfigurationSummary = Readonly<{ policy: PolicyName; strategies: readonly string[]; threshold: number | null }>;
+export type ConfigurationSummary = Readonly<{ strategy: string; threshold: number }>;
 
 export type ConfigurationResult = Readonly<{
   configuration: ConfigurationSummary;
@@ -48,8 +37,6 @@ export type ConfigurationResult = Readonly<{
 }>;
 
 export type ExpectedLength = Readonly<{ value: number; basis: "source" | "page" | "labels" }>;
-
-export type PairAgreement = Readonly<{ strategies: readonly [string, string]; agreed: number; agreedCorrect: number }>;
 
 export type Recommendation =
   | Readonly<{
@@ -73,28 +60,11 @@ export type Evaluation = Readonly<{
   characterClasses: readonly ("digits" | "uppercase" | "lowercase")[];
   singleStrategyAccuracy: readonly Readonly<{ strategy: string; correct: number; accuracy: number }>[];
   results: readonly ConfigurationResult[];
-  agreement: readonly PairAgreement[];
   recommendation: Recommendation;
 }>;
 
-function combinations<T>(items: readonly T[], size: number): T[][] {
-  if (size === 0) return [[]];
-  return items.flatMap((item, index) => combinations(items.slice(index + 1), size - 1).map((rest) => [item, ...rest]));
-}
-
 export function configurations(grid: readonly CalibrationStrategy[] = STRATEGY_GRID): Configuration[] {
-  const result: Configuration[] = [];
-  const add = (policy: PolicyName, strategies: readonly CalibrationStrategy[]) => {
-    if (policy === "agreement-only") result.push({ policy, strategies, threshold: null });
-    else for (const threshold of THRESHOLDS) result.push({ policy, strategies, threshold });
-  };
-  for (const strategy of grid) add("confidence-only", [strategy]);
-  for (let size = 2; size <= MAX_SOLVE_ATTEMPTS; size += 1) {
-    for (const strategies of combinations(grid, size)) {
-      for (const policy of Object.keys(POLICIES) as PolicyName[]) add(policy, strategies);
-    }
-  }
-  return result;
+  return grid.flatMap((strategy) => THRESHOLDS.map((threshold) => ({ strategy, threshold })));
 }
 
 function histogram(values: readonly (string | number)[]): Record<string, number> {
@@ -125,29 +95,25 @@ export function expectedAnswerLength(
 }
 
 const DUMMY_IMAGE = Buffer.alloc(1);
+const CONFIDENCE_ONLY = { mode: "confidence-only" } as const;
 
 async function acceptedAnswer(
   item: LabelledItem,
-  configuration: Configuration,
-  labelOf: ReadonlyMap<CaptchaOcrAttemptStrategy, string>,
+  { strategy, threshold }: Configuration,
   charset: ChallengeCharacterSet,
   expectedLength: number | undefined,
 ): Promise<string | null> {
   let injected: string | null = null;
+  const candidate = item.candidates.get(strategy.label);
   await solveVerificationChallenge({
     challengeKind: "text-captcha",
-    confidenceThreshold: configuration.threshold ?? 0,
-    solver: {
-      solve: async ({ strategy }) => {
-        const candidate = strategy && item.candidates.get(labelOf.get(strategy)!);
-        return { answer: candidate?.answer ?? "", confidence: candidate?.confidence ?? 0 };
-      },
-    },
+    confidenceThreshold: threshold,
+    solver: { solve: async () => ({ answer: candidate?.answer ?? "", confidence: candidate?.confidence ?? 0 }) },
     captureChallengeImage: async () => DUMMY_IMAGE,
     injectAnswer: async (answer) => { injected = answer; },
     charset,
-    ocrAttemptPlan: configuration.strategies.map(({ strategy }) => strategy),
-    solveAcceptancePolicy: POLICIES[configuration.policy],
+    ocrAttemptPlan: [strategy.strategy],
+    solveAcceptancePolicy: CONFIDENCE_ONLY,
     expectedAnswerLength: expectedLength,
   });
   return injected;
@@ -159,11 +125,10 @@ export async function evaluateConfiguration(
   charset: ChallengeCharacterSet,
   expectedLength: number | undefined,
 ): Promise<ConfigurationResult> {
-  const labelOf = new Map(configuration.strategies.map(({ label, strategy }) => [strategy, label]));
   let correct = 0;
   let wrong = 0;
   for (const item of items) {
-    const answer = await acceptedAnswer(item, configuration, labelOf, charset, expectedLength);
+    const answer = await acceptedAnswer(item, configuration, charset, expectedLength);
     if (answer === null) continue;
     if (answer === item.truth) correct += 1;
     else wrong += 1;
@@ -171,7 +136,7 @@ export async function evaluateConfiguration(
   const accepted = correct + wrong;
   const total = items.length;
   return {
-    configuration: { ...configuration, strategies: configuration.strategies.map(({ label }) => label) },
+    configuration: { strategy: configuration.strategy.label, threshold: configuration.threshold },
     total,
     accepted,
     correct,
@@ -181,20 +146,6 @@ export async function evaluateConfiguration(
     wrongPerTotal: total === 0 ? 0 : wrong / total,
     accuracyWhenAccepted: accepted === 0 ? 0 : correct / accepted,
   };
-}
-
-export function pairAgreement(items: readonly LabelledItem[], grid: readonly CalibrationStrategy[] = STRATEGY_GRID): PairAgreement[] {
-  return combinations(grid, 2).map(([first, second]) => {
-    let agreed = 0;
-    let agreedCorrect = 0;
-    for (const item of items) {
-      const answer = item.candidates.get(first!.label)?.answer;
-      if (!answer || answer !== item.candidates.get(second!.label)?.answer) continue;
-      agreed += 1;
-      if (answer === item.truth) agreedCorrect += 1;
-    }
-    return { strategies: [first!.label, second!.label] as const, agreed, agreedCorrect };
-  });
 }
 
 export function wilsonUpperBound(failures: number, trials: number): number {
@@ -226,21 +177,10 @@ function constantName(bank: CalibrationBankSpec): string {
   return `${bank.id.toUpperCase()}_CAPTCHA`;
 }
 
-function policyLiteral(policy: PolicyName): string {
-  return `{ ${Object.entries(POLICIES[policy]).map(([key, value]) => `${key}: "${value}"`).join(", ")} }`;
-}
-
 const STRATEGY_BY_LABEL = new Map(STRATEGY_GRID.map(({ label, strategy }) => [label, strategy]));
 
 function strategyLiteral(label: string): string {
-  const strategy = STRATEGY_BY_LABEL.get(label)!;
-  if (strategy.recognizer === "ddddocr") return `{ recognizer: "ddddocr" }`;
-  const preprocessing = `[${(strategy.imagePreprocessing ?? []).map((mode) => `"${mode}"`).join(", ")}]`;
-  const fields = [`imagePreprocessing: ${preprocessing}`];
-  if (strategy.ocrPageSegmentationMode !== undefined) fields.push(`ocrPageSegmentationMode: "${strategy.ocrPageSegmentationMode}"`);
-  if (strategy.ocrCharacterSegmentation !== undefined) fields.push(`ocrCharacterSegmentation: "${strategy.ocrCharacterSegmentation}"`);
-  if (strategy.ocrOutputStage !== undefined) fields.push(`ocrOutputStage: "${strategy.ocrOutputStage}"`);
-  return `{ ${fields.join(", ")} }`;
+  return `{ recognizer: "${STRATEGY_BY_LABEL.get(label)!.recognizer}" }`;
 }
 
 export function familyDeclaration(
@@ -256,10 +196,10 @@ export function familyDeclaration(
     `  challengeKind: "text-captcha",`,
     `  charset: "${bank.charset}",`,
     "  ocrAttemptPlan: [",
-    ...configuration.strategies.map((strategy) => `    ${strategyLiteral(strategy)},`),
+    `    ${strategyLiteral(configuration.strategy)},`,
     "  ],",
-    `  solveAcceptancePolicy: ${policyLiteral(configuration.policy)},`,
-    ...(configuration.threshold === null ? [] : [`  solverConfidenceThreshold: ${configuration.threshold},`]),
+    `  solveAcceptancePolicy: { mode: "confidence-only" },`,
+    `  solverConfidenceThreshold: ${configuration.threshold},`,
     `  expectedAnswerLength: ${length},`,
     "} as const;",
     "",
@@ -268,15 +208,6 @@ export function familyDeclaration(
     `  answerPattern: ${answerPattern(classes, length)},`,
     "} as const;",
   ].join("\n");
-}
-
-function describePolicy(configuration: ConfigurationSummary): string {
-  const count = NUMBER_WORDS[configuration.strategies.length];
-  if (configuration.policy === "agreement-only") return `OCR Agreement from at least two of ${count} declared strategies; missing agreement fails closed`;
-  if (configuration.policy === "confidence-or-agreement/reject") {
-    return `confidence at or above ${configuration.threshold} or OCR Agreement across ${count} declared strategies, rejecting conflicts`;
-  }
-  return `confidence at or above ${configuration.threshold} from ${configuration.strategies.length === 1 ? "one declared strategy" : `the best of ${count} declared strategies`}`;
 }
 
 export function familySentence(
@@ -289,12 +220,8 @@ export function familySentence(
   const glyphs = classes.length === 1 && classes[0] === "digits" ? "decimal digits" : `characters from ${classes.join(", ")}`;
   return `**${bank.displayName} login CAPTCHA**: The calibrated CAPTCHA family on the ${bank.displayName} preview source: `
     + `a ${geometry.width}-by-${geometry.height}-pixel image whose answer is exactly ${NUMBER_WORDS[length] ?? length} ${glyphs}. `
-    + `Automatic submission requires ${describePolicy(result.configuration)}. `
+    + `Automatic submission requires confidence at or above ${result.configuration.threshold} from one declared strategy. `
     + "A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.";
-}
-
-function strictness(configuration: ConfigurationSummary): number {
-  return configuration.threshold ?? Number.POSITIVE_INFINITY;
 }
 
 const qualifies = (result: ConfigurationResult) =>
@@ -310,19 +237,18 @@ export function chooseConfiguration(results: readonly ConfigurationResult[], con
   }
   return qualifying.reduce((best, current) => {
     if (current.coverage !== best.coverage) return current.coverage > best.coverage ? current : best;
-    const sizes = current.configuration.strategies.length - best.configuration.strategies.length;
-    if (sizes !== 0) return sizes < 0 ? current : best;
-    return strictness(current.configuration) > strictness(best.configuration) ? current : best;
+    return current.configuration.threshold > best.configuration.threshold ? current : best;
   });
 }
 
-export function labelledItems(captures: readonly CaptureRecord[], labels: LabelsFile) {
+/** A suggestion holding only candidates of strategies outside the grid, such as retired Tesseract ones, counts as missing. */
+export function labelledItems(captures: readonly CaptureRecord[], labels: LabelsFile, grid: readonly CalibrationStrategy[] = STRATEGY_GRID) {
   const items: LabelledItem[] = [];
   let missingSuggestions = 0;
   for (const capture of captures) {
     const entry = labels.entries[capture.id];
     if (!entry?.confirmed) continue;
-    if (!entry.suggested) {
+    if (!entry.suggested?.candidates.some(({ strategy }) => grid.some(({ label }) => label === strategy))) {
       missingSuggestions += 1;
       continue;
     }
@@ -341,7 +267,7 @@ export async function evaluateCorpus(
   labels: LabelsFile,
   grid: readonly CalibrationStrategy[] = STRATEGY_GRID,
 ): Promise<Evaluation> {
-  const { items, missingSuggestions } = labelledItems(captures, labels);
+  const { items, missingSuggestions } = labelledItems(captures, labels, grid);
   const length = expectedAnswerLength(bank, captures, items);
   const results: ConfigurationResult[] = [];
   for (const configuration of configurations(grid)) {
@@ -380,15 +306,14 @@ export async function evaluateCorpus(
       return { strategy: label, correct, accuracy: items.length === 0 ? 0 : correct / items.length };
     }),
     results,
-    agreement: pairAgreement(items, grid),
     recommendation,
   };
 }
 
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-function describeConfiguration({ policy, strategies, threshold }: ConfigurationSummary): string {
-  return `${policy} @ ${threshold ?? "n/a"} [${strategies.join(", ")}]`;
+function describeConfiguration({ strategy, threshold }: ConfigurationSummary): string {
+  return `confidence-only @ ${threshold} [${strategy}]`;
 }
 
 function resultLine(result: ConfigurationResult): string {
@@ -404,7 +329,6 @@ export function formatEvaluation(evaluation: Evaluation, top = 15): string {
     `Expected answer length: ${evaluation.expectedAnswerLength ? `${evaluation.expectedAnswerLength.value} (from ${evaluation.expectedAnswerLength.basis})` : "unknown"}.`,
     `Geometry: ${Object.entries(evaluation.geometry).map(([size, count]) => `${size} x${count}`).join(", ") || "none"}.`,
     `Answer lengths: ${Object.entries(evaluation.answerLengths).map(([length, count]) => `${length} x${count}`).join(", ") || "none"}; character classes: ${evaluation.characterClasses.join(", ") || "none"}.`,
-    "Agreement-only ignores the confidence threshold; it is listed once with threshold n/a.",
     "",
     "Single strategy exact accuracy (any confidence):",
     ...[...evaluation.singleStrategyAccuracy].sort((a, b) => b.correct - a.correct)
@@ -417,9 +341,6 @@ export function formatEvaluation(evaluation: Evaluation, top = 15): string {
     .sort((a, b) => b.coverage - a.coverage)
     .slice(0, top);
   lines.push(...(qualifying.length > 0 ? qualifying.map(resultLine) : ["  none"]));
-  lines.push("", "Most frequent OCR agreement pairs:");
-  lines.push(...[...evaluation.agreement].sort((a, b) => b.agreed - a.agreed).slice(0, 10).map(({ strategies, agreed, agreedCorrect }) =>
-    `  ${strategies.join(" + ")}: agreed ${agreed}/${evaluation.confirmed}, agreed answer right ${agreedCorrect}/${agreed}`));
   lines.push("");
   const { recommendation } = evaluation;
   if (recommendation.status === "refused") {

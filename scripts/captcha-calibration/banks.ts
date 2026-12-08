@@ -10,7 +10,7 @@ import {
   HNCB_CAPTCHA_NATURAL_HEIGHT,
   HNCB_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/hncb-captcha.ts";
-import type { CaptchaImagePreprocessingMode, ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
+import type { ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
 import {
   POST_CAPTCHA_IMAGE_SELECTOR,
   POST_CAPTCHA_NATURAL_HEIGHT,
@@ -73,8 +73,6 @@ export type CalibrationBankSpec = Readonly<{
   declaredLength?: DeclaredLength;
   method: CaptureMethod;
   contextOptions?: BrowserContextOptions;
-  /** The preprocessing shown beside the raw image on the labelling page. */
-  preprocessing?: readonly CaptchaImagePreprocessingMode[];
   denyRules: readonly DenyRule[];
   capture(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge>;
 }>;
@@ -289,7 +287,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // rakuten-source CAPTCHA_LENGTH.
     declaredLength: { value: 4, authority: "source" },
     method: "preview-source",
-    preprocessing: ["rakuten-teal-foreground"],
     denyRules: [{ name: "rakuten-login", path: /\/channel-cgn\/CGNOT0001\/login/iu }],
     capture: (browser, signal) => captureThroughSource(createRakutenSource, browser, signal),
   },
@@ -300,7 +297,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // kgibank-login-form CAPTCHA_LENGTH.
     declaredLength: { value: 6, authority: "source" },
     method: "preview-source",
-    preprocessing: ["kgibank-dark-foreground"],
     denyRules: [{ name: "kgibank-login", method: "POST", path: /\/gateway\/prod-oidc\/connect\/token$/u }],
     capture: (browser, signal) => captureThroughSource(createKgibankSource, browser, signal),
   },
@@ -311,7 +307,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // firstbank-source CAPTCHA_LENGTH.
     declaredLength: { value: 4, authority: "source" },
     method: "preview-source",
-    preprocessing: ["firstbank-dark-foreground"],
     denyRules: [{ name: "firstbank-login", method: "POST", path: /\/NetBank\/login\.html$/iu }],
     capture: (browser, signal) => captureThroughSource(createFirstbankSource, browser, signal),
   },
@@ -345,7 +340,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // yuantaBankCaptchaAssistanceStage expectedAnswerLength.
     declaredLength: { value: 6, authority: "source" },
     method: "calibration-reader",
-    preprocessing: ["remove-interference-lines"],
     // The page's only POST before sign-in is its announcement lookup; sign-in (tx/login), the AJAX CAPTCHA check
     // (tx/loginCheck), and the card sign-in (cardctl/*.jsp) are POSTs under /nib/ like any POST seen later.
     denyRules: [{ name: "yuantabank-nib-post", method: "POST", path: /^\/nib\/(?!tx\/announcementAction$)/u }],
@@ -358,7 +352,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // fubonCaptchaAssistanceStage expectedAnswerLength.
     declaredLength: { value: 6, authority: "source" },
     method: "calibration-reader",
-    preprocessing: ["fubon-luminance-foreground"],
     // Before sign-in the pages post only the login-state check and the header frame's session resume. Sign-in
     // (action=login) and its user-ID encryption call (ajaxAction=celebrusEncryptUserId) post under /B2C/ like any later POST.
     denyRules: [
@@ -381,7 +374,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // sinopacCaptchaAssistanceStage expectedAnswerLength.
     declaredLength: { value: 6, authority: "source" },
     method: "calibration-reader",
-    preprocessing: ["remove-interference-lines"],
     // The page's own POSTs before sign-in go to /Shared/ (menu and adverts) and third-party analytics. Sign-in posts the
     // form back to /MemberPortal/Member/MMALogin.aspx after sending the credentials and CAPTCHA to /ws/member/login/ws_validatecaptcha.ashx.
     // ASP.NET matches paths case-insensitively, so the rule does too.
@@ -406,7 +398,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // postCaptchaAssistanceStage expectedAnswerLength.
     declaredLength: { value: 4, authority: "source" },
     method: "calibration-reader",
-    preprocessing: ["remove-interference-lines"],
     // Sign-in is the LOGIN/loginInquire transaction, so every other transaction and every other POST under /pst/ is denied.
     denyRules: [
       { name: "post-esoaf-transaction", method: "POST", path: /^\/pst\/EsoafDispatcher$/u, body: POST_PRE_LOGIN_TRANSACTION },

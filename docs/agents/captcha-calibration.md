@@ -16,7 +16,7 @@ Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib
    npm run calibrate:captcha -- collect mega --allow-live-source
    ```
 
-2. Add OCR suggestions. This step runs Tesseract and the ddddocr model on your machine. The ddddocr model is a Git LFS file, so run `git lfs pull` first if your checkout has only its pointer.
+2. Add OCR suggestions. This step runs the ddddocr model on your machine. The ddddocr model is a Git LFS file, so run `git lfs pull` first if your checkout has only its pointer.
 
    ```sh
    npm run calibrate:captcha -- prelabel mega
@@ -41,8 +41,6 @@ Replace `mega` with `taishin`, `rakuten`, `kgibank`, `firstbank`, `obank`, `feib
    ```
 
 Every subcommand takes `--corpus DIR` to use another corpus directory. `evaluate` also takes `--json` to print the full result as JSON. `--help` prints the usage and exits.
-
-To compare recognition engines, add `--engine tesseract` or `--engine ddddocr` to `evaluate`. It searches only that engine's strategies, so single-strategy accuracy, every combination, and the recommendation use that engine alone. `tesseract` includes the Rakuten four-slot pipeline. `ddddocr` has one strategy, so it has no pairs or triples. The result still replaces `evaluation.json`, so run `evaluate` without `--engine` afterwards to restore the full search.
 
 To collect more images, run `collect` again. It appends to the corpus. Run `prelabel` again after it. Prelabel runs every strategy again, replaces each strategy's cached candidate, and keeps your confirmed labels. A cached candidate for a strategy that is no longer in the grid stays.
 
@@ -92,7 +90,6 @@ The corpus defaults to `~/OctopusBeakCalibration/<bank>`. The CLI refuses a dire
 
 - A CAPTCHA image is public challenge media. It contains no personal data, and `collect` sends no credentials.
 - Keep the corpus outside the repository. Never commit an image, `labels.json`, or `evaluation.json`.
-- Tesseract may download its English model on first use, as ADR 0013 describes. It stores the model outside the repository.
 - The ddddocr model comes from the repository (`src/lib/automation/server/models/ddddocr/`) and downloads nothing.
 
 ## Label with the keyboard
@@ -119,27 +116,20 @@ Mark an image unreadable when you cannot read it with confidence. Evaluate count
 
 `evaluate` uses only confirmed labels and the stored OCR candidates. It does not run OCR again. For each configuration, it calls the production `solveVerificationChallenge` with the cached candidates.
 
-It tries each strategy in `scripts/captcha-calibration/strategies.ts` alone with confidence only. It tries every pair and triple of strategies with confidence only, with agreement only, and with confidence or agreement that rejects conflicts. Thresholds run from 0.50 to 0.95 in steps of 0.05, plus 0.97 and 0.99. Agreement only ignores the threshold, so it appears once with threshold `n/a`.
+It tries each strategy in `scripts/captcha-calibration/strategies.ts` with confidence only, at thresholds from 0.50 to 0.95 in steps of 0.05, plus 0.97 and 0.99. The grid holds one strategy, so no configuration can reach OCR Agreement, and evaluate tries no agreement policy.
 
-Rakuten has two foreground strategies: `rakuten-teal-foreground` extracts teal pixels and removes neutral interference; `rakuten-teal-closed` then applies one 3×3 square dilation followed by erosion to the black foreground. Closing fills small holes and gaps while restoring the outer stroke bounds away from the image border. Both require 152×60 input. They are separate candidates, so evaluate can compare the original filtering with closing. Rerun `prelabel rakuten` before `evaluate rakuten` to measure the added strategy on your corpus.
+The grid's one strategy, `rec=ddddocr`, runs ddddocr 1.6.1's `common` model on the raw image, with no preprocessing ([ADR 0165](../adr/0165-the-local-solver-may-run-a-pretrained-captcha-recognizer.md)). The repository keeps that model cut to the blank, the digits, and the ASCII letters, with float16 weights. The [model README](../../src/lib/automation/server/models/ddddocr/README.md) says how it is built. The answer keeps only the bank's charset, and the confidence is the lowest character probability. The declaration prints it as `{ recognizer: "ddddocr" }`.
 
-The grid also includes `pre=rakuten-teal-foreground|split=rakuten-four-slots`. It uses the same teal extraction, chooses cuts near four character slots from the column ink projection, tightly crops each glyph, doubles it, adds a 10px white border, and runs Tesseract's single-character mode. Every glyph must normalize to exactly one character; otherwise the whole strategy returns no answer. The four internal OCR calls constitute one Solve Attempt, not four agreement votes. Unsupported geometry and empty slots fail closed.
-
-This fixed pipeline is declared with `ocrCharacterSegmentation: "rakuten-four-slots"`; it owns its page segmentation and output stage, so those two overrides must be omitted. Rerun `prelabel` after adding a strategy: `evaluate` uses cached candidates and cannot run a missing strategy itself.
-
-The grid ends with one pretrained recognizer strategy, `rec=ddddocr`. It runs ddddocr 1.6.1's `common` model on the raw image, with no preprocessing ([ADR 0165](../adr/0165-the-local-solver-may-run-a-pretrained-captcha-recognizer.md)). The repository keeps that model cut to the blank, the digits, and the ASCII letters, with float16 weights. The [model README](../../src/lib/automation/server/models/ddddocr/README.md) says how it is built. The answer keeps only the bank's charset, and the confidence is the lowest character probability. Evaluate combines it with the Tesseract strategies like any other strategy, so a recommendation can use ddddocr, Tesseract, or both. The declaration prints it as `{ recognizer: "ddddocr" }`, which carries no Tesseract setting. To add it to an existing corpus, rerun `prelabel` for that bank. A corpus labelled before may still hold `rec=ddddocr-common` and `rec=ddddocr-common-old` candidates. They are not in the grid, so `evaluate` ignores them. The label page shows the stored suggestion and its agreement count, so rerun `prelabel` before labelling such a corpus.
-
-The small First Bank and KGI images also have dark text separated from lighter interference. `firstbank-dark-foreground` requires 67×29, keeps luminance ≤64, resizes 4× with the shared interpolation, and adds a 10px white border. `kgibank-dark-foreground` requires 98×25, keeps luminance ≤96, and resizes 3×. `kgibank-dark-padded` uses the same threshold with 4× resizing and a 10px border. These filters threshold before resizing and skip the generic blur, line removal, and component removal. Other dimensions or a combination with another preprocessing mode produce blank output. A preprocessing mode alone does not authorize production submission; the source must use its calibrated family.
+A corpus labelled before may still hold Tesseract candidates, such as `pre=none|psm=single-line`, and `rec=ddddocr-common` or `rec=ddddocr-common-old` candidates. They are not in the grid, so `evaluate` ignores them. It counts a confirmed image whose suggestion has no `rec=ddddocr` candidate as confirmed without OCR suggestions. The label page shows the stored suggestion and its agreement count, so rerun `prelabel` before labelling such a corpus.
 
 - Coverage is accepted images divided by confirmed images.
 - FAR (false-accept rate) is wrong accepted answers divided by accepted images. The output also shows wrong answers divided by all confirmed images.
 - Single strategy exact accuracy counts the images where the strategy read the right answer, at any confidence.
-- The agreement pairs show how often two strategies gave the same answer, and how often that answer was right.
 - Geometry and answer shape show the image sizes, the answer lengths, and the character classes in your labels.
 
 The expected answer length comes from the source when `banks.ts` declares it there. Otherwise it is the most common `maxlength` the page declared, or else the most common length of your labels.
 
-The recommendation is the configuration with the highest coverage among those with a FAR of at most 2% over at least 20 accepted images. Ties go to fewer strategies, then to the higher threshold. With fewer than 20 accepts, a FAR of zero still has a Wilson upper bound above 16%. Evaluate refuses to recommend with fewer than 30 confirmed labels, or when no configuration qualifies, and says which. The recommendation prints:
+The recommendation is the configuration with the highest coverage among those with a FAR of at most 2% over at least 20 accepted images. Ties go to the higher threshold. With fewer than 20 accepts, a FAR of zero still has a Wilson upper bound above 16%. Evaluate refuses to recommend with fewer than 30 confirmed labels, or when no configuration qualifies, and says which. The recommendation prints:
 
 - A TypeScript family declaration with `charset`, `ocrAttemptPlan`, `solveAcceptancePolicy`, `solverConfidenceThreshold`, and `expectedAnswerLength`.
 - A separate constant with `geometry` and `answerPattern`.
@@ -150,7 +140,7 @@ The recommendation is the configuration with the highest coverage among those wi
 
 Phase 2 turns a recommendation into a production solver for one preview source. `TAISHIN_CAPTCHA_FAMILY`, `MEGA_CAPTCHA_FAMILY`, `RAKUTEN_CAPTCHA_FAMILY`, `FIRSTBANK_CAPTCHA_FAMILY`, `KGIBANK_CAPTCHA_FAMILY`, `OBANK_CAPTCHA_FAMILY`, and `FEIB_CAPTCHA_FAMILY` show the result. Each runs one ddddocr attempt, and [the ddddocr plan record](../research/2026-12-08-ddddocr-bank-plans.md) gives each threshold with its measurements. A `PreviewCaptchaFamily` plan admits only `{ recognizer: "ddddocr" }` attempts.
 
-1. Run `evaluate <bank> --engine ddddocr`, because a `PreviewCaptchaFamily` accepts only ddddocr attempts. Copy its recommended declaration, or a configuration you choose from its output, into a `PreviewCaptchaFamily` in `src/lib/preview-sources/preview-captcha.ts`.
+1. Run `evaluate <bank>`. Copy its recommended declaration, or a configuration you choose from its output, into a `PreviewCaptchaFamily` in `src/lib/preview-sources/preview-captcha.ts`.
 2. Add the family entry to `CONTEXT.md`, and record the measured numbers under `docs/research/`.
 3. Pass `calibratedCaptchaSolver(family)` as the source's default `solveCaptcha`, and get the answer through `solveChallengeRound`.
 
