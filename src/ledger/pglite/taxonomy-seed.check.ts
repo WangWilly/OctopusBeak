@@ -125,6 +125,32 @@ test("a store installed before the interest-and-fees category gains the code, it
   }
 });
 
+test("a store installed before Fubon's and HNCB's labels gains the bank producer's transfer and bill outputs on open (ADR 0173)", async () => {
+  const database = await createTestPGlite("ledger");
+  const store = await installFinancialStore(database);
+  try {
+    const outputs = ["transfer", "payment.bill"];
+    const rows = () => store.query<{ output_code: string; evidence_kinds_json: string }>(
+      `SELECT output_code, evidence_kinds_json FROM taxonomy_producer_compatibility
+        WHERE producer_id = $1 AND field_name = 'kind' AND output_code = ANY($2::text[]) ORDER BY output_code`,
+      ["bank/deposit-kind-enrichment", outputs]);
+    await store.query("ALTER TABLE taxonomy_producer_compatibility DISABLE TRIGGER USER");
+    await store.query("DELETE FROM taxonomy_producer_compatibility WHERE producer_id = $1 AND output_code = ANY($2::text[])",
+      ["bank/deposit-kind-enrichment", outputs]);
+    await store.query("ALTER TABLE taxonomy_producer_compatibility ENABLE TRIGGER USER");
+    await store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["taxonomy-bank-label-kinds-v1"]);
+    assert.equal((await rows()).rows.length, 0);
+
+    await installFinancialStore(database);
+    assert.deepEqual((await rows()).rows, [
+      { output_code: "payment.bill", evidence_kinds_json: '["bank-rule"]' },
+      { output_code: "transfer", evidence_kinds_json: '["bank-rule"]' },
+    ]);
+  } finally {
+    await store.close();
+  }
+});
+
 test("a fresh store holds every Personal Category, localization and applicability row the package defines", async () => {
   const database = await createTestPGlite("ledger");
   const store = await installFinancialStore(database);

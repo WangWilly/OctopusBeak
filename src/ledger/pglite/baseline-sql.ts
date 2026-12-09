@@ -2686,6 +2686,8 @@ INSERT INTO "taxonomy_producer_compatibility" ("taxonomy_id", "taxonomy_version"
 ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'refund', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
 ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'reversal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
 ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'receipt', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'transfer', '["bank-rule"]'),
+('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'payment.bill', '["bank-rule"]'),
 ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v1', 'derived', 'kind', 'transfer.external', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
 ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v1', 'derived', 'kind', 'transfer.investment_contribution', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
 ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v1', 'derived', 'kind', 'transfer.investment_withdrawal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),

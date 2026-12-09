@@ -1,3 +1,5 @@
+import type { TransactionKindCode } from "./transaction-taxonomy.ts";
+
 /**
  * SQLite-free bank transaction classifier shared by the canonical and PGlite
  * enrichment writers.  The persistence modules add relation-aware evidence;
@@ -78,6 +80,46 @@ const DEPOSIT_INTEREST_LABEL = /^(?:存款|活存)息$/u;
  */
 const FEE_LABEL = /(?<![免含])(?:手續費|服務費)$/u;
 
+type Direction = TransactionKindClassifierInput["direction"];
+
+/**
+ * Fixed labels one bank writes, read by the account's Institution (ADR 0173).
+ * A label maps to a Kind only in the direction listed; in the other it reads
+ * like any other description. A transfer label cannot say whose account the
+ * money went to, so it gives `transfer.external` or a bare `transfer`, both
+ * weak in Cash flow (ADR 0137).
+ */
+type LabelKinds = ReadonlyMap<string, Readonly<Partial<Record<Direction, TransactionKindCode>>>>;
+const INSTITUTION_LABEL_KINDS: ReadonlyMap<string, LabelKinds> = new Map<string, LabelKinds>([
+  ["fubon", new Map([
+    ["行動跨轉", { outflow: "transfer.external" }],
+    ["CD轉收", { inflow: "transfer.external" }],
+    ["匯入款", { inflow: "transfer.external" }],
+    ["轉支", { outflow: "transfer" }],
+    ["繳費", { outflow: "payment.bill" }],
+  ])],
+  ["hncb", new Map([
+    ["繳費", { outflow: "payment.bill" }],
+    ["線上繳", { outflow: "payment.bill" }],
+    ["網路轉", { inflow: "transfer", outflow: "transfer" }],
+  ])],
+]);
+
+const SELF_TRANSFER_WORDS = /(自轉|自動轉帳|本人(?:帳戶|轉帳|匯款)|同名(?:轉帳|帳戶)|自有帳戶|轉入本人|轉出本人)/u;
+const CARD_PAYMENT_WORDS = /(繳卡|卡費|信用卡繳|credit\s*card\s*(?:payment|bill)|card\s*payment)/iu;
+
+/**
+ * The Kind an Institution's own label gives, unless the text also names the
+ * more specific move the keyword rules prove: an own-account transfer for a
+ * transfer label, a card payment for a bill label.
+ */
+function institutionLabelKind(input: TransactionKindClassifierInput, text: string): TransactionKindCode | null {
+  const labels = input.institutionKey === undefined ? undefined : INSTITUTION_LABEL_KINDS.get(input.institutionKey);
+  const kind = labels?.get(bankLabel(input.description?.normalize("NFKC")))?.[input.direction];
+  if (kind === undefined) return null;
+  return (kind === "payment.bill" ? CARD_PAYMENT_WORDS : SELF_TRANSFER_WORDS).test(text) ? null : kind;
+}
+
 const feeKind = (text: string) =>
   /投資|證券|股票|基金|複委託|commission/iu.test(text) ? "fee.investment"
     : /信用卡|卡片|card/iu.test(text) ? "fee.card"
@@ -125,6 +167,8 @@ export function classifyBankTransactionKind(input: TransactionKindClassifierInpu
     /^\s*轉帳支取\s*·\s*\d{16}\s+YT\d{2}\s+FS\d{8}\s+約定申購\s+\d{5}\s+174\s+FISB\s*$/iu.test(input.description ?? "")
   )
     return { value: "investment.trade.buy", evidenceKind: "bank-rule", sourceField: "source_description" };
+  const labelled = institutionLabelKind(input, text);
+  if (labelled !== null) return { value: labelled, evidenceKind: "bank-rule", sourceField: "source_description" };
   if (carriesCurrencyExchangeLabel(input.description))
     return { value: "transfer.internal", evidenceKind: "bank-rule", sourceField: "source_description" };
   if (INVESTMENT_SETTLEMENT_LABEL.test(label))
@@ -139,11 +183,11 @@ export function classifyBankTransactionKind(input: TransactionKindClassifierInpu
     return { value: "interest.earned", evidenceKind: "bank-rule", sourceField: "source_description" };
   if (FEE_LABEL.test(label))
     return { value: feeKind(text), evidenceKind: "bank-rule", sourceField: "source_description" };
-  if (/(自轉|自動轉帳|本人(?:帳戶|轉帳|匯款)|同名(?:轉帳|帳戶)|自有帳戶|轉入本人|轉出本人)/u.test(text))
+  if (SELF_TRANSFER_WORDS.test(text))
     return { value: "transfer.internal", evidenceKind: "bank-rule", sourceField: "source_kind" };
   if (/(匯款|電匯|跨行|ach|wire|swift|remittance|轉出至|轉入自)/iu.test(text))
     return { value: "transfer.external", evidenceKind: "bank-rule", sourceField: "source_kind" };
-  if (/(繳卡|卡費|信用卡繳|credit\s*card\s*(?:payment|bill)|card\s*payment)/iu.test(text))
+  if (CARD_PAYMENT_WORDS.test(text))
     return { value: "payment.credit_card", evidenceKind: "bank-rule", sourceField: "source_kind" };
   if (/(還款|還本|房貸|信貸|車貸|貸款繳|loan\s*(?:payment|repayment))/iu.test(text))
     return { value: "payment.loan", evidenceKind: "bank-rule", sourceField: "source_kind" };

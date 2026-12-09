@@ -284,3 +284,39 @@ test("a Fubon outflow whose note names another of the person's accounts, and tha
     await fixture.close();
   }
 });
+
+test("Fubon and HNCB rows projected before their labels were read get the label's Kind when the store next opens, once (ADR 0173)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const transfer = await fixture.addTransaction({
+      amount: "3000", direction: "outflow", date: "2026-09-10", description: "測試商店", account: "fubon-twd",
+      accountStream: { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" },
+    });
+    const bill = await fixture.addTransaction({
+      amount: "800", direction: "outflow", date: "2026-09-12", description: "測試商店", account: "hncb-twd",
+      accountStream: { namespace: "hncb", stream: "domestic-deposit", accountType: "depository", institutionKey: "hncb" },
+    });
+    await installFinancialStore(fixture.database);
+    // Projected before the labels were read: the rows already carried them.
+    await fixture.store.query("ALTER TABLE transaction_revisions DISABLE TRIGGER USER");
+    for (const [id, description] of [[transfer, "行動跨轉 · 測試收款人"], [bill, "繳 費 · 測試瓦斯"]] as const)
+      await fixture.store.query(
+        `UPDATE transaction_revisions SET description = $2
+          WHERE revision_id = (SELECT revision_id FROM current_transactions WHERE transaction_id = $1)`,
+        [idBytes(id), description],
+      );
+    await fixture.store.query("ALTER TABLE transaction_revisions ENABLE TRIGGER USER");
+    await fixture.store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["kind-rederivation-fubon-hncb-labels-v1"]);
+    const kinds = async () => Promise.all([transfer, bill].map(async (id) => (await fixture.store.query<{ value_text: string }>(
+      "SELECT value_text FROM current_transaction_enrichment WHERE transaction_id = $1 AND field_name = 'kind'", [idBytes(id)])).rows[0]?.value_text ?? null));
+    assert.deepEqual(await kinds(), ["purchase", "purchase"]);
+
+    await installFinancialStore(fixture.database);
+    assert.deepEqual(await kinds(), ["transfer.external", "payment.bill"]);
+    const before = await fixture.knowledgeAt();
+    await installFinancialStore(fixture.database);
+    assert.equal(await fixture.knowledgeAt(), before, "a second open re-derives nothing");
+  } finally {
+    await fixture.close();
+  }
+});

@@ -43,6 +43,9 @@ const KIND_REDERIVATIONS = [
   // deposit accounts in full, and that account's one matching row, read
   // transfer.internal (ADR 0171).
   "kind-rederivation-own-account-number-v1",
+  // Fubon's and HNCB's transfer and bill labels, such as 行動跨轉 or 繳費,
+  // read transfer.external, transfer or payment.bill (ADR 0173).
+  "kind-rederivation-fubon-hncb-labels-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

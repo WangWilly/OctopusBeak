@@ -414,3 +414,29 @@ test("Preview Financial Data never enters Cash flow", async () => {
     await store.close();
   }
 });
+
+test("a Fubon 行動跨轉 debit leaves Spending and counts as 轉帳支出, and an HNCB 繳費 debit stays in Spending (ADR 0173)", async () => {
+  await withFixture(async (fixture) => {
+    const transfer = await fixture.addTransaction({
+      amount: "3000", direction: "outflow", date: "2026-09-10", description: "行動跨轉 · 測試收款人", account: "fubon-twd",
+      accountStream: { ...FUBON_DEPOSIT, institutionKey: "fubon" },
+    });
+    const bill = await fixture.addTransaction({
+      amount: "800", direction: "outflow", date: "2026-09-12", description: "繳 費 · 測試瓦斯", account: "hncb-twd",
+      accountStream: { namespace: "hncb", stream: "domestic-deposit", accountType: "depository", institutionKey: "hncb" },
+    });
+    const spending = await querySpendingReport(fixture.store, "current", await fixture.knowledgeAt(), null, SEPTEMBER);
+    assert.deepEqual(spending.includedTransactions.map((transaction) => transaction.transactionId), [bill]);
+    const cashFlow = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    const rowOf = (id: string) => cashFlow.transactions.find((transaction) => transaction.transactionId === id);
+    assert.deepEqual([rowOf(transfer)?.kind, rowOf(transfer)?.cashFlow], [
+      { code: "transfer.external", basis: "weak" },
+      { class: "outflow", categories: [{ category: null, group: "transfers_out", amount: amount("3000") }] },
+    ]);
+    assert.deepEqual([rowOf(bill)?.kind, rowOf(bill)?.cashFlow], [
+      { code: "payment.bill", basis: "evidence" },
+      { class: "outflow", categories: unclassified("800") },
+    ]);
+    assert.deepEqual(cashFlow.totals[0]?.outflow.amount, amount("3800"));
+  });
+});
