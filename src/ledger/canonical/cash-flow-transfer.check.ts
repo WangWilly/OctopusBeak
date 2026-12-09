@@ -16,6 +16,7 @@ const weak = (code: string): CashFlowKind => ({ code, basis: "weak" });
 function side(transactionId: string, direction: "outflow" | "inflow", overrides: Partial<CashFlowTransferPairingSide> = {}): CashFlowTransferPairingSide {
   return {
     exchangeLabel: false,
+    reportedAt: null,
     institutionKey: "bank",
     stream: "domestic-deposit",
     transactionId,
@@ -103,6 +104,56 @@ test("a card bill payment links by evidence when the card's credit names itself"
     [["out", "in", "evidence"]]);
   const internal = side("in", "inflow", { kind: evidence("transfer.internal") });
   assert.deepEqual(pairCashFlowTransfers([billPayment, internal], [], new Map()).links, [], "both sides must prove the same move");
+});
+
+const at = (time: string) => ({ utcMicros: BigInt(Date.parse(`2026-09-10T${time}:00Z`)) * 1000n });
+const internalAt = (transactionId: string, direction: "outflow" | "inflow", time: string | null, accountId: string) =>
+  side(transactionId, direction, { kind: evidence("transfer.internal"), reportedAt: time === null ? null : at(time), accountId });
+
+test("competing internal transfers link by closest reported time (ADR 0170)", () => {
+  const sides = [
+    internalAt("out-1", "outflow", "10:00", "bank-a"), internalAt("out-2", "outflow", "14:00", "bank-b"),
+    internalAt("in-1", "inflow", "10:05", "bank-c"), internalAt("in-2", "inflow", "14:03", "bank-d"),
+  ];
+  assert.deepEqual(linksOf(pairCashFlowTransfers(sides, [], new Map())).sort(), [["out-1/in-1", "evidence"], ["out-2/in-2", "evidence"]]);
+  assert.deepEqual(pairCashFlowTransfers(sides, [], new Map()).candidates, []);
+
+  const chained = [
+    internalAt("out-1", "outflow", "10:00", "bank-a"), internalAt("out-2", "outflow", "11:00", "bank-b"),
+    internalAt("in-1", "inflow", "10:30", "bank-c"), internalAt("in-2", "inflow", "10:40", "bank-d"),
+  ];
+  assert.deepEqual(linksOf(pairCashFlowTransfers(chained, [], new Map())).sort(), [["out-1/in-1", "evidence"], ["out-2/in-2", "evidence"]],
+    "once the closest pair links, the pair it tied with is closest among what is left");
+
+  const cardPayments = sides.map((entry) => ({ ...entry, kind: evidence("payment.credit_card") }));
+  assert.deepEqual(linksOf(pairCashFlowTransfers(cardPayments, [], new Map())).length, 2, "card bill payments compete the same way");
+});
+
+test("competing evidence pairs with an equal time gap, or a side with no time, stay candidates (ADR 0170)", () => {
+  const tie = [internalAt("out", "outflow", "12:00", "bank-a"), internalAt("in-1", "inflow", "11:00", "bank-b"), internalAt("in-2", "inflow", "13:00", "bank-c")];
+  assert.deepEqual(pairCashFlowTransfers(tie, [], new Map()).links, []);
+  assert.deepEqual(candidatesOf(pairCashFlowTransfers(tie, [], new Map())), ["out/in-1", "out/in-2"]);
+
+  const timed = [internalAt("out", "outflow", "12:00", "bank-a"), internalAt("in-1", "inflow", "12:05", "bank-b"), internalAt("in-2", "inflow", "15:00", "bank-c")];
+  assert.deepEqual(linksOf(pairCashFlowTransfers(timed, [], new Map())), [["out/in-1", "evidence"]]);
+  const dateOnly = [timed[0]!, timed[1]!, internalAt("in-2", "inflow", null, "bank-c")];
+  assert.deepEqual(pairCashFlowTransfers(dateOnly, [], new Map()).links, [], "a side reported only to the day might be the closer one");
+  const dateOnlyOutflow = [internalAt("out", "outflow", null, "bank-a"), timed[1]!, timed[2]!];
+  assert.deepEqual(pairCashFlowTransfers(dateOnlyOutflow, [], new Map()).links, [], "and is never linked by time itself");
+  assert.deepEqual(pairCashFlowTransfers(timed, [], new Map([["out/in-1", "decided" as const]])).links, [],
+    "a revoked closest pair is not linked again, and its rival is not linked in its place");
+});
+
+test("weak sides are never linked by time, which only ranks them (ADR 0170)", () => {
+  const out = side("out", "outflow", { reportedAt: at("12:00") });
+  const far = side("in-a", "inflow", { reportedAt: at("18:00"), accountId: "bank-c" });
+  const near = side("in-b", "inflow", { reportedAt: at("12:01") });
+  const pairing = pairCashFlowTransfers([out, far, near], [], new Map());
+  assert.deepEqual(pairing.links, []);
+  assert.deepEqual(candidatesOf(pairing), ["out/in-b", "out/in-a"], "the closer time ranks first within one day gap");
+  const evidenced = side("out", "outflow", { kind: evidence("transfer.internal"), reportedAt: at("12:00") });
+  assert.deepEqual(pairCashFlowTransfers([evidenced, near, { ...far, kind: evidence("transfer.internal") }], [], new Map()).links.map((link) => link.linkId), ["out/in-a"],
+    "a weak counterpart, however close, neither links nor blocks an evidence pair");
 });
 
 test("5000 and 5000.00 are one amount when pairing", () => {

@@ -49,7 +49,7 @@ export type CashFlowTransferPairing = Readonly<{
   /** The links that apply: every evidence link and every valid stored link. */
   links: readonly CashFlowTransferLink[];
   suspended: readonly CashFlowTransferSuspendedLink[];
-  /** Ranked: closest dates first, then by outflow date and the two ids. */
+  /** Ranked: closest dates first, then closest reported times, then by outflow date and the two ids. */
   candidates: readonly CashFlowTransferCandidate[];
 }>;
 
@@ -69,10 +69,22 @@ function evidencesTransfer(outflow: CashFlowKind | null, inflow: CashFlowKind | 
 const internalTransfer = (kind: CashFlowKind | null) => kind?.basis === "evidence" && kind.code === "transfer.internal";
 
 /**
- * A side as pairing reads it: `institutionKey` is the Institution of its
- * account, which a currency exchange link's evidence compares (ADR 0143).
+ * The instant a source reported for a side, to the minute or second, in UTC
+ * microseconds. Null when the source reported only the date or the time is a
+ * defaulted midnight: such a side has no time to compare (ADR 0170).
  */
-export type CashFlowTransferPairingSide = CashFlowTransferSide & Readonly<{ institutionKey: string | null; stream: string | null }>;
+export type CashFlowTransferTime = Readonly<{ utcMicros: bigint }> | null;
+
+/**
+ * A side as pairing reads it: `institutionKey` is the Institution of its
+ * account, which a currency exchange link's evidence compares (ADR 0143), and
+ * `reportedAt` chooses among competing evidence pairs (ADR 0170).
+ */
+export type CashFlowTransferPairingSide = CashFlowTransferSide & Readonly<{
+  institutionKey: string | null;
+  stream: string | null;
+  reportedAt: CashFlowTransferTime;
+}>;
 
 /**
  * Deposit accounts: exchanges happen between them, so a card or investment row
@@ -114,8 +126,22 @@ const amountKey = (side: CashFlowTransferSide) => {
   return `${normalizeCurrency(side.amount.currency)}|${amount.coefficient}|${amount.scale}`;
 };
 
-const ranked = (left: CashFlowTransferCandidate, right: CashFlowTransferCandidate, dateOf: (id: string) => string) =>
+/** How far apart two sides' reported times are, or null when either has none. */
+function timeGap(outflow: CashFlowTransferPairingSide, inflow: CashFlowTransferPairingSide): bigint | null {
+  if (outflow.reportedAt === null || inflow.reportedAt === null) return null;
+  const gap = outflow.reportedAt.utcMicros - inflow.reportedAt.utcMicros;
+  return gap < 0n ? -gap : gap;
+}
+
+/** Known gaps first, closest first; a pair with no time comes after every timed one. */
+const byTimeGap = (left: bigint | null, right: bigint | null) =>
+  left === right ? 0 : left === null ? 1 : right === null ? -1 : left < right ? -1 : 1;
+
+type RankedCandidate = CashFlowTransferCandidate & Readonly<{ timeGap: bigint | null }>;
+
+const ranked = (left: RankedCandidate, right: RankedCandidate, dateOf: (id: string) => string) =>
   left.dayGap - right.dayGap
+  || byTimeGap(left.timeGap, right.timeGap)
   || dateOf(left.outflowTransactionId).localeCompare(dateOf(right.outflowTransactionId))
   || left.outflowTransactionId.localeCompare(right.outflowTransactionId)
   || left.inflowTransactionId.localeCompare(right.inflowTransactionId);
@@ -141,7 +167,8 @@ export function cashFlowTransferSuspension(
  * suspended one blocks nothing and applies again once its sides are valid.
  * Evidence links a pair only when both sides carry the same evidence-backed
  * `transfer.internal` or `payment.credit_card` Kind, the pair is each side's only candidate, and the
- * person has never decided on it; anything ambiguous stays a candidate. A pair
+ * person has never decided on it. When such pairs compete, `linkClosestByTime`
+ * chooses; anything else ambiguous stays a candidate. A pair
  * across currencies is a currency exchange (ADR 0143): evidence links it only
  * as `evidencesExchange` says, when it is each side's only such candidate.
  */
@@ -197,6 +224,7 @@ export function pairCashFlowTransfers(
       && context.history(pair) === undefined)
       link(pair, { kind: "evidence" });
   }
+  linkClosestByTime(pairs.filter(({ outflow, inflow }) => evidencesTransfer(outflow.kind, inflow.kind)), linked, context, link);
   // An exchange's sides must be each other's only candidate that evidence would link: a
   // labelled side is also a candidate for other-currency rows nearby, such as a purchase.
   const evidenced = exchanges.filter(({ outflow, inflow }) => evidencesExchange(outflow, inflow));
@@ -210,13 +238,48 @@ export function pairCashFlowTransfers(
   }
   const candidates = [...pairs, ...exchanges]
     .filter(({ outflow, inflow }) => !linked.has(outflow.transactionId) && !linked.has(inflow.transactionId))
-    .map(({ outflow, inflow }) => ({
+    .map(({ outflow, inflow }): RankedCandidate => ({
       outflowTransactionId: outflow.transactionId,
       inflowTransactionId: inflow.transactionId,
       dayGap: dayGap(outflow.date, inflow.date),
+      timeGap: timeGap(outflow, inflow),
     }))
-    .sort((left, right) => ranked(left, right, (id) => sideOf.get(id)?.date ?? ""));
+    .sort((left, right) => ranked(left, right, (id) => sideOf.get(id)?.date ?? ""))
+    .map(({ timeGap: _timeGap, ...candidate }) => candidate);
   return { links, suspended, candidates };
+}
+
+/**
+ * Competing evidence pairs link by reported time (ADR 0170). Among `competing`,
+ * pairs whose sides carry the same evidence-backed Kind, a pair links when
+ * both its sides have a time and every other such pair sharing one of its
+ * sides is strictly further apart. A pair without a time is never closer than
+ * anything, and a decided pair still competes but never links. Linked sides
+ * leave the competition, which repeats until nothing more links; ties stay
+ * candidates. Both sides of every such pair are already out of the totals, so
+ * this decides only which two rows show as one transfer.
+ */
+function linkClosestByTime(
+  competing: readonly { outflow: CashFlowTransferPairingSide; inflow: CashFlowTransferPairingSide }[],
+  linked: ReadonlySet<string>,
+  context: ReturnType<typeof cashFlowTransferContext>,
+  link: (pair: CashFlowTransferPair, origin: CashFlowTransferLinkOrigin) => void,
+): void {
+  const free = ({ outflow, inflow }: (typeof competing)[number]) => !linked.has(outflow.transactionId) && !linked.has(inflow.transactionId);
+  let open = competing.filter(free).map((pair) => ({ ...pair, gap: timeGap(pair.outflow, pair.inflow) }));
+  for (;;) {
+    const closest = open.filter((pair) => {
+      const { gap } = pair;
+      if (gap === null || context.history({ outflowTransactionId: pair.outflow.transactionId, inflowTransactionId: pair.inflow.transactionId }) !== undefined)
+        return false;
+      return open.every((other) => other === pair
+        || (other.outflow !== pair.outflow && other.inflow !== pair.inflow)
+        || (other.gap !== null && other.gap > gap));
+    });
+    if (closest.length === 0) return;
+    for (const { outflow, inflow } of closest) link({ outflowTransactionId: outflow.transactionId, inflowTransactionId: inflow.transactionId }, { kind: "evidence" });
+    open = open.filter(free);
+  }
 }
 
 /**

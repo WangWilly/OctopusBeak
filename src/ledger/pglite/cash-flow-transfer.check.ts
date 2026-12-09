@@ -160,7 +160,15 @@ test("sides 4 days apart are no candidate but can be paired manually, and unequa
   });
 });
 
-test("evidence links a unique internal transfer, and a one-to-many match links nothing", async () => {
+/** Set the instant a source reported for a transaction, in Asia/Taipei; `date` precision reports only its day. */
+async function reportAt(store: PGliteStore, transactionId: string, local: string, precision: "date" | "second" = "second") {
+  await store.query(
+    "UPDATE transaction_revisions SET transaction_date_time_local = $2, time_precision = $3, utc_instant_utc_us = $4 WHERE transaction_id = $1",
+    [Buffer.from(transactionId.replaceAll("-", ""), "hex"), local, precision, BigInt(Date.parse(`${local}+08:00`)) * 1000n],
+  );
+}
+
+test("evidence links a unique internal transfer, and a one-to-many match with no reported time links nothing", async () => {
   await withFixture(async (fixture) => {
     const internal = (direction: "outflow" | "inflow", date: string, account: string) =>
       ["transfer.internal", "bank-rule", { amount: "5000", date, direction, account }] as const;
@@ -170,9 +178,33 @@ test("evidence links a unique internal transfer, and a one-to-many match links n
 
     const second = await fixture.addTransaction(internal("inflow", "2026-09-12", "bank-c")[2]);
     for (const id of [out!, into!, second]) await setKind(fixture.store, id, "transfer.internal");
+    for (const [id, date] of [[out!, "2026-09-10"], [into!, "2026-09-11"], [second, "2026-09-12"]] as const)
+      await reportAt(fixture.store, id, `${date}T00:00:00`, "date");
     const ambiguous = await readPGliteCashFlow(fixture.store, SEPTEMBER);
     assert.deepEqual(ambiguous.transfers.links, []);
     assert.deepEqual(pairsOf(ambiguous.transfers.candidates), [[out, into], [out, second]]);
+  });
+});
+
+test("competing internal transfers link by their reported times, and the totals stay as they were (ADR 0170)", async () => {
+  await withFixture(async (fixture) => {
+    const internal = (direction: "outflow" | "inflow", account: string) =>
+      ["transfer.internal", "bank-rule", { amount: "5000", date: "2026-09-10", direction, account, accountStream: DEPOSIT }] as const;
+    const [out1, out2, in1, in2] = await addSides(fixture, [
+      internal("outflow", "bank-a"), internal("outflow", "bank-b"), internal("inflow", "bank-c"), internal("inflow", "bank-d"),
+    ]);
+    const times = [[out1!, "10:00"], [out2!, "14:00"], [in1!, "10:05"], [in2!, "14:03"]] as const;
+    for (const [id, time] of times) await reportAt(fixture.store, id, `2026-09-10T${time}:00`);
+    const byTime = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual(byTime.transfers.links.map((link) => [link.linkId, link.origin.kind]).sort(),
+      [[`${out1}/${in1}`, "evidence"], [`${out2}/${in2}`, "evidence"]].sort());
+    assert.equal(byTime.transactions.find((row) => row.transactionId === in1)?.details.time, "10:05");
+
+    for (const [id] of times) await reportAt(fixture.store, id, "2026-09-10T00:00:00", "date");
+    const byDate = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual(byDate.transfers.links, [], "without times the four sides only compete");
+    assert.equal(byDate.transfers.candidates.length, 4);
+    assert.deepEqual(byTime.totals, byDate.totals, "the tie-break chooses which rows show as one transfer, never a total");
   });
 });
 
