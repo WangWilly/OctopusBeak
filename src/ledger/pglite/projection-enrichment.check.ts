@@ -282,7 +282,7 @@ test("PGlite provider deposits maintain current transaction and derived bank kin
     // The payload's `feeAmount` key is a field name, not a word (ADR 0140), so
     // an inflow whose text names nothing falls back to receipt.
     assert.equal(rows.rows[0]?.value_text, "receipt");
-    assert.equal(rows.rows[0]?.route_id, "yuanta/foreign-currency-deposit/kind-enrichment/v4/kind");
+    assert.equal(rows.rows[0]?.route_id, "yuanta/foreign-currency-deposit/kind-enrichment/v5/kind");
     const commits = await store.query<{ commit_sequence: number; commit_kind: string }>(
       "SELECT commit_sequence, commit_kind FROM canonical_commits ORDER BY commit_sequence",
     );
@@ -447,7 +447,7 @@ async function addCardStatement(
 }
 
 const cathayDeposit = { namespace: "cathay", stream: "domestic-deposit", accountType: "depository", institutionKey: "cathay" } as const;
-const cathayRoute = "cathay/domestic-deposit/automatic-enrichment/v1/kind";
+const cathayRoute = "cathay/domestic-deposit/automatic-enrichment/v2/kind";
 
 /** A transaction's current Kind, its route, and the statement field and revision its evidence names. */
 async function kindEvidence(fixture: StatementFixture, id: string) {

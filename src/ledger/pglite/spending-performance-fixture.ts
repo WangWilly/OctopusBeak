@@ -111,7 +111,7 @@ export async function createPGlitePairingPerformanceFixture(options: Readonly<{
       producer_version: string;
       taxonomy_id: string;
       taxonomy_version: string;
-    }>("SELECT route_id, producer_id, producer_version, taxonomy_id, taxonomy_version FROM automatic_enrichment_authority_routes WHERE field_name = 'kind' ORDER BY route_id LIMIT 1")).rows[0]!;
+    }>("SELECT route_id, producer_id, producer_version, taxonomy_id, taxonomy_version FROM automatic_enrichment_authority_routes WHERE field_name = 'kind' AND valid_from_commit_sequence = 1 AND valid_to_commit_sequence IS NULL ORDER BY route_id LIMIT 1")).rows[0]!;
     await store.exec(`
       INSERT INTO source_records(source_record_id, capture_id, source_subject_id, commit_id, record_kind, sequence_lexeme, provider_key, content_hash, occurrence_key, collision_key, description, payload_json)
         SELECT ${encodeId(ID_NAMESPACES.sourceRecord, "g")}, decode(repeat('05', 16), 'hex'), NULL, decode(repeat('01', 16), 'hex'), 'benchmark-bank', 'tx-' || g, 'tx-' || g, 'tx-hash-' || g, 'tx-' || g, 'tx-' || g, 'Benchmark purchase ' || g, '{}'

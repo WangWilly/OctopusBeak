@@ -204,9 +204,27 @@ async function setupFixture(options: Readonly<{
     [transactionOne, transactionRevisionOne, sourceCommit, transactionTwo, transactionRevisionTwo],
   );
   const route = (await store.query<{ route_id: string; producer_id: string; producer_version: string; taxonomy_id: string; taxonomy_version: string }>(
-    "SELECT route_id, producer_id, producer_version, taxonomy_id, taxonomy_version FROM automatic_enrichment_authority_routes WHERE field_name = 'kind' ORDER BY route_id LIMIT 1",
+    "SELECT route_id, producer_id, producer_version, taxonomy_id, taxonomy_version FROM automatic_enrichment_authority_routes WHERE field_name = 'kind' AND valid_from_commit_sequence = 1 AND valid_to_commit_sequence IS NULL ORDER BY route_id LIMIT 1",
   )).rows[0];
   assert.ok(route, "baseline must seed a kind enrichment route");
+  // The run that wrote the Kinds, which a historical read selects them from.
+  const kindRun = id(27);
+  await store.query(
+    `INSERT INTO enrichment_runs(
+       run_id, source_connection_id, identity_epoch_id, stream, producer_id, producer_version,
+       origin, rule_lineage, observed_at, commit_id, status, complete_scope
+     ) VALUES ($1, $2, $3, 'credit-card', $4, $5, 'derived', 'fixture/kind/v1', '2026-09-01T00:00:00Z', $6, 'complete', 1)`,
+    [kindRun, sourceConnection, epoch, route.producer_id, route.producer_version, sourceCommit],
+  );
+  await store.query(
+    `INSERT INTO enrichment_run_outputs(
+       output_id, run_id, transaction_id, field_name, output_state, origin, value_text,
+       route_id, source_record_id, provenance_json, assertion_id, commit_id
+     ) VALUES ($1, $2, $3, 'kind', 'supported', 'derived', 'purchase', $4, $5, '{}', $6, $7),
+              ($8, $2, $9, 'kind', 'supported', 'derived', 'purchase', $4, $10, '{}', $11, $7)`,
+    [id(28), kindRun, transactionOne, route.route_id, bankRecordOne, kindAssertionOne, sourceCommit,
+      id(29), transactionTwo, bankRecordTwo, kindAssertionTwo],
+  );
   await store.query(
     `INSERT INTO current_transaction_enrichment(
        transaction_id, field_name, assertion_id, value_text, origin,

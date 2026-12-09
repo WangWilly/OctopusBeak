@@ -124,6 +124,120 @@ const TAXONOMY_SEED_MIGRATIONS = [{
       ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'transfer', '["bank-rule"]'),
       ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'payment.bill', '["bank-rule"]')
     ON CONFLICT DO NOTHING;`,
+}, {
+  // Issue #601: a store installed before ADR 0171 cannot extend the published
+  // rows of bank v4 and Cathay v1, so bank v5 and Cathay v2 declare every
+  // evidence kind they write. Their Kind routes take over from the next commit,
+  // so one route per scope is active at every Canonical Knowledge Point.
+  id: "taxonomy-match-evidence-producer-versions-v1",
+  sql: `INSERT INTO enrichment_producer_versions(
+      producer_id, producer_version, taxonomy_id, taxonomy_version, confidence_threshold_basis_points
+    ) VALUES
+      ('cathay/domestic-deposit/automatic-enrichment', 'v2', 'transaction-taxonomy', 'v1', 7500),
+      ('bank/deposit-kind-enrichment', 'v5', 'transaction-taxonomy', 'v1', 7500)
+    ON CONFLICT DO NOTHING;
+    INSERT INTO taxonomy_producer_compatibility(
+      taxonomy_id, taxonomy_version, producer_id, producer_version, origin, field_name, output_code, evidence_kinds_json
+    ) VALUES
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'purchase', '["description","merchant","mcc","combined","bank-rule"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'cash.deposit', '["description","merchant","mcc","combined","bank-rule"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'transfer.internal', '["description","merchant","mcc","combined","bank-rule","own-account-number-counterpart"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'payment.credit_card', '["description","merchant","mcc","combined","bank-rule","credit-card-statement-relation","preview-credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'transfer.external', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'transfer.investment_contribution', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'transfer.investment_withdrawal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'payment.loan', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'cash.withdrawal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.employment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.employment.salary', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.employment.bonus', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.business', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.pension', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.government_benefit', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.rental', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.reward', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.dividend', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'income.investment_distribution', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'fee.bank', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'fee.card', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'fee.loan', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'fee.investment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'interest.earned', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'interest.charged', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'tax.payment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'tax.refund', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'loan.disbursement', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'investment.trade.buy', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'investment.trade.sell', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'refund', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'reversal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'receipt', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived', 'kind', 'transfer', '["bank-rule"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'purchase', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'transfer.internal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation","own-account-number","own-account-number-counterpart"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'transfer.external', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'transfer.investment_contribution', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'transfer.investment_withdrawal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'payment.credit_card', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation","preview-credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'payment.loan', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'cash.deposit', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'cash.withdrawal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.employment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.employment.salary', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.employment.bonus', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.business', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.pension', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.government_benefit', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.rental', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.reward', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.dividend', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'income.investment_distribution', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'fee.bank', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'fee.card', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'fee.loan', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'fee.investment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'interest.earned', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'interest.charged', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'tax.payment', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'tax.refund', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'loan.disbursement', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'investment.trade.buy', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'investment.trade.sell', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'refund', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'reversal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'receipt', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'transfer', '["bank-rule"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v5', 'derived', 'kind', 'payment.bill', '["bank-rule"]')
+    ON CONFLICT DO NOTHING;
+    UPDATE automatic_enrichment_authority_routes
+       SET valid_to_commit_sequence = (SELECT GREATEST(COALESCE(MAX(commit_sequence), 0) + 1, 2) FROM canonical_commits)
+     WHERE field_name = 'kind' AND valid_to_commit_sequence IS NULL
+       AND ((producer_id = 'bank/deposit-kind-enrichment' AND producer_version = 'v4')
+         OR (producer_id = 'cathay/domestic-deposit/automatic-enrichment' AND producer_version = 'v1'));
+    INSERT INTO automatic_enrichment_authority_routes(
+      route_id, subject_kind, field_name, scope_kind, scope_key, producer_id, producer_version,
+      origin_policy, taxonomy_id, taxonomy_version, valid_from_commit_sequence, valid_to_commit_sequence
+    )
+    SELECT route.route_id, 'transaction', 'kind', 'source_stream', route.scope_key, route.producer_id, route.producer_version,
+           route.origin_policy, 'transaction-taxonomy', 'v1', next_commit.sequence, NULL
+      FROM (VALUES
+        ('cathay/domestic-deposit/automatic-enrichment/v2/kind', 'cathay/domestic-deposit', 'cathay/domestic-deposit/automatic-enrichment', 'v2', 'derived'),
+        ('cathay/foreign-currency-deposit/kind-enrichment/v5/kind', 'cathay/foreign-currency-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('yuanta/domestic-deposit/kind-enrichment/v5/kind', 'yuanta/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('yuanta/foreign-currency-deposit/kind-enrichment/v5/kind', 'yuanta/foreign-currency-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('hncb/domestic-deposit/kind-enrichment/v5/kind', 'hncb/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('sinopac/domestic-deposit/kind-enrichment/v5/kind', 'sinopac/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('sinopac/foreign-currency-deposit/kind-enrichment/v5/kind', 'sinopac/foreign-currency-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('linebank/domestic-deposit/kind-enrichment/v5/kind', 'linebank/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('fubon/domestic-deposit/kind-enrichment/v5/kind', 'fubon/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('post/domestic-deposit/kind-enrichment/v5/kind', 'post/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('ctbc/domestic-deposit/kind-enrichment/v5/kind', 'ctbc/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived'),
+        ('tdcc/domestic-deposit/kind-enrichment/v5/kind', 'tdcc/domestic-deposit', 'bank/deposit-kind-enrichment', 'v5', 'derived')
+      ) AS route(route_id, scope_key, producer_id, producer_version, origin_policy)
+     CROSS JOIN (SELECT GREATEST(COALESCE(MAX(commit_sequence), 0) + 1, 2) AS sequence FROM canonical_commits) AS next_commit
+    ON CONFLICT DO NOTHING;`,
 }] as const;
 
 export function applyPgliteTaxonomySeed(store: PGliteStore): Promise<void> {

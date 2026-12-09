@@ -1,0 +1,63 @@
+{
+  "producerId": "credit-card/direction-enrichment",
+  "producerVersion": "v1",
+  "confidenceThresholdBasisPoints": 7500,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.card",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.reward",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.charged",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.credit_card",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "purchase",
+      "evidenceKinds": [
+        "direction"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "refund",
+      "evidenceKinds": [
+        "direction"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "reversal",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    }
+  ]
+}

@@ -9,8 +9,10 @@ import {
   BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
   BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
   BANK_TRANSACTION_KIND_ENRICHMENT_ROUTE_SCOPES,
+  bankKindEnrichmentRouteId,
   CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-  CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
+  CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
+  CATHAY_KIND_ENRICHMENT_ROUTE_ID,
   CREDIT_CARD_DIRECTION_ENRICHMENT_CONTRACT_VERSION,
   CREDIT_CARD_DIRECTION_ENRICHMENT_PRODUCER_ID,
   CREDIT_CARD_DIRECTION_ENRICHMENT_PRODUCER_VERSION,
@@ -137,10 +139,10 @@ function bankRoute(transaction: PGliteProjectionTransaction): {
   if (scope === "cathay/domestic-deposit") {
     return {
       producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-      producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
+      producerVersion: CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
       contractVersion: "cathay/domestic-deposit/v1",
       ruleLineage: `${BANK_TRANSACTION_KIND_ENRICHMENT_CONTRACT_VERSION}/cathay-classification`,
-      routeId: "cathay/domestic-deposit/automatic-enrichment/v1/kind",
+      routeId: CATHAY_KIND_ENRICHMENT_ROUTE_ID,
     };
   }
   if (!BANK_ROUTE_SCOPES.has(scope)) return null;
@@ -149,7 +151,7 @@ function bankRoute(transaction: PGliteProjectionTransaction): {
     producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
     contractVersion: BANK_TRANSACTION_KIND_ENRICHMENT_CONTRACT_VERSION,
     ruleLineage: `${BANK_TRANSACTION_KIND_ENRICHMENT_CONTRACT_VERSION}/classification`,
-    routeId: `${scope}/kind-enrichment/v4/kind`,
+    routeId: bankKindEnrichmentRouteId(scope),
   };
 }
 
@@ -321,9 +323,9 @@ function derivePGliteCathayDescriptionKind(
     sourceValue: transaction.description ?? "",
     contractVersion: "cathay/domestic-deposit/v1",
     producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
+    producerVersion: CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
     ruleLineage: "cathay/domestic-deposit/v1/description-taxonomy",
-    routeId: "cathay/domestic-deposit/automatic-enrichment/v1/kind",
+    routeId: CATHAY_KIND_ENRICHMENT_ROUTE_ID,
   };
 }
 

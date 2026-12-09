@@ -46,6 +46,9 @@ const KIND_REDERIVATIONS = [
   // Fubon's and HNCB's transfer and bill labels, such as 行動跨轉 or 繳費,
   // read transfer.external, transfer or payment.bill (ADR 0173).
   "kind-rederivation-fubon-hncb-labels-v1",
+  // Bank v5 and Cathay v2 write every derived deposit Kind, so each one is
+  // written again once under its new route, with the same value (issue #601).
+  "kind-rederivation-match-evidence-producer-versions-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

@@ -1,0 +1,187 @@
+{
+  "producerId": "einvoice/item-category-enrichment",
+  "producerVersion": "v1",
+  "confidenceThresholdBasisPoints": 10000,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "alcohol_and_tobacco",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "clothing_and_footwear",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "dining",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "education",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "food_and_groceries",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "gifts_and_donations",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "healthcare",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "household_goods_and_services",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "housing_and_utilities",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "information_and_communication",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "insurance",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "interest_and_fees",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "personal_and_family_care",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "recreation_sports_and_culture",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "taxes_and_government",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "transportation",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "travel",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "work_and_business",
+      "evidenceKinds": [
+        "item-name",
+        "seller-tax-id",
+        "seller-name"
+      ]
+    }
+  ]
+}

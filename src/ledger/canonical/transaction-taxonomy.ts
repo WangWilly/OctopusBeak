@@ -13,6 +13,13 @@ export const TRANSACTION_TAXONOMY_LOCALES = ["en", "zh-Hant"] as const;
 export const CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID =
   "cathay/domestic-deposit/automatic-enrichment" as const;
 export const CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION = "v1" as const;
+/**
+ * The Cathay producer version its derived Kinds are written under. v1 wrote
+ * match evidence that stores installed before ADR 0171 do not declare, and its
+ * published rows only take inserts, so v2 declares every evidence kind and
+ * takes over the Kind route (issue #601). Its other fields stay on v1.
+ */
+export const CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION = "v2" as const;
 export const CATHAY_AUTOMATIC_ENRICHMENT_CONTRACT_VERSION =
   "cathay/domestic-deposit/v1" as const;
 export const CATHAY_AUTOMATIC_ENRICHMENT_ROUTE_SCOPE =
@@ -46,7 +53,13 @@ export const CREDIT_CARD_DIRECTION_ENRICHMENT_ROUTE_SCOPES = [
  */
 export const BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID =
   "bank/deposit-kind-enrichment" as const;
-export const BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION = "v4" as const;
+/**
+ * v4 wrote match evidence that stores installed before ADR 0171 do not
+ * declare, and its published rows only take inserts, so v5 declares every
+ * evidence kind and takes over v4's routes (issue #601). A store keeps v4's rows.
+ */
+export const BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION = "v5" as const;
+export const BANK_TRANSACTION_KIND_ENRICHMENT_RETIRED_PRODUCER_VERSION = "v4" as const;
 export const BANK_TRANSACTION_KIND_ENRICHMENT_CONTRACT_VERSION =
   "bank/deposit-kind/v4" as const;
 export const BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS = [
@@ -549,6 +562,11 @@ const CATHAY_PRODUCER_VERSION = {
   confidenceThresholdBasisPoints: 7_500,
 } as const;
 
+const CATHAY_KIND_PRODUCER_VERSION = {
+  ...CATHAY_PRODUCER_VERSION,
+  producerVersion: CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
+} as const;
+
 const CREDIT_CARD_DIRECTION_PRODUCER_VERSION = {
   producerId: CREDIT_CARD_DIRECTION_ENRICHMENT_PRODUCER_ID,
   producerVersion: CREDIT_CARD_DIRECTION_ENRICHMENT_PRODUCER_VERSION,
@@ -559,6 +577,11 @@ const BANK_TRANSACTION_KIND_PRODUCER_VERSION = {
   producerId: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
   producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
   confidenceThresholdBasisPoints: 7_500,
+} as const;
+
+const BANK_TRANSACTION_KIND_RETIRED_PRODUCER_VERSION = {
+  ...BANK_TRANSACTION_KIND_PRODUCER_VERSION,
+  producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_RETIRED_PRODUCER_VERSION,
 } as const;
 
 const ACCOUNT_EVENT_KIND_PRODUCER_VERSION = {
@@ -638,34 +661,62 @@ const BANK_TRANSACTION_KIND_OUTPUT_CODES = [
   "receipt",
 ] as const;
 
-const BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
-  BANK_TRANSACTION_KIND_OUTPUT_CODES.map((outputCode) => ({
+/** The bank producer's Kind rows, the same for v4 and v5; only v5's reach every store. */
+const bankKindDerivedCompatibility = (producerVersion: string): readonly ProducerCompatibility[] => [
+  ...BANK_TRANSACTION_KIND_OUTPUT_CODES.map((outputCode) => ({
     producerId: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
-    producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
+    producerVersion,
     origin: "derived" as const,
     field: "kind" as const,
     outputCode,
     evidenceKinds: [
       ...BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS,
-      // Stores installed before ADR 0171 keep these rows without the added kinds: the table only takes inserts.
       ...(outputCode === "transfer.internal" ? [OWN_ACCOUNT_NUMBER_EVIDENCE_KIND, OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND] : []),
       ...(outputCode === "payment.credit_card" ? [PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND] : []),
     ],
-  }));
-
-// Fubon's and HNCB's transfer and bill labels (ADR 0173). Added outputs, so v4's published rows stay as they were.
-const BANK_LABEL_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
-  (["transfer", "payment.bill"] as const).map((outputCode) => ({
+  })),
+  // Fubon's and HNCB's transfer and bill labels (ADR 0173).
+  ...(["transfer", "payment.bill"] as const).map((outputCode) => ({
     producerId: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
-    producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
+    producerVersion,
     origin: "derived" as const,
     field: "kind" as const,
     outputCode,
     evidenceKinds: ["bank-rule"],
-  }));
+  })),
+];
 
-const CATHAY_BANK_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
-  BANK_TRANSACTION_KIND_OUTPUT_CODES.filter(
+const BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [
+  BANK_TRANSACTION_KIND_ENRICHMENT_RETIRED_PRODUCER_VERSION,
+  BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
+].flatMap(bankKindDerivedCompatibility);
+
+const CATHAY_DESCRIPTION_EVIDENCE_KINDS = ["description", "merchant", "mcc", "combined", "bank-rule"] as const;
+
+/**
+ * The Cathay producer's Kind rows. v1 left the canonical statement relation
+ * off `payment.credit_card` (issue #601); v2 declares it.
+ */
+const cathayKindDerivedCompatibility = (producerVersion: string): readonly ProducerCompatibility[] => [
+  ...([
+    ["purchase", CATHAY_DESCRIPTION_EVIDENCE_KINDS],
+    ["cash.deposit", CATHAY_DESCRIPTION_EVIDENCE_KINDS],
+    // A Cathay row is only ever a counterpart: no Cathay note contract names an account.
+    ["transfer.internal", [...CATHAY_DESCRIPTION_EVIDENCE_KINDS, OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND]],
+    ["payment.credit_card", [
+      ...CATHAY_DESCRIPTION_EVIDENCE_KINDS,
+      ...(producerVersion === CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION ? [] : ["credit-card-statement-relation"]),
+      PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND,
+    ]],
+  ] as const).map(([outputCode, evidenceKinds]) => ({
+    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
+    producerVersion,
+    origin: "derived" as const,
+    field: "kind" as const,
+    outputCode,
+    evidenceKinds: [...evidenceKinds],
+  })),
+  ...BANK_TRANSACTION_KIND_OUTPUT_CODES.filter(
     (outputCode) =>
       !new Set([
         "purchase",
@@ -675,22 +726,27 @@ const CATHAY_BANK_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
       ]).has(outputCode),
   ).map((outputCode) => ({
     producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
+    producerVersion,
     origin: "derived" as const,
     field: "kind" as const,
     outputCode,
     evidenceKinds: [...BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS],
-  }));
+  })),
+  // 網銀轉帳 does not say whose account the money went to.
+  {
+    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
+    producerVersion,
+    origin: "derived",
+    field: "kind",
+    outputCode: "transfer",
+    evidenceKinds: ["bank-rule"],
+  },
+];
 
-// 網銀轉帳 does not say whose account the money went to. An added output, so v1's published rows stay as they were.
-const CATHAY_LEDGER_LABEL_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [{
-  producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-  producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
-  origin: "derived",
-  field: "kind",
-  outputCode: "transfer",
-  evidenceKinds: ["bank-rule"],
-}];
+const CATHAY_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [
+  CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
+  CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
+].flatMap(cathayKindDerivedCompatibility);
 
 const CATHAY_SOURCE_COMPATIBILITY: readonly ProducerCompatibility[] = [
   ...KINDS.map((kind) => ({
@@ -720,39 +776,6 @@ const CATHAY_SOURCE_COMPATIBILITY: readonly ProducerCompatibility[] = [
 ];
 
 const CATHAY_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [
-  {
-    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
-    origin: "derived",
-    field: "kind",
-    outputCode: "purchase",
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule"],
-  },
-  {
-    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
-    origin: "derived",
-    field: "kind",
-    outputCode: "cash.deposit",
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule"],
-  },
-  {
-    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
-    origin: "derived",
-    field: "kind",
-    outputCode: "transfer.internal",
-    // A Cathay row is only ever a counterpart: no Cathay note contract names an account.
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule", OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND],
-  },
-  {
-    producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
-    producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
-    origin: "derived",
-    field: "kind",
-    outputCode: "payment.credit_card",
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule", PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND],
-  },
   ...["food_and_groceries", "dining", "transportation"].map((code) => ({
     producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
     producerVersion: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_VERSION,
@@ -856,18 +879,16 @@ const PRODUCER_COMPATIBILITY = [
   ...CATHAY_SOURCE_COMPATIBILITY,
   ...CATHAY_SOURCE_DISPLAY_COMPATIBILITY,
   ...CATHAY_DERIVED_COMPATIBILITY,
+  ...CATHAY_KIND_DERIVED_COMPATIBILITY,
   ...CREDIT_CARD_DIRECTION_DERIVED_COMPATIBILITY,
   ...BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY,
-  ...BANK_LABEL_KIND_DERIVED_COMPATIBILITY,
-  ...CATHAY_BANK_KIND_DERIVED_COMPATIBILITY,
-  ...CATHAY_LEDGER_LABEL_DERIVED_COMPATIBILITY,
   ...EINVOICE_ITEM_CATEGORY_DERIVED_COMPATIBILITY,
   ...ACCOUNT_EVENT_KIND_DERIVED_COMPATIBILITY,
   ...KIND_CATEGORY_DERIVED_COMPATIBILITY,
 ] as const;
 
 const AUTOMATIC_ROUTES: readonly AutomaticEnrichmentRouteDefinition[] = (
-  ["kind", "category", "counterparty_role", "counterparty_display"] as const
+  ["category", "counterparty_role", "counterparty_display"] as const
 ).map((field) => ({
   routeId: `cathay/domestic-deposit/automatic-enrichment/v1/${field}`,
   subjectKind: "transaction" as const,
@@ -879,6 +900,30 @@ const AUTOMATIC_ROUTES: readonly AutomaticEnrichmentRouteDefinition[] = (
   originPolicy: "source_or_derived" as const,
   validFromCommitSequence: 1,
 }));
+
+export const CATHAY_KIND_ENRICHMENT_ROUTE_ID =
+  `cathay/domestic-deposit/automatic-enrichment/${CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION}/kind` as const;
+
+/**
+ * Where a route that took over its scope from an earlier producer version
+ * starts in a fresh store: the earlier route keeps the first commit, a
+ * capture, and a derived Kind is only ever written in a later commit. In an
+ * existing store the taxonomy seed hands over at its next commit instead.
+ */
+const SUCCESSOR_ROUTE_VALID_FROM_COMMIT_SEQUENCE = 2;
+
+/** Only derived Kinds are written on Cathay rows; no source Kind reaches this route. */
+const CATHAY_KIND_ROUTE: AutomaticEnrichmentRouteDefinition = {
+  routeId: CATHAY_KIND_ENRICHMENT_ROUTE_ID,
+  subjectKind: "transaction",
+  field: "kind",
+  scopeKind: "source_stream",
+  scopeKey: CATHAY_AUTOMATIC_ENRICHMENT_ROUTE_SCOPE,
+  producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
+  producerVersion: CATHAY_KIND_ENRICHMENT_PRODUCER_VERSION,
+  originPolicy: "derived",
+  validFromCommitSequence: SUCCESSOR_ROUTE_VALID_FROM_COMMIT_SEQUENCE,
+};
 
 const CREDIT_CARD_DIRECTION_ROUTES: readonly AutomaticEnrichmentRouteDefinition[] =
   CREDIT_CARD_DIRECTION_ENRICHMENT_ROUTE_SCOPES.map((scopeKey) => ({
@@ -893,9 +938,12 @@ const CREDIT_CARD_DIRECTION_ROUTES: readonly AutomaticEnrichmentRouteDefinition[
     validFromCommitSequence: 1,
   }));
 
+export const bankKindEnrichmentRouteId = (scopeKey: string) =>
+  `${scopeKey}/kind-enrichment/${BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION}/kind`;
+
 const BANK_TRANSACTION_KIND_ROUTES: readonly AutomaticEnrichmentRouteDefinition[] =
   BANK_TRANSACTION_KIND_ENRICHMENT_ROUTE_SCOPES.map((scopeKey) => ({
-    routeId: `${scopeKey}/kind-enrichment/v4/kind`,
+    routeId: bankKindEnrichmentRouteId(scopeKey),
     subjectKind: "transaction" as const,
     field: "kind" as const,
     scopeKind: "source_stream" as const,
@@ -903,7 +951,7 @@ const BANK_TRANSACTION_KIND_ROUTES: readonly AutomaticEnrichmentRouteDefinition[
     producerId: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
     producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
     originPolicy: "derived" as const,
-    validFromCommitSequence: 1,
+    validFromCommitSequence: SUCCESSOR_ROUTE_VALID_FROM_COMMIT_SEQUENCE,
   }));
 
 const ACCOUNT_EVENT_KIND_ROUTES: readonly AutomaticEnrichmentRouteDefinition[] =
@@ -1022,13 +1070,16 @@ export const TRANSACTION_TAXONOMY_PACKAGE_V1: TransactionTaxonomyPackage = {
   producerCompatibility: PRODUCER_COMPATIBILITY,
   producerVersions: [
     CATHAY_PRODUCER_VERSION,
+    CATHAY_KIND_PRODUCER_VERSION,
     CREDIT_CARD_DIRECTION_PRODUCER_VERSION,
+    BANK_TRANSACTION_KIND_RETIRED_PRODUCER_VERSION,
     BANK_TRANSACTION_KIND_PRODUCER_VERSION,
     EINVOICE_ITEM_CATEGORY_PRODUCER_VERSION,
     ACCOUNT_EVENT_KIND_PRODUCER_VERSION,
     KIND_CATEGORY_PRODUCER_VERSION,
   ],
   automaticRoutes: [
+    CATHAY_KIND_ROUTE,
     ...AUTOMATIC_ROUTES,
     ...CREDIT_CARD_DIRECTION_ROUTES,
     ...BANK_TRANSACTION_KIND_ROUTES,

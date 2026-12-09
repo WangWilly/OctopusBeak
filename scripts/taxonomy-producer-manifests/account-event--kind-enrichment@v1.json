@@ -1,0 +1,71 @@
+{
+  "producerId": "account-event/kind-enrichment",
+  "producerVersion": "v1",
+  "confidenceThresholdBasisPoints": 10000,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.loan",
+      "evidenceKinds": [
+        "loan-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.dividend",
+      "evidenceKinds": [
+        "investment-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.charged",
+      "evidenceKinds": [
+        "loan-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.corporate_action",
+      "evidenceKinds": [
+        "investment-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.buy",
+      "evidenceKinds": [
+        "investment-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.sell",
+      "evidenceKinds": [
+        "investment-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "loan.disbursement",
+      "evidenceKinds": [
+        "loan-event"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.loan",
+      "evidenceKinds": [
+        "loan-event"
+      ]
+    }
+  ]
+}
