@@ -9,12 +9,14 @@ import {
   type CashFlowCategoryShare,
   type CashFlowClass,
   type CashFlowCurrencyTotals,
+  type CashFlowRule,
   type CashFlowTransaction,
 } from "../canonical/cash-flow-inclusion.ts";
 import {
   cashFlowTransferSuspension,
   linkedCashFlow,
   pairCashFlowTransfers,
+  type CashFlowTransferLink,
   type CashFlowTransferPairing,
   type CashFlowTransferTime,
   type LinkedSide,
@@ -30,12 +32,18 @@ import type { CanonicalSpendingCategorization, CanonicalSpendingTransaction } fr
 import { isPersonalCategoryCode } from "../canonical/personal-category-codes.ts";
 import { exactFromManualAmount } from "../../lib/manual-assets/manual-assets.ts";
 import { absoluteExact, compareExact, normalizeExact, sameCurrency, type ExactAmount, type ExactMoney } from "../../lib/shared-money/exact-money.ts";
-import { isCategoryApplicable } from "../canonical/transaction-taxonomy.ts";
-import { carriesCurrencyExchangeLabel } from "../canonical/transaction-kind-classifier.ts";
+import {
+  isCategoryApplicable,
+  OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND,
+  OWN_ACCOUNT_NUMBER_EVIDENCE_KIND,
+} from "../canonical/transaction-taxonomy.ts";
+import { carriesCurrencyExchangeLabel, WHOLE_DESCRIPTION_KINDS } from "../canonical/transaction-kind-classifier.ts";
+import { isCathayLedgerLabel } from "../canonical/cathay-description-classifier.ts";
+import { STATEMENT_FIGURE_EVIDENCE, type CreditCardStatementFigureMatch, type StatementFigureName } from "./enrichment.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { readMaicoinCashFlowIncome } from "./maicoin-cash-flow-income.ts";
 import { currentTransactionIdsByFinancialDate, querySpendingReport } from "./spending-facts.ts";
-import { byChunk, idString, ISO_DATE, type PGliteSpendingReader } from "./spending-sql.ts";
+import { byChunk, idString, ISO_DATE, nullableString, pgliteQuery, UUID, type PGliteSpendingReader } from "./spending-sql.ts";
 
 /**
  * The Cash flow inclusion query (PRD #456, issue #457): every canonical and
@@ -68,7 +76,57 @@ export type CashFlowTransactionDetails = Readonly<{
   account: CashFlowAccount;
   /** What the transaction detail may change; null for a Manual Account row, which its own page edits. */
   edit: CashFlowRowEdit | null;
+  /** Why no total counts the row (ADR 0172); null for a counted row, and for a canonical row of a read without details. */
+  exclusion: CashFlowExclusion | null;
 }>;
+
+/**
+ * What proved a Kind that Cash flow does not count, as the Kind's stored
+ * evidence names it. The three matches a person may reject (ADR 0172) are
+ * `statement-figure`, `account-number` and `account-number-counterpart`.
+ */
+export type KindEvidence =
+  /** The bank's own label for the row: the first part of its description, or a Cathay passbook label. */
+  | Readonly<{ basis: "bank-label"; label: string }>
+  /** The whole description, when a rule proved the Kind from all of it; a long digit run shows only its last four. */
+  | Readonly<{ basis: "bank-description"; description: string }>
+  /** Words anywhere in the description or the source record, not its label. */
+  | Readonly<{ basis: "description-words" }>
+  /** `month` is the Statement's `YYYY-MM`: its cycle end, or a Preview statement's closing date or cycle end. */
+  | Readonly<{ basis: "statement-figure"; institutionKey: string; month: string; figure: StatementFigureName; preview: boolean }>
+  /** The person's account that a complete account number in the row's note names. */
+  | Readonly<{ basis: "account-number"; account: CashFlowAccount }>
+  /** The account of the row whose note names this row's account and chose this row as its counterpart. */
+  | Readonly<{ basis: "account-number-counterpart"; account: CashFlowAccount }>
+  | Readonly<{ basis: "loan-repayment" }>
+  /** `outflow` moves money into an investment account, `inflow` out of one. */
+  | Readonly<{ basis: "investment-funding"; direction: "inflow" | "outflow" }>
+  /** The event a loan account recorded for the row. */
+  | Readonly<{ basis: "loan-event" }>
+  /** No evidence was stored, or what it names can no longer be read. */
+  | Readonly<{ basis: "unrecorded" }>;
+
+/**
+ * Why Cash flow leaves a row out of every total (ADR 0172): its Kind, a
+ * Cash-flow transfer link, its investment account, a Manual Account transfer,
+ * or one of the reasons a row stays unresolved.
+ */
+export type CashFlowExclusion =
+  | Readonly<{ cause: "kind"; evidence: KindEvidence }>
+  | Readonly<{ cause: "transfer-link"; origin: CashFlowTransferLink["origin"]["kind"]; counterpart: CashFlowAccount }>
+  | Readonly<{ cause: "investment-account" }>
+  | Readonly<{ cause: "manual-transfer" }>
+  /** No Kind, an unregistered one, or one such as `interest` that decides neither direction. */
+  | Readonly<{ cause: "kind-undecided" }>
+  /** A Kind that one direction counts and this row's direction contradicts, such as an outflow `income`. */
+  | Readonly<{ cause: "kind-against-direction" }>
+  /** A card inflow that is a refund by direction alone, with no relation or refund recognition behind it. */
+  | Readonly<{ cause: "unproven-refund" }>
+  /** MAX income with no TWD valuation (ADR 0146). */
+  | Readonly<{ cause: "income-unvalued" }>;
+
+/** The part of a row's exclusion its own class decides, before a link applies or its Kind's evidence is read. */
+type OwnExclusion = Exclude<CashFlowExclusion, Readonly<{ cause: "kind" | "transfer-link" }>> | Readonly<{ cause: "kind" }> | null;
 
 /** The transaction's own Current categorization, which a refund's inherited categories never replace here. */
 export type CashFlowRowCategorization =
@@ -167,15 +225,19 @@ function counted(transaction: CanonicalSpendingTransaction): boolean {
     && transaction.economicStatus !== "canceled";
 }
 
+/** The evidence the Kind enrichment recorded for a transaction's current Kind, as it stored it. */
+type KindSource = Readonly<{ evidenceKind: string; sourceField: string | null; sourceValue: string | null }>;
+
 /**
- * The `evidenceKind` the Kind enrichment recorded for each transaction, when
- * it recorded one. The run that wrote a Kind is read from its provenance, so
- * its one output is found by key: a transaction keeps an output for every run
- * that ever looked at it, and reading them by transaction scans them all.
+ * The evidence the Kind enrichment recorded for each transaction, when it
+ * recorded one. The run that wrote a Kind is read from its provenance, so its
+ * one output is found by key: a transaction keeps an output for every run that
+ * ever looked at it, and reading them by transaction scans them all.
  */
-async function kindEvidence(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
-  const found = await byChunk<{ transaction_id: unknown; evidence_kind: unknown }>(reader, transactionIds, (placeholders) =>
-    `SELECT enrichment.transaction_id, (output.provenance_json::jsonb)->>'evidenceKind' AS evidence_kind
+async function kindSources(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, KindSource>> {
+  const found = await byChunk<{ transaction_id: unknown; evidence_kind: unknown; source_field: unknown; source_value_text: unknown }>(reader, transactionIds, (placeholders) =>
+    `SELECT enrichment.transaction_id, (output.provenance_json::jsonb)->>'evidenceKind' AS evidence_kind,
+            output.source_field, output.source_value_text
        FROM current_transaction_enrichment enrichment
        JOIN assertion_provenance provenance
          ON provenance.assertion_id = enrichment.assertion_id
@@ -187,8 +249,218 @@ async function kindEvidence(reader: PGliteSpendingReader, transactionIds: readon
         AND output.assertion_id = enrichment.assertion_id
       WHERE enrichment.field_name = 'kind'
         AND enrichment.transaction_id IN (${placeholders})`);
-  return new Map(found.filter((row) => typeof row.evidence_kind === "string")
-    .map((row) => [idString(row.transaction_id, "Kind transaction"), row.evidence_kind as string]));
+  return new Map(found.filter((row) => typeof row.evidence_kind === "string").map((row) => [
+    idString(row.transaction_id, "Kind transaction"),
+    { evidenceKind: row.evidence_kind as string, sourceField: nullableString(row.source_field), sourceValue: nullableString(row.source_value_text) },
+  ]));
+}
+
+/** What a Kind's stored evidence names, before the rows it points at are read. */
+type StoredKindEvidence =
+  | Exclude<KindEvidence, Readonly<{ basis: "statement-figure" | "account-number" | "account-number-counterpart" }>>
+  | Readonly<{ basis: "statement-figure"; origin: "canonical"; revisionId: string; figure: StatementFigureName }>
+  | Readonly<{ basis: "statement-figure"; origin: "preview"; previewAccountId: string; statementKey: string; figure: StatementFigureName }>
+  | Readonly<{ basis: "account-number"; accountId: string }>
+  | Readonly<{ basis: "account-number-counterpart"; transactionId: string }>;
+
+const UNRECORDED: Readonly<{ basis: "unrecorded" }> = Object.freeze({ basis: "unrecorded" });
+
+/** The figure a Statement match's source field records, by evidence kind. */
+const STATEMENT_FIGURE_OF: ReadonlyMap<string, Readonly<{ origin: CreditCardStatementFigureMatch["origin"]; figure: StatementFigureName }>> = new Map(
+  (Object.entries(STATEMENT_FIGURE_EVIDENCE) as [CreditCardStatementFigureMatch["origin"], (typeof STATEMENT_FIGURE_EVIDENCE)[keyof typeof STATEMENT_FIGURE_EVIDENCE]][])
+    .flatMap(([origin, evidence]) => (Object.entries(evidence.sourceFields) as [StatementFigureName, string][])
+      .map(([figure, sourceField]) => [`${evidence.evidenceKind}|${sourceField}`, { origin, figure }] as const)),
+);
+
+/** A bank label as the bank wrote it: the description's first `·` part, without a statement's Debit or Credit marker. */
+function shownBankLabel(description: string): string {
+  return (description.split("·", 1)[0] ?? "").trim().replace(/^(?:debit|credit)\s*/iu, "");
+}
+
+const storedId = (value: string): string | null => UUID.test(value) ? value.toLowerCase() : null;
+
+/**
+ * What a bank rule read. A label is shown only from the description's own
+ * field: a rule that read the source record instead matched words, not the
+ * bank's label. Cathay's producer records its description match as
+ * `description`, and only a whole passbook label there is a label.
+ */
+function bankRuleEvidence(sourceField: string | null, description: string, kind: string | null): StoredKindEvidence {
+  if (sourceField === "description")
+    return isCathayLedgerLabel(description) ? { basis: "bank-label", label: description.trim() } : { basis: "description-words" };
+  if (sourceField !== "source_description") return { basis: "description-words" };
+  if (kind !== null && WHOLE_DESCRIPTION_KINDS.has(kind) && description.trim() !== "")
+    return { basis: "bank-description", description: maskAccountNumbers(description.trim()) };
+  const label = maskAccountNumbers(shownBankLabel(description));
+  return label === "" ? { basis: "description-words" } : { basis: "bank-label", label };
+}
+
+/** A description with each run of eight or more digits, which may be an account number, cut to its last four. */
+function maskAccountNumbers(text: string): string {
+  return text.replace(/\d{8,}/gu, (digits) => `****${lastFour(digits)}`);
+}
+
+/** Parse the stored evidence of a transaction's current Kind, `kind`. */
+function parseKindEvidence({ evidenceKind, sourceField, sourceValue }: KindSource, kind: string | null): StoredKindEvidence {
+  const value = sourceValue ?? "";
+  switch (evidenceKind) {
+    case "bank-rule":
+      return bankRuleEvidence(sourceField, value, kind);
+    case "loan-relation":
+      return { basis: "loan-repayment" };
+    case "investment-relation":
+      return value === "inflow" || value === "outflow" ? { basis: "investment-funding", direction: value } : UNRECORDED;
+    case "loan-event":
+      return { basis: "loan-event" };
+    case OWN_ACCOUNT_NUMBER_EVIDENCE_KIND: {
+      const accountId = storedId(value);
+      return accountId === null ? UNRECORDED : { basis: "account-number", accountId };
+    }
+    case OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND: {
+      const transactionId = storedId(value);
+      return transactionId === null ? UNRECORDED : { basis: "account-number-counterpart", transactionId };
+    }
+  }
+  const statement = STATEMENT_FIGURE_OF.get(`${evidenceKind}|${sourceField}`);
+  if (statement?.origin === "canonical") {
+    const revisionId = storedId(value);
+    return revisionId === null ? UNRECORDED : { basis: "statement-figure", origin: "canonical", revisionId, figure: statement.figure };
+  }
+  if (statement?.origin === "preview") {
+    const slash = value.indexOf("/");
+    return slash <= 0
+      ? UNRECORDED
+      : { basis: "statement-figure", origin: "preview", previewAccountId: value.slice(0, slash), statementKey: value.slice(slash + 1), figure: statement.figure };
+  }
+  return UNRECORDED;
+}
+
+type StatementNaming = Readonly<{ institutionKey: string; month: string }>;
+
+/** The card Institution and month of each canonical Statement revision. */
+async function canonicalStatements(reader: PGliteSpendingReader, revisionIds: readonly string[]): Promise<ReadonlyMap<string, StatementNaming>> {
+  const found = await byChunk<{ statement_revision_id: unknown; institution_key: unknown; cycle_end: unknown }>(reader, revisionIds, (placeholders) =>
+    `SELECT revision.statement_revision_id, account.institution_key, revision.cycle_end
+       FROM canonical_credit_card_statement_revisions revision
+       JOIN canonical_credit_card_statements statement ON statement.statement_id = revision.statement_id
+       JOIN financial_accounts account ON account.account_id = statement.account_id
+      WHERE revision.statement_revision_id IN (${placeholders})`);
+  return new Map(found.map((row) => [
+    idString(row.statement_revision_id, "Credit-card statement revision"),
+    { institutionKey: String(row.institution_key), month: String(row.cycle_end).slice(0, 7) },
+  ]));
+}
+
+const previewStatementKey = (previewAccountId: string, statementKey: string) => `${previewAccountId}/${statementKey}`;
+
+/**
+ * The card Institution and closing month of each Preview statement. A ledger
+ * without the Preview tables has none to name.
+ */
+async function previewStatements(reader: PGliteSpendingReader, previewAccountIds: readonly string[]): Promise<ReadonlyMap<string, StatementNaming>> {
+  if (previewAccountIds.length === 0) return new Map();
+  const present = await pgliteQuery<{ table_name: string }>(reader,
+    `SELECT table_name FROM information_schema.tables
+      WHERE table_schema = current_schema() AND table_name IN ('preview_credit_statements', 'preview_credit_accounts')`);
+  if (present.rows.length < 2) return new Map();
+  const found = await pgliteQuery<{ preview_account_id: string; statement_key: string; institution_key: string; closing: string | null }>(reader,
+    `SELECT statement.preview_account_id, statement.statement_key, account.institution_key,
+            COALESCE(statement.closing_date, statement.cycle_end) AS closing
+       FROM preview_credit_statements statement
+       JOIN preview_credit_accounts account ON account.preview_account_id = statement.preview_account_id
+      WHERE statement.preview_account_id IN (${previewAccountIds.map(() => "?").join(",")})`,
+    previewAccountIds);
+  return new Map(found.rows.filter((row) => row.closing !== null).map((row) => [
+    previewStatementKey(row.preview_account_id, row.statement_key),
+    { institutionKey: row.institution_key, month: row.closing!.slice(0, 7) },
+  ]));
+}
+
+type AccountRow = { account_id: unknown; institution_key: unknown; stream: unknown; account_no: unknown };
+
+function canonicalAccount(row: AccountRow): CashFlowAccount {
+  return {
+    id: idString(row.account_id, "Account"),
+    source: "canonical",
+    institutionKey: nullableString(row.institution_key),
+    stream: nullableString(row.stream),
+    mask: lastFour(nullableString(row.account_no)),
+    name: null,
+  };
+}
+
+/** Each account by id. */
+async function accountsById(reader: PGliteSpendingReader, accountIds: readonly string[]): Promise<ReadonlyMap<string, CashFlowAccount>> {
+  const found = await byChunk<AccountRow>(reader, accountIds, (placeholders) =>
+    `SELECT account_id, institution_key, stream, account_no FROM financial_accounts WHERE account_id IN (${placeholders})`);
+  return new Map(found.map((row) => [idString(row.account_id, "Account"), canonicalAccount(row)]));
+}
+
+/** The account of each transaction, by transaction id. */
+async function accountsByTransaction(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, CashFlowAccount>> {
+  const found = await byChunk<AccountRow & { transaction_id: unknown }>(reader, transactionIds, (placeholders) =>
+    `SELECT transaction_row.transaction_id, account.account_id, account.institution_key, account.stream, account.account_no
+       FROM financial_transactions transaction_row
+       JOIN financial_accounts account ON account.account_id = transaction_row.account_id
+      WHERE transaction_row.transaction_id IN (${placeholders})`);
+  return new Map(found.map((row) => [idString(row.transaction_id, "Transaction"), canonicalAccount(row)]));
+}
+
+/**
+ * The evidence behind each transaction's current Kind, with the Statement or
+ * account it names read once per kind of reference. Evidence whose reference
+ * is gone reads as unrecorded.
+ */
+async function readKindEvidence(reader: PGliteSpendingReader, rows: readonly DatedCashFlowTransaction[]): Promise<ReadonlyMap<string, KindEvidence>> {
+  const stored = new Map(rows.map((row) => [row.transactionId, row.kindSource === null ? UNRECORDED : parseKindEvidence(row.kindSource, row.spending.kind)]));
+  const all = [...stored.values()];
+  const distinct = (values: readonly string[]) => [...new Set(values)];
+  const canonical = await canonicalStatements(reader, distinct(all.flatMap((entry) =>
+    entry.basis === "statement-figure" && entry.origin === "canonical" ? [entry.revisionId] : [])));
+  const preview = await previewStatements(reader, distinct(all.flatMap((entry) =>
+    entry.basis === "statement-figure" && entry.origin === "preview" ? [entry.previewAccountId] : [])));
+  const named = await accountsById(reader, distinct(all.flatMap((entry) => entry.basis === "account-number" ? [entry.accountId] : [])));
+  const naming = await accountsByTransaction(reader, distinct(all.flatMap((entry) =>
+    entry.basis === "account-number-counterpart" ? [entry.transactionId] : [])));
+  const resolve = (entry: StoredKindEvidence): KindEvidence => {
+    switch (entry.basis) {
+      case "statement-figure": {
+        const statement = entry.origin === "canonical"
+          ? canonical.get(entry.revisionId)
+          : preview.get(previewStatementKey(entry.previewAccountId, entry.statementKey));
+        return statement ? { basis: "statement-figure", ...statement, figure: entry.figure, preview: entry.origin === "preview" } : UNRECORDED;
+      }
+      case "account-number": {
+        const account = named.get(entry.accountId);
+        return account ? { basis: "account-number", account } : UNRECORDED;
+      }
+      case "account-number-counterpart": {
+        const account = naming.get(entry.transactionId);
+        return account ? { basis: "account-number-counterpart", account } : UNRECORDED;
+      }
+      default:
+        return entry;
+    }
+  };
+  return new Map([...stored].map(([id, entry]) => [id, resolve(entry)]));
+}
+
+/**
+ * Why a row is out of every total: a link that takes a counted row out names
+ * the link, and otherwise the row's own exclusion stands, with its Kind's
+ * evidence when the Kind decided it.
+ */
+function rowExclusion(
+  own: OwnExclusion,
+  cashFlow: CashFlowClass,
+  link: Readonly<{ origin: CashFlowTransferLink["origin"]["kind"]; counterpart: CashFlowAccount }> | null,
+  evidence: KindEvidence | undefined,
+): CashFlowExclusion | null {
+  if (cashFlow.class !== "not_counted" && cashFlow.class !== "unresolved") return null;
+  if (own?.cause === "kind") return { cause: "kind", evidence: evidence ?? UNRECORDED };
+  // A link takes out only a row that its own class counts or leaves unresolved.
+  if (link !== null && cashFlow.class === "not_counted" && own?.cause !== "investment-account") return { cause: "transfer-link", ...link };
+  return own;
 }
 
 /**
@@ -343,20 +615,30 @@ function categorizable(kind: string | null): boolean {
   return kind !== null && isCategoryApplicable("dining", kind);
 }
 
-function canonicalDetails(transaction: CanonicalSpendingTransaction, time: RowTime, facts: CanonicalFacts | undefined): CashFlowTransactionDetails {
+function transactionAccount(transaction: CanonicalSpendingTransaction): CashFlowAccount {
+  return {
+    id: transaction.accountId,
+    source: "canonical",
+    institutionKey: transaction.institutionKey,
+    stream: transaction.stream,
+    mask: lastFour(transaction.accountNumber),
+    name: null,
+  };
+}
+
+function canonicalDetails(
+  transaction: CanonicalSpendingTransaction,
+  time: RowTime,
+  facts: CanonicalFacts | undefined,
+  exclusion: CashFlowExclusion | null,
+): CashFlowTransactionDetails {
   return {
     description: transaction.description?.trim() || null,
     counterparty: facts?.counterparty ?? null,
     note: facts?.note ?? null,
     time: time.shown,
-    account: {
-      id: transaction.accountId,
-      source: "canonical",
-      institutionKey: transaction.institutionKey,
-      stream: transaction.stream,
-      mask: lastFour(transaction.accountNumber),
-      name: null,
-    },
+    account: transactionAccount(transaction),
+    exclusion,
     edit: {
       purchaseId: facts?.linkEventId ? `link:${facts.linkEventId}` : `transaction:${transaction.transactionId}`,
       categorizable: categorizable(transaction.kind),
@@ -385,6 +667,8 @@ type DatedCashFlowTransaction = CashFlowTransaction & Readonly<{
   effectiveOn: string;
   time: RowTime;
   spending: CanonicalSpendingTransaction;
+  kindSource: KindSource | null;
+  exclusion: OwnExclusion;
 }>;
 
 const linkedSide = (side: DatedCashFlowTransaction): LinkedSide => ({ ...side, stream: side.spending.stream });
@@ -396,11 +680,11 @@ async function canonicalTransactions(
 ): Promise<DatedCashFlowTransaction[]> {
   const report = await querySpendingReport(reader, "current", knowledgeAt, null, request);
   const counting = report.transactions.filter(counted);
-  const evidenceOf = await kindEvidence(reader, counting.map((transaction) => transaction.transactionId));
+  const sourceOf = await kindSources(reader, counting.map((transaction) => transaction.transactionId));
   const included = counting.map((transaction) => {
     const flowDirection = direction(transaction.direction);
     const amount = { ...absoluteExact(transaction.amount), currency: transaction.amount.currency };
-    const evidence = evidenceOf.get(transaction.transactionId) ?? null;
+    const evidence = sourceOf.get(transaction.transactionId)?.evidenceKind ?? null;
     return { transaction, flowDirection, amount, evidence, rule: cashFlowRule(transaction.kind, flowDirection, transaction.stream) };
   });
   const incomeOf = await readMaicoinCashFlowIncome(reader, included
@@ -446,8 +730,22 @@ async function canonicalTransactions(
         : unproven.has(transaction.transactionId)
         ? { class: "unresolved" as const }
         : cashFlowClass(rule, amount, inherited ?? own ?? unclassified(amount), inherited ? originalId! : null),
+      kindSource: sourceOf.get(transaction.transactionId) ?? null,
+      exclusion: income ? (income.value ? null : { cause: "income-unvalued" as const })
+        : unproven.has(transaction.transactionId)
+        ? { cause: "unproven-refund" as const }
+        : ruleExclusion(rule, transaction.kind, flowDirection, transaction.stream),
     };
   });
+}
+
+/** Why a Kind rule leaves a row out, or null when the rule counts it. */
+function ruleExclusion(rule: CashFlowRule, kind: string | null, flowDirection: "inflow" | "outflow", stream: string | null): OwnExclusion {
+  if (rule.class === "not_counted")
+    return stream !== null && INVESTMENT_ACCOUNT_STREAMS.has(stream) ? { cause: "investment-account" } : { cause: "kind" };
+  if (rule.class !== "unresolved") return null;
+  const opposite = flowDirection === "inflow" ? "outflow" : "inflow";
+  return cashFlowRule(kind, opposite, stream).class === "unresolved" ? { cause: "kind-undecided" } : { cause: "kind-against-direction" };
 }
 
 type ManualRow = Readonly<{
@@ -474,6 +772,9 @@ async function manualTransactions(reader: PGliteSpendingReader, request: CashFlo
     const flowDirection = row.kind === "purchase" || row.direction === "out" ? "outflow" : "inflow";
     const amount = { ...exactFromManualAmount(row.amount), currency: row.currency };
     const category = isPersonalCategoryCode(row.personal_category) ? row.personal_category : null;
+    const rule = cashFlowRule(row.kind === "transfer" ? "transfer.internal" : row.kind, flowDirection);
+    // A Manual Account's only Kind that Cash flow leaves out is the transfer the person entered.
+    const exclusion = ruleExclusion(rule, row.kind, flowDirection, null);
     return {
       transactionId: row.transaction_id,
       source: "manual" as const,
@@ -483,7 +784,7 @@ async function manualTransactions(reader: PGliteSpendingReader, request: CashFlo
       direction: flowDirection,
       kind: { code: row.kind, basis: "evidence" as const },
       exchangeLabel: false,
-      cashFlow: cashFlowClass(cashFlowRule(row.kind === "transfer" ? "transfer.internal" : row.kind, flowDirection), amount, [categoryShare(category, amount)], null),
+      cashFlow: cashFlowClass(rule, amount, [categoryShare(category, amount)], null),
       details: {
         description: null,
         counterparty: null,
@@ -491,6 +792,7 @@ async function manualTransactions(reader: PGliteSpendingReader, request: CashFlo
         time: null,
         account: { id: row.account_id, source: "manual" as const, institutionKey: null, stream: null, mask: null, name: row.account_name },
         edit: null,
+        exclusion: exclusion?.cause === "kind" ? { cause: "manual-transfer" as const } : exclusion,
       },
     };
   });
@@ -604,6 +906,37 @@ export async function readPGliteCashFlowTransfers(
   return { sides, focus, pairing: pairCashFlowTransfers(pairingSides, stored, history), history };
 }
 
+/** A current link that applies to a row: its id, the row's counterpart, and how the link was made. */
+type AppliedLink = Readonly<{ linkId: string; counterpart: string; origin: CashFlowTransferLink["origin"]["kind"] }>;
+
+/** The rows whose own Kind leaves them out, whose evidence the detail names. */
+const kindExcluded = (rows: readonly DatedCashFlowTransaction[]) => rows.filter((side) => side.exclusion?.cause === "kind");
+
+/**
+ * A canonical row as a list shows it: its class once its current link
+ * applies, and its details. `evidence` is null for a read without details,
+ * whose rows then name no exclusion.
+ */
+function presentedRow(
+  { effectiveOn: _effectiveOn, spending, time, kindSource: _kindSource, exclusion: own, ...side }: DatedCashFlowTransaction,
+  link: AppliedLink | undefined,
+  sides: ReadonlyMap<string, DatedCashFlowTransaction>,
+  facts: CanonicalFacts | undefined,
+  evidence: ReadonlyMap<string, KindEvidence> | null,
+): CashFlowReportTransaction {
+  const counterpart = link ? sides.get(link.counterpart) : undefined;
+  const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
+  const cashFlow = linked?.cashFlow ?? side.cashFlow;
+  const applied = link && counterpart ? { origin: link.origin, counterpart: transactionAccount(counterpart.spending) } : null;
+  const exclusion = evidence === null ? null : rowExclusion(own, cashFlow, applied, evidence.get(side.transactionId));
+  return {
+    ...side,
+    details: canonicalDetails(spending, time, facts, exclusion),
+    cashFlow,
+    transferLinkId: linked?.paired ? link!.linkId : null,
+  };
+}
+
 /** A row a search reads outside one period; `periodDate` is the date the period filter compares. */
 export type CashFlowSearchRow = Omit<CashFlowReportTransaction, "transferLinkId"> & Readonly<{
   periodDate: string;
@@ -629,28 +962,20 @@ export async function readPGliteCashFlowSearchRows(
   const wanted = new Set(transactionIds);
   const sideIds = [...new Set([...transactionIds, ...stored.flatMap((link) => [link.outflowTransactionId, link.inflowTransactionId])])];
   const sides = new Map((await canonicalTransactionsById(reader, knowledgeAt, sideIds)).map((side) => [side.transactionId, side]));
-  const linkOf = new Map<string, { linkId: string; counterpart: string }>();
+  const linkOf = new Map<string, AppliedLink>();
   for (const link of stored) {
     if (cashFlowTransferSuspension(link, sides) !== null) continue;
     const linkId = transferLinkId(link);
-    linkOf.set(link.outflowTransactionId, { linkId, counterpart: link.inflowTransactionId });
-    linkOf.set(link.inflowTransactionId, { linkId, counterpart: link.outflowTransactionId });
+    linkOf.set(link.outflowTransactionId, { linkId, counterpart: link.inflowTransactionId, origin: link.origin.kind });
+    linkOf.set(link.inflowTransactionId, { linkId, counterpart: link.outflowTransactionId, origin: link.origin.kind });
   }
   const focus = [...sides.values()].filter((side) => wanted.has(side.transactionId));
   const factsOf = await canonicalFacts(reader, knowledgeAt, focus.map((side) => side.spending));
-  const canonical = focus.map(({ effectiveOn, spending, time, ...side }): CashFlowSearchRow => {
-    const details = canonicalDetails(spending, time, factsOf.get(side.transactionId));
-    const link = linkOf.get(side.transactionId);
-    const counterpart = link ? sides.get(link.counterpart) : undefined;
-    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
-    return {
-      ...side,
-      details,
-      periodDate: effectiveOn,
-      cashFlow: linked?.cashFlow ?? side.cashFlow,
-      transferLinkId: linked?.paired ? link!.linkId : null,
-    };
-  });
+  const evidenceOf = await readKindEvidence(reader, kindExcluded(focus));
+  const canonical = focus.map((side): CashFlowSearchRow => ({
+    ...presentedRow(side, linkOf.get(side.transactionId), sides, factsOf.get(side.transactionId), evidenceOf),
+    periodDate: side.effectiveOn,
+  }));
   const manual = (await manualTransactions(reader, { startDate: FIRST_DATE, endDate: LAST_DATE }))
     .map((row) => ({ ...row, periodDate: row.date, transferLinkId: null }));
   return [...canonical, ...manual];
@@ -678,25 +1003,21 @@ export async function readPGliteCashFlow(
     suspended: pairing.suspended.filter(touches),
     candidates: pairing.candidates.filter(touches),
   };
-  const linkOf = new Map(transfers.links.flatMap((link) => [
-    [link.outflowTransactionId, { linkId: link.linkId, counterpart: link.inflowTransactionId }],
-    [link.inflowTransactionId, { linkId: link.linkId, counterpart: link.outflowTransactionId }],
+  const linkOf = new Map<string, AppliedLink>(transfers.links.flatMap((link) => [
+    [link.outflowTransactionId, { linkId: link.linkId, counterpart: link.inflowTransactionId, origin: link.origin.kind }],
+    [link.inflowTransactionId, { linkId: link.linkId, counterpart: link.outflowTransactionId, origin: link.origin.kind }],
   ] as const));
   const sideIds = [...new Set([...transfers.links, ...transfers.suspended, ...transfers.candidates]
     .flatMap((pair) => [pair.outflowTransactionId, pair.inflowTransactionId]))].filter((id) => sides.has(id));
   const farSides = sideIds.filter((id) => !shown.has(id)).map((id) => sides.get(id)!);
   // Only the rows in the range and the transfer sides are shown, so only they read their details.
+  const detailed = options.details === false ? [] : [...focus, ...farSides];
   const factsOf = options.details === false
     ? new Map<string, CanonicalFacts>()
-    : await canonicalFacts(reader, knowledgeAt, [...focus, ...farSides].map((side) => side.spending));
-  const listRow = ({ effectiveOn: _effectiveOn, spending, time, ...side }: DatedCashFlowTransaction): CashFlowReportTransaction => {
-    const details = canonicalDetails(spending, time, factsOf.get(side.transactionId));
-    const link = linkOf.get(side.transactionId);
-    if (!link) return { ...side, details, transferLinkId: null };
-    const counterpart = sides.get(link.counterpart);
-    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
-    return { ...side, details, cashFlow: linked?.cashFlow ?? side.cashFlow, transferLinkId: linked?.paired ? link.linkId : null };
-  };
+    : await canonicalFacts(reader, knowledgeAt, detailed.map((side) => side.spending));
+  const evidenceOf = options.details === false ? null : await readKindEvidence(reader, kindExcluded(detailed));
+  const listRow = (side: DatedCashFlowTransaction): CashFlowReportTransaction =>
+    presentedRow(side, linkOf.get(side.transactionId), sides, factsOf.get(side.transactionId), evidenceOf);
   const canonical = focus.map(listRow);
   const transferSides = sideIds.map((id) => {
     const side = sides.get(id)!;

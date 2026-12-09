@@ -68,14 +68,14 @@ export type CreditCardStatementFigureMatch =
   | Readonly<{ origin: "canonical"; revisionId: string; figure: StatementFigureName }>
   | Readonly<{ origin: "preview"; previewAccountId: string; statementKey: string; figure: StatementFigureName }>;
 
-type StatementFigureName = "total" | "minimum";
+export type StatementFigureName = "total" | "minimum";
 
 /**
  * What each origin's match records as the Kind's evidence. A Preview match
  * also extends the rule lineage, so a refresh rewrites a Kind whose evidence
  * moved between a canonical and a Preview statement.
  */
-const STATEMENT_FIGURE_EVIDENCE = {
+export const STATEMENT_FIGURE_EVIDENCE = {
   canonical: {
     evidenceKind: "credit-card-statement-relation",
     sourceFields: { total: "canonical_credit_card_statement_revision", minimum: "canonical_credit_card_statement_revision.minimum" },

@@ -83,6 +83,15 @@ const feeKind = (text: string) =>
     : /信用卡|卡片|card/iu.test(text) ? "fee.card"
     : "fee.bank";
 
+/**
+ * The Kinds a `source_description` rule proves from the whole description,
+ * not its label: Fubon's card-bill payment line, Yuanta's fund subscription
+ * debit, and a card issuer's payment credit. Every other `source_description`
+ * rule reads the label alone. A new whole-description rule belongs here, so
+ * the transaction detail shows the text that proved its Kind.
+ */
+export const WHOLE_DESCRIPTION_KINDS: ReadonlySet<string> = new Set(["payment.credit_card", "investment.trade.buy"]);
+
 export function classifyBankTransactionKind(input: TransactionKindClassifierInput): Readonly<{
   value: string;
   evidenceKind: "bank-rule";

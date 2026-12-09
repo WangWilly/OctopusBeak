@@ -11,7 +11,7 @@
   import { displaysAsZero } from "$lib/shared-money/money.ts";
   import { NOTE_MAX_LENGTH, normalizeTagLabel, noteProblem, noteText, tagLabelProblem } from "$lib/financial/transaction-detail.ts";
   import { cashFlowDirection, type CashFlowRow, type CashFlowUserTag } from "../model.ts";
-  import { accountLabel, rowCategoryText, rowTitle, signedAmount } from "../display.ts";
+  import { accountLabel, exclusionText, rowCategoryText, rowTitle, signedAmount } from "../display.ts";
   import CashFlowAccountMark from "./CashFlowAccountMark.svelte";
   import {
     allocationDraftState,
@@ -179,6 +179,9 @@
           <span class="tag-line">{#each edit.tags as tag (tag.tagId)}<span class="chip small">#{tag.label}</span>{/each}</span>
         {/if}
       </div>
+      {#if row.details.exclusion}
+        <p class="muted exclusion" data-detail-exclusion={row.details.exclusion.cause}>{exclusionText($t, row.details.exclusion)}</p>
+      {/if}
     </header>
 
     {#if !edit}
@@ -380,6 +383,10 @@
     display: grid;
     justify-items: end;
     gap: 4px;
+  }
+
+  .exclusion {
+    grid-column: 2 / -1;
   }
 
   .money {

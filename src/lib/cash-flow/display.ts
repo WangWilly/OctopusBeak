@@ -10,6 +10,7 @@ import {
   type ExactAmount,
   type ExactMoney,
 } from "../shared-money/exact-money.ts";
+import type { CashFlowExclusion, KindEvidence } from "../../ledger/pglite/cash-flow.ts";
 import { cashFlowDirection, type CashFlowAccount, type CashFlowRow } from "./model.ts";
 import { displaysAsZero } from "../shared-money/money.ts";
 
@@ -78,6 +79,62 @@ export function rowCategoryText(t: Translation, row: CashFlowRow): string {
       const groups = [...new Set(flow.categories.map((share) => share.group))].map((group) => outflowGroupLabel(t, group)).join("、");
       return flow.class === "refund" ? `${t.cashFlow.refund} · ${groups}` : groups;
     }
+  }
+}
+
+function institutionName(t: Translation, key: string | null): string | null {
+  return key !== null && isInstitutionKey(key) ? t.institutions[key] : null;
+}
+
+/** An account the evidence line names: its Institution and mask, such as 永豐銀行帳戶 ****1234. */
+function evidenceAccount(t: Translation, account: CashFlowAccount): string {
+  return t.cashFlow.detail.exclusion.account(institutionName(t, account.institutionKey), account.mask);
+}
+
+function kindEvidenceText(t: Translation, evidence: KindEvidence): string {
+  const copy = t.cashFlow.detail.exclusion;
+  switch (evidence.basis) {
+    case "bank-label":
+      return copy.bankLabel(evidence.label);
+    case "bank-description":
+      return copy.bankDescription(evidence.description);
+    case "description-words":
+      return copy.descriptionWords;
+    case "statement-figure":
+      return copy.statementFigure(
+        institutionName(t, evidence.institutionKey),
+        Number(evidence.month.slice(5, 7)),
+        evidence.figure,
+        evidence.preview,
+      );
+    case "account-number":
+      return copy.accountNumber(evidenceAccount(t, evidence.account));
+    case "account-number-counterpart":
+      return copy.accountNumberCounterpart(evidenceAccount(t, evidence.account));
+    case "investment-funding":
+      return copy.investmentFunding[evidence.direction];
+    case "loan-repayment":
+    case "loan-event":
+    case "unrecorded":
+      return copy.causes[evidence.basis];
+  }
+}
+
+/** The one line a transaction detail shows for a row no total counts: why it is left out (ADR 0172). */
+export function exclusionText(t: Translation, exclusion: CashFlowExclusion): string {
+  const copy = t.cashFlow.detail.exclusion;
+  switch (exclusion.cause) {
+    case "kind":
+      return kindEvidenceText(t, exclusion.evidence);
+    case "transfer-link":
+      return copy.transferLink(evidenceAccount(t, exclusion.counterpart), exclusion.origin);
+    case "investment-account":
+    case "manual-transfer":
+    case "kind-undecided":
+    case "kind-against-direction":
+    case "unproven-refund":
+    case "income-unvalued":
+      return copy.causes[exclusion.cause];
   }
 }
 
