@@ -38,6 +38,7 @@ import {
   OWN_ACCOUNT_NUMBER_EVIDENCE_KIND,
 } from "../canonical/transaction-taxonomy.ts";
 import { carriesCurrencyExchangeLabel } from "../canonical/transaction-kind-classifier.ts";
+import { isCathayLedgerLabel } from "../canonical/cathay-description-classifier.ts";
 import { STATEMENT_FIGURE_EVIDENCE, type CreditCardStatementFigureMatch, type StatementFigureName } from "./enrichment.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { readMaicoinCashFlowIncome } from "./maicoin-cash-flow-income.ts";
@@ -277,17 +278,24 @@ function shownBankLabel(description: string): string {
 const storedId = (value: string): string | null => UUID.test(value) ? value.toLowerCase() : null;
 
 /**
- * Parse a Kind's stored evidence. A label is shown only from the
- * description's own field: a rule that read the source record instead
- * matched words, not the bank's label.
+ * What a bank rule read. A label is shown only from the description's own
+ * field: a rule that read the source record instead matched words, not the
+ * bank's label. Cathay's producer records its description match as
+ * `description`, and only a whole passbook label there is a label.
  */
+function bankRuleEvidence(sourceField: string | null, description: string): StoredKindEvidence {
+  if (sourceField === "description")
+    return isCathayLedgerLabel(description) ? { basis: "bank-label", label: description.trim() } : { basis: "description-words" };
+  const label = sourceField === "source_description" ? shownBankLabel(description) : "";
+  return label === "" ? { basis: "description-words" } : { basis: "bank-label", label };
+}
+
+/** Parse a Kind's stored evidence. */
 function parseKindEvidence({ evidenceKind, sourceField, sourceValue }: KindSource): StoredKindEvidence {
   const value = sourceValue ?? "";
   switch (evidenceKind) {
-    case "bank-rule": {
-      const label = sourceField === "source_description" ? shownBankLabel(value) : "";
-      return label === "" ? { basis: "description-words" } : { basis: "bank-label", label };
-    }
+    case "bank-rule":
+      return bankRuleEvidence(sourceField, value);
     case "loan-relation":
       return { basis: "loan-repayment" };
     case "investment-relation":

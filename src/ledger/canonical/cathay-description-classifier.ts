@@ -32,12 +32,19 @@ const LEDGER_LABELS: ReadonlyMap<string, Readonly<{ value: string; direction?: "
 ]);
 const LEDGER_LABEL_CONFIDENCE_BASIS_POINTS = 9_500;
 
+const ledgerLabelKey = (description: string) => description.normalize("NFKC").replace(/\s+/gu, "");
+
+/** Whether a description is one of Cathay's passbook labels in whole, which a label match reads rather than its words. */
+export function isCathayLedgerLabel(description: string | null | undefined): boolean {
+  return LEDGER_LABELS.has(ledgerLabelKey(description ?? ""));
+}
+
 export function classifyCathayDescription(
   description: string | null | undefined,
   direction: "inflow" | "outflow",
 ): CathayDescriptionClassification {
   if (!description || description.trim() === "") return { candidates: [], tie: false };
-  const label = LEDGER_LABELS.get(description.normalize("NFKC").replace(/\s+/gu, ""));
+  const label = LEDGER_LABELS.get(ledgerLabelKey(description));
   if (label && (label.direction === undefined || label.direction === direction))
     return { candidates: [{ value: label.value, confidenceBasisPoints: LEDGER_LABEL_CONFIDENCE_BASIS_POINTS }], tie: false };
   const text = description.toLowerCase();

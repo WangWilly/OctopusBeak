@@ -99,6 +99,21 @@ function withoutAccountIds(exclusion: CashFlowExclusion | null | undefined): unk
   return exclusion;
 }
 
+test("the evidence line shows the bank text that proved the Kind (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    const cathay = (description: string) =>
+      fixture.addTransaction({ amount: "600", direction: "outflow", date: "2026-10-08", description, account: "cathay-twd", accountStream: CATHAY_DEPOSIT });
+    const ledgerLabel = await cathay("跨行提款");
+    const cathayWords = await cathay("CREDIT CARD AUTOPAY");
+    const report = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const exclusionOf = (id: string) => report.transactions.find((row) => row.transactionId === id)?.details.exclusion;
+    assert.deepEqual(exclusionOf(ledgerLabel), { cause: "kind", evidence: { basis: "bank-label", label: "跨行提款" } },
+      "a Cathay passbook label is the bank's label");
+    assert.deepEqual(exclusionOf(cathayWords), { cause: "kind", evidence: { basis: "description-words" } },
+      "a Cathay keyword match is words, not a label");
+  });
+});
+
 test("every row a total leaves out names why in its details, and a counted row names nothing (ADR 0172)", async () => {
   await withFixture(async (fixture) => {
     await addCardStatement(fixture, { issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
