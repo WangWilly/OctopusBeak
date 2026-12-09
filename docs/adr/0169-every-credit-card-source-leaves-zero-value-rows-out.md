@@ -12,7 +12,7 @@ A card row whose amount is exactly zero moves no money and has no Transaction Di
 - A left-out row lists no card, opens no currency account, and is not sign evidence for a direction rule.
 - Where a source counts its rows, the count still includes the left-out row, so a missing real row is still caught.
   - E.SUN records one `zeroValueRowCount` (ADR 0168).
-  - Fubon and Yuanta record `zeroValueRowCounts`, one per statement grid in grid order. Their stored page row count is the grid's count minus that grid's zero-value rows. The page metadata keeps the source's own count.
+  - Fubon and Yuanta record `zeroValueRowCounts`, one per statement grid in grid order. Admission holds each grid's count to that grid's own records plus its own zero-value rows, so a row counted against another period fails even when the totals match. Their stored page row count is the grid's count minus that grid's zero-value rows. The page metadata keeps the source's own count.
   - SinoPac's `SubTotal.Count` and CTBC's `totalRow` still count zero rows.
 - The preview store keeps refusing a zero purchase. Sources drop zero rows before they write.
 
