@@ -587,7 +587,15 @@ try {
   assert.equal(groupedCapture.holdings[0]?.lineage.sourceLots?.length, 2);
   assert.deepEqual(groupedCapture.holdings[0]?.quantity, { coefficient: "1000125", scale: 3 });
   assert.deepEqual(groupedCapture.holdings[0]?.valuation, { coefficient: "105013125", scale: 4, currency: "TWD" });
+  assert.deepEqual(groupedCapture.holdings[0]?.cost, { coefficient: "100013125", scale: 4, currency: "TWD" },
+    "a fund's cost is the sum of its lots' 投資金額");
   const holding = groupedCapture.holdings[0]!;
+  assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
+    cost: { coefficient: "1", scale: 0, currency: "TWD" },
+  }] }), /cost does not equal/u);
+  assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
+    lineage: { ...holding.lineage, sourceLots: holding.lineage.sourceLots!.map(({ cost: _cost, ...lot }) => lot) },
+  }] }), /cost does not equal/u, "a fund cost needs every lot's cost");
   assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
     quantity: { coefficient: "1", scale: 0 },
   }] }), /aggregate does not equal/u);
@@ -635,6 +643,22 @@ try {
 
   } finally {
     await store.close();
+  }
+  const legacyStore = new PGliteStore(await createTestPGlite("ledger"));
+  try {
+    const command = multipleLotItems[0]!.command;
+    if (command.kind !== PGLITE_CANONICAL_INVESTMENT_COMMIT_COMMAND) throw new Error("Expected investment command");
+    const { cost: _cost, ...uncosted } = holding;
+    await commitPGliteCanonicalInvestmentCapture(legacyStore, { ...command.request, capture: { ...groupedCapture,
+      captureId: `${groupedCapture.captureId}-legacy`,
+      holdings: [{ ...uncosted, lineage: { ...holding.lineage, sourceLots: sourceLots.map(({ cost: _lotCost, ...lot }) => lot) } }],
+    } });
+    await commitPGliteCanonicalInvestmentCapture(legacyStore, command.request);
+    const [position] = (await createPGliteCanonicalOverviewQuery(legacyStore).current()).projection.positions;
+    assert.deepEqual(position?.cost?.exact, { coefficient: "100013125", scale: 4 },
+      "a grouped holding admitted before its cost was read gains it on recapture");
+  } finally {
+    await legacyStore.close();
   }
 
 

@@ -30,11 +30,17 @@ export function aggregateYuantaFundHoldingLots(rows: readonly YuantaCanonicalInv
       "yuanta-fund-holding-lot-group-v1", first.producerSecurityId, first.currency,
       first.effectiveOn, lots.map(lot => lot.sourceRecordKey),
     ])).digest("base64url")}`;
+    const { cost: _firstCost, ...base } = first;
+    const costs = lots.flatMap(lot => lot.cost ? [lot.cost] : []);
+    const costCurrency = costs[0]?.currency;
+    const complete = costs.length === lots.length && costs.every(cost => cost.currency === costCurrency);
     return {
-      ...first,
+      ...base,
       sourceRecordKey,
       quantity: sumInvestmentExactAmounts(lots.map(lot => lot.quantity!)),
       valuation: { ...sumInvestmentExactAmounts(lots.map(lot => lot.valuation!)), currency: first.valuation!.currency },
+      // A fund's cost is the sum of every lot's reported cost; a lot without one, or in another currency, leaves the fund without one.
+      ...(complete && costCurrency ? { cost: { ...sumInvestmentExactAmounts(costs), currency: costCurrency } } : {}),
       holdingSourceLots: lots,
     };
   });

@@ -175,3 +175,64 @@ for (const { name, redeemedOn, clearedOn } of [
     await database.close();
   }
 });
+
+const withoutCost = {
+  ...overview,
+  rows: [overview.rows[0]!, overview.rows[1]!.map((cell, index) => index === 4 ? "-- 10500" : cell)],
+};
+const heldWithoutCost = (endDate: string, now: string) =>
+  collect(withHistory({ positions: [position], tables: [withoutCost, basis] }, "2026-08-01", endDate), endDate, now);
+
+test("a Yuanta Fund lot carries its 投資金額 as the holding's cost in the lot currency", async () => {
+  const [holding] = (await held("2026-09-09", "2026-09-09T12:00:00.000Z")).holdings;
+  assert.deepEqual(holding?.cost, { coefficient: "10000", scale: 0, currency: "TWD" });
+  assert.deepEqual(holding?.valuation, { coefficient: "10500", scale: 0, currency: "TWD" });
+  const [uncosted] = (await heldWithoutCost("2026-09-09", "2026-09-09T12:00:00.000Z")).holdings;
+  assert.equal(uncosted?.cost, undefined, "a lot without 投資金額 carries no cost");
+  assert.equal(uncosted?.sourceRecordKey, holding?.sourceRecordKey, "cost never feeds the record key, so it can never re-key a holding (ADR 0055, 0175)");
+});
+
+test("the overview reads a Yuanta Fund holding's cost from the observation that carries its value", async () => {
+  const database = await createTestPGlite("ledger");
+  try {
+    const store = new PGliteStore(database);
+    await commitPGliteCanonicalInvestmentCapture(store, { capture: await held("2026-09-09", "2026-09-09T12:00:00.000Z") });
+    const [position] = (await createPGliteCanonicalOverviewQuery(store).current()).projection.positions;
+    assert.deepEqual(position?.cost?.exact, { coefficient: "10000", scale: 0 });
+    assert.equal(position?.cost?.currency, "TWD");
+    assert.deepEqual(position?.cost?.traces, position?.amount?.traces, "cost and value cite the same observation");
+  } finally {
+    await database.close();
+  }
+});
+
+test("a Yuanta Fund holding without a reported cost reads a null cost", async () => {
+  const database = await createTestPGlite("ledger");
+  try {
+    const store = new PGliteStore(database);
+    await commitPGliteCanonicalInvestmentCapture(store, { capture: await heldWithoutCost("2026-09-09", "2026-09-09T12:00:00.000Z") });
+    const [position] = (await createPGliteCanonicalOverviewQuery(store).current()).projection.positions;
+    assert.ok(position?.amount, "the holding keeps its value");
+    assert.equal(position?.cost, null);
+  } finally {
+    await database.close();
+  }
+});
+
+test("a holding admitted before its cost was read accepts a same-day recapture that carries the cost", async () => {
+  const database = await createTestPGlite("ledger");
+  try {
+    const store = new PGliteStore(database);
+    const legacy = await held("2026-09-09", "2026-09-09T12:00:00.000Z");
+    await commitPGliteCanonicalInvestmentCapture(store, {
+      capture: { ...legacy, holdings: legacy.holdings.map(({ cost: _cost, ...holding }) => holding) },
+    });
+    const recapture = await held("2026-09-09", "2026-09-09T13:00:00.000Z");
+    assert.equal(recapture.holdings[0]?.sourceRecordKey, legacy.holdings[0]?.sourceRecordKey, "the recapture repeats the admitted record");
+    await commitPGliteCanonicalInvestmentCapture(store, { capture: recapture });
+    const [position] = (await createPGliteCanonicalOverviewQuery(store).current()).projection.positions;
+    assert.deepEqual(position?.cost?.exact, { coefficient: "10000", scale: 0 });
+  } finally {
+    await database.close();
+  }
+});

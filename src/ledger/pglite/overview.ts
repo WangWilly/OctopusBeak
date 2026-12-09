@@ -113,6 +113,9 @@ type HoldingRow = Readonly<{
   valuation_coefficient: string | null;
   valuation_scale: number | string | null;
   valuation_currency: string | null;
+  cost_coefficient: string | null;
+  cost_scale: number | string | null;
+  cost_currency: string | null;
   effective_on: string;
   observed_at: string;
   measurement_key: string;
@@ -438,21 +441,20 @@ function holdingPosition(
     account.stream.includes("crypto") ||
     account.integration_namespace === "maicoin";
   const fund = productOf(account) === "fund";
-  const amount = holding.valuation_coefficient === null || holding.valuation_scale === null || holding.valuation_currency === null
-    ? null
-    : {
-      currency: holding.valuation_currency,
-      exact: { coefficient: holding.valuation_coefficient, scale: Number(holding.valuation_scale) },
-      traces: [{
-        kind: "investment-holding-observation" as const,
-        accountId: account.account_id,
-        observationId: holding.measurement_key,
-        securityId: holding.security_id,
-        effectiveAt: holding.effective_on,
-        observedAt: holding.observed_at,
-        knowledgePoint,
-      }],
-    };
+  const traces = [{
+    kind: "investment-holding-observation" as const,
+    accountId: account.account_id,
+    observationId: holding.measurement_key,
+    securityId: holding.security_id,
+    effectiveAt: holding.effective_on,
+    observedAt: holding.observed_at,
+    knowledgePoint,
+  }];
+  // Value and cost come from the same observation, so they share its trace.
+  const observed = (coefficient: string | null, scale: number | string | null, currency: string | null) =>
+    coefficient === null || scale === null || currency === null
+      ? null
+      : { currency, exact: { coefficient, scale: Number(scale) }, traces };
   return {
     id: `${account.account_id}:${holding.security_id}`,
     accountId: account.account_id,
@@ -462,7 +464,8 @@ function holdingPosition(
     kind: crypto ? "crypto" : fund ? "fund" : "brokerage",
     group: "asset",
     currency: holding.valuation_currency ?? holding.security_currency,
-    amount,
+    amount: observed(holding.valuation_coefficient, holding.valuation_scale, holding.valuation_currency),
+    cost: observed(holding.cost_coefficient, holding.cost_scale, holding.cost_currency),
     units: holding.quantity_coefficient === null || holding.quantity_scale === null
       ? null
       : { coefficient: holding.quantity_coefficient, scale: Number(holding.quantity_scale) },
@@ -834,6 +837,9 @@ async function readProjection(
               holding.valuation_coefficient,
               holding.valuation_scale,
               holding.valuation_currency,
+              holding.cost_coefficient,
+              holding.cost_scale,
+              holding.cost_currency,
               holding.effective_on,
               holding.observed_at,
               holding.measurement_key,
@@ -850,6 +856,7 @@ async function readProjection(
      SELECT account_id, security_id, security_key, security_name, security_ticker,
             security_type, security_currency, quantity_coefficient, quantity_scale,
             valuation_coefficient, valuation_scale, valuation_currency,
+            cost_coefficient, cost_scale, cost_currency,
             effective_on, observed_at, measurement_key, source_commit_sequence
        FROM candidates candidate
       WHERE selection_rank = 1
