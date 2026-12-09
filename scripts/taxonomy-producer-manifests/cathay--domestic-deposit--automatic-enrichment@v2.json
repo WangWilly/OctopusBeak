@@ -1,0 +1,396 @@
+{
+  "producerId": "cathay/domestic-deposit/automatic-enrichment",
+  "producerVersion": "v2",
+  "confidenceThresholdBasisPoints": 7500,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "cash.deposit",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "cash.withdrawal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.bank",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.card",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.investment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.loan",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.business",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.dividend",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment.bonus",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment.salary",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.government_benefit",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.investment_distribution",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.pension",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.rental",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.reward",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.charged",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.earned",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.buy",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.sell",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "loan.disbursement",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.credit_card",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule",
+        "credit-card-statement-relation",
+        "preview-credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.loan",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "purchase",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "receipt",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "refund",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "reversal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "tax.payment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "tax.refund",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.external",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.internal",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule",
+        "own-account-number-counterpart"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.investment_contribution",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.investment_withdrawal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    }
+  ]
+}

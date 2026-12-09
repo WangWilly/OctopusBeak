@@ -1,0 +1,15 @@
+{
+  "producerId": "kind/category-enrichment",
+  "producerVersion": "v1",
+  "confidenceThresholdBasisPoints": 10000,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "interest_and_fees",
+      "evidenceKinds": [
+        "kind"
+      ]
+    }
+  ]
+}

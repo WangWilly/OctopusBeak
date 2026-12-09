@@ -1,0 +1,1114 @@
+{
+  "producerId": "cathay/domestic-deposit/automatic-enrichment",
+  "producerVersion": "v1",
+  "confidenceThresholdBasisPoints": 7500,
+  "compatibility": [
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "dining",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "food_and_groceries",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "category",
+      "outputCode": "transportation",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "counterparty_display",
+      "outputCode": null,
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "counterparty_role",
+      "outputCode": "merchant",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "cash.deposit",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "cash.withdrawal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.bank",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.card",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.investment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "fee.loan",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.business",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.dividend",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment.bonus",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.employment.salary",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.government_benefit",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.investment_distribution",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.pension",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.rental",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "income.reward",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.charged",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "interest.earned",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.buy",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "investment.trade.sell",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "loan.disbursement",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.credit_card",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule",
+        "preview-credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "payment.loan",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "purchase",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "receipt",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "refund",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "reversal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "tax.payment",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "tax.refund",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer",
+      "evidenceKinds": [
+        "bank-rule"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.external",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.internal",
+      "evidenceKinds": [
+        "description",
+        "merchant",
+        "mcc",
+        "combined",
+        "bank-rule",
+        "own-account-number-counterpart"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.investment_contribution",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "derived",
+      "field": "kind",
+      "outputCode": "transfer.investment_withdrawal",
+      "evidenceKinds": [
+        "bank-rule",
+        "investment-relation",
+        "loan-relation",
+        "credit-card-statement-relation"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "alcohol_and_tobacco",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "clothing_and_footwear",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "dining",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "education",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "food_and_groceries",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "gifts_and_donations",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "healthcare",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "household_goods_and_services",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "housing_and_utilities",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "information_and_communication",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "insurance",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "interest_and_fees",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "personal_and_family_care",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "recreation_sports_and_culture",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "taxes_and_government",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "transportation",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "travel",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "category",
+      "outputCode": "work_and_business",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_display",
+      "outputCode": null,
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "financial_institution",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "government",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "income_source",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "marketplace",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "merchant",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "payment_platform",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "counterparty_role",
+      "outputCode": "person",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "adjustment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "cash",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "cash.deposit",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "cash.withdrawal",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "fee",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "fee.bank",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "fee.card",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "fee.investment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "fee.loan",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.business",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.dividend",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.employment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.employment.bonus",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.employment.salary",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.government_benefit",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.investment_distribution",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.pension",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.rental",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "income.reward",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "interest",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "interest.charged",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "interest.earned",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.assignment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.exercise",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.expiration",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.merger",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.spin_off",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.corporate_action.split",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade.buy",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade.buy_to_cover",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade.reinvestment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade.sell",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "investment.trade.sell_short",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "loan",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "loan.disbursement",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "payment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "payment.bill",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "payment.credit_card",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "payment.loan",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "purchase",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "receipt",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "refund",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "reversal",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "tax",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "tax.payment",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "tax.refund",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "tax.withholding",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer.external",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer.internal",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer.investment_contribution",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer.investment_withdrawal",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    },
+    {
+      "origin": "source",
+      "field": "kind",
+      "outputCode": "transfer.security_position",
+      "evidenceKinds": [
+        "explicit-source-field"
+      ]
+    }
+  ]
+}
