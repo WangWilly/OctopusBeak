@@ -513,6 +513,56 @@ test("a deposit outflow equal to exactly one statement figure, a total or a mini
   }
 });
 
+/** Store the next revision of a card Statement stored by `addCardStatement`; returns its revision ID as hex. */
+async function reviseCardStatement(
+  fixture: StatementFixture,
+  key: string,
+  revision: Readonly<{ issueDate: string; dueDate: string; total: string; minimum: string }>,
+): Promise<string> {
+  const [statement] = (await fixture.store.query<{ statement_id: Uint8Array; created_capture_id: Uint8Array; next: number }>(
+    `SELECT statement.statement_id, MAX(revision.created_capture_id) AS created_capture_id, MAX(revision.revision_number) + 1 AS next
+       FROM canonical_credit_card_statements statement
+       JOIN canonical_credit_card_statement_revisions revision ON revision.statement_id = statement.statement_id
+      WHERE statement.statement_key = $1
+      GROUP BY statement.statement_id`,
+    [key],
+  )).rows;
+  const revisionId = randomBytes(16);
+  await fixture.store.query(
+    `INSERT INTO canonical_credit_card_statement_revisions(
+       statement_revision_id, statement_id, revision_key, revision_number, created_capture_id,
+       cycle_start, cycle_end, issue_date, due_date, currency, balance_coefficient, balance_scale,
+       minimum_coefficient, minimum_scale, evidence_source_record_key
+     ) VALUES ($1, $2, $3, $4, $5, '2026-08-21', '2026-09-20', $6, $7, 'TWD', $8, 0, $9, 0, 'fixture-statement')`,
+    [revisionId, statement!.statement_id, `${key}:${statement!.next}`, statement!.next, statement!.created_capture_id,
+      revision.issueDate, revision.dueDate, revision.total, revision.minimum],
+  );
+  return revisionId.toString("hex");
+}
+
+/** Commit an unrelated card row, whose refresh re-derives every fixture row, as a later capture would. */
+const refreshEveryRow = (fixture: StatementFixture) => fixture.addTransaction({ amount: "1", description: "unrelated card purchase" });
+
+test("a card bill payment whose Statement is revised so that its amount is now the minimum records the new figure and revision (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const first = await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
+    const paid = await fixture.addTransaction({
+      amount: "12345", direction: "outflow", date: "2026-10-03", description: "網銀轉帳", account: "cathay-twd", accountStream: cathayDeposit,
+    });
+    assert.deepEqual(await kindEvidence(fixture, paid), {
+      kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision", revision: first,
+    });
+    const revised = await reviseCardStatement(fixture, "2026-09", { issueDate: "2026-09-25", dueDate: "2026-10-10", total: "123450", minimum: "12345" });
+    await refreshEveryRow(fixture);
+    assert.deepEqual(await kindEvidence(fixture, paid), {
+      kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision.minimum", revision: revised,
+    }, "the same Kind, now proven by the revised Statement's minimum");
+  } finally {
+    await fixture.close();
+  }
+});
+
 const FUBON_DEPOSIT = { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" } as const;
 const SINOPAC_DEPOSIT = { namespace: "sinopac", stream: "domestic-deposit", accountType: "depository", institutionKey: "sinopac" } as const;
 // Synthetic account numbers; the fixture stores an account's key as its number.
@@ -598,6 +648,48 @@ test("a naming row revised to name no account takes its counterpart's match away
       amount: "5000", direction: "outflow", date: "2026-09-10", description: "網銀支出 · 備註", accountStream: FUBON_DEPOSIT, refreshAlone: true,
     });
     assert.deepEqual([(await kindWithEvidence(fixture, outflow))?.kind, (await kindWithEvidence(fixture, inflow))?.kind], ["purchase", "receipt"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a counterpart whose naming row changes records the new naming row, and loses its match once that row stops naming the account (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const firstNaming = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`, { date: "2026-09-08" });
+    const secondNaming = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`, { date: "2026-09-16" });
+    const inflow = await sinopacInflow(fixture, "2026-09-09");
+    assert.deepEqual(await kindWithEvidence(fixture, inflow), {
+      kind: "transfer.internal", evidence: "own-account-number-counterpart", sourceField: "naming_transaction_id", sourceValue: firstNaming,
+    });
+    await fixture.reviseTransaction(inflow, { amount: "5000", direction: "inflow", date: "2026-09-15", description: "網銀存入", accountStream: SINOPAC_DEPOSIT, refreshAlone: true });
+    assert.deepEqual(await kindWithEvidence(fixture, inflow), {
+      kind: "transfer.internal", evidence: "own-account-number-counterpart", sourceField: "naming_transaction_id", sourceValue: secondNaming,
+    }, "moved next to the second naming row, it is that row's counterpart");
+    await fixture.reviseTransaction(secondNaming, {
+      amount: "5000", direction: "outflow", date: "2026-09-16", description: "網銀支出 · 備註", accountStream: FUBON_DEPOSIT, refreshAlone: true,
+    });
+    assert.equal((await kindWithEvidence(fixture, inflow))?.kind, "receipt", "the second naming row names no account now");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a Fubon card-payment label proven later by a Statement records the Statement as its evidence (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const paid = await fubonOutflow(fixture, "繳費 · 富邦信用卡款", { amount: "12345", date: "2026-10-03" });
+    assert.deepEqual(
+      [(await kindWithEvidence(fixture, paid))?.kind, (await kindWithEvidence(fixture, paid))?.evidence],
+      ["payment.credit_card", "bank-rule"],
+    );
+    const revision = await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
+    await refreshEveryRow(fixture);
+    const proven = await kindWithEvidence(fixture, paid);
+    assert.deepEqual(
+      [proven?.kind, proven?.evidence, proven?.sourceField, proven?.sourceValue.replaceAll("-", "")],
+      ["payment.credit_card", "credit-card-statement-relation", "canonical_credit_card_statement_revision", revision],
+    );
   } finally {
     await fixture.close();
   }

@@ -1203,9 +1203,13 @@ async function refreshCurrentEnrichment(
   const affected = [...refreshedIds, ...partnerIds];
   const prior = await query<Row>(
     transaction,
-    `SELECT current.transaction_id, current.assertion_id, current.value_text, current.route_id, assertion.rule_lineage
+    `SELECT current.transaction_id, current.assertion_id, current.value_text, current.route_id, assertion.rule_lineage,
+            output.source_field, output.source_value_text, output.provenance_json::jsonb ->> 'evidenceKind' AS evidence_kind
        FROM current_transaction_enrichment current
        JOIN assertions assertion ON assertion.assertion_id = current.assertion_id
+       LEFT JOIN enrichment_run_outputs output
+         ON output.transaction_id = current.transaction_id AND output.field_name = 'kind'
+        AND output.assertion_id = current.assertion_id
       WHERE current.field_name = 'kind' AND current.origin = 'derived'
         ${refreshAll ? "" : `AND current.transaction_id IN (${inList(affected)})`}`,
     refreshAll ? [] : affected,
@@ -1302,11 +1306,16 @@ async function refreshCurrentEnrichment(
         String(last.rule_lineage) === kind.ruleLineage
       );
     }
+    // The evidence is compared too: a Kind kept on new evidence, such as another
+    // Statement figure or another naming row, records that evidence.
     return !(
       previous &&
       String(previous.value_text) === kind.value &&
       String(previous.route_id) === kind.routeId &&
-      String(previous.rule_lineage) === kind.ruleLineage
+      String(previous.rule_lineage) === kind.ruleLineage &&
+      previous.evidence_kind === kind.evidenceKind &&
+      previous.source_field === kind.sourceField &&
+      previous.source_value_text === kind.sourceValue
     );
   });
 
