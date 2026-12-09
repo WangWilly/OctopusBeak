@@ -51,8 +51,19 @@ export type PGliteAccountEvent =
 export type PGliteProjectionRelations = Readonly<{
   investmentFundingDirection?: "inflow" | "outflow";
   activeLoanRepayment?: boolean;
-  creditCardStatementRevisionId?: string;
+  creditCardStatementFigure?: CreditCardStatementFigureMatch;
 }>;
+
+/** The one Statement figure a deposit outflow's amount equals inside that Statement's issue-to-due window (ADR 0171). */
+export type CreditCardStatementFigureMatch = Readonly<{
+  revisionId: string;
+  figure: "total" | "minimum";
+}>;
+
+const STATEMENT_FIGURE_SOURCE_FIELDS = {
+  total: "canonical_credit_card_statement_revision",
+  minimum: "canonical_credit_card_statement_revision.minimum",
+} as const satisfies Record<CreditCardStatementFigureMatch["figure"], string>;
 
 export type PGliteDerivedKind = Readonly<{
   value: string;
@@ -173,8 +184,9 @@ function relationClassification(
   if (relations.activeLoanRepayment && transaction.direction === "outflow") {
     return { value: "payment.loan", evidenceKind: "loan-relation", sourceField: "source_kind", sourceValue: "active-loan-repayment-relation" };
   }
-  if (relations.creditCardStatementRevisionId) {
-    return { value: "payment.credit_card", evidenceKind: "credit-card-statement-relation", sourceField: "canonical_credit_card_statement_revision", sourceValue: relations.creditCardStatementRevisionId };
+  if (relations.creditCardStatementFigure) {
+    const { revisionId, figure } = relations.creditCardStatementFigure;
+    return { value: "payment.credit_card", evidenceKind: "credit-card-statement-relation", sourceField: STATEMENT_FIGURE_SOURCE_FIELDS[figure], sourceValue: revisionId };
   }
   return null;
 }

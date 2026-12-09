@@ -35,6 +35,10 @@ const KIND_REDERIVATIONS = [
   // A Cathay deposit that a card statement or loan repayment relation names
   // reads that relation's Kind before its passbook label (ADR 0171).
   "kind-rederivation-cathay-relations-v1",
+  // A deposit outflow equal to a card statement's minimum payment inside its
+  // issue-to-due window, and to no other statement figure, reads
+  // payment.credit_card (ADR 0171).
+  "kind-rederivation-statement-minimum-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

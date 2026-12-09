@@ -207,3 +207,45 @@ test("a Cathay deposit a card statement matches, projected with its passbook lab
     await fixture.close();
   }
 });
+
+test("a deposit outflow equal to a card statement's minimum payment, projected while only totals matched, becomes a card bill payment when the store next opens, once (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const paid = await fixture.addTransaction({
+      amount: "1235", direction: "outflow", date: "2026-10-03", description: "網銀轉帳", account: "cathay-twd",
+      accountStream: { namespace: "cathay", stream: "domestic-deposit", accountType: "depository", institutionKey: "cathay" },
+    });
+    await installFinancialStore(fixture.database);
+    // The statement was already stored, but only its total was a candidate.
+    const [card] = (await fixture.store.query<{ account_id: Uint8Array; capture_id: Uint8Array }>(
+      `SELECT account.account_id, capture.capture_id
+         FROM financial_accounts account, source_captures capture
+        WHERE account.stream = 'credit-card' AND capture.capture_key = 'fixture-bank'`,
+    )).rows;
+    const statementId = randomBytes(16);
+    await fixture.store.query(
+      "INSERT INTO canonical_credit_card_statements(statement_id, integration_namespace, account_id, statement_key) VALUES ($1, 'fubon', $2, '2026-09')",
+      [statementId, card!.account_id],
+    );
+    await fixture.store.query(
+      `INSERT INTO canonical_credit_card_statement_revisions(
+         statement_revision_id, statement_id, revision_key, revision_number, created_capture_id,
+         cycle_start, cycle_end, issue_date, due_date, currency, balance_coefficient, balance_scale,
+         minimum_coefficient, minimum_scale, evidence_source_record_key
+       ) VALUES ($1, $2, '2026-09:1', 1, $3, '2026-08-21', '2026-09-20', '2026-09-25', '2026-10-10', 'TWD', '12345', 0, '1235', 0, 'fixture-statement')`,
+      [randomBytes(16), statementId, card!.capture_id],
+    );
+    await fixture.store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["kind-rederivation-statement-minimum-v1"]);
+    const kindOf = async () => (await fixture.store.query<{ value_text: string }>(
+      "SELECT value_text FROM current_transaction_enrichment WHERE transaction_id = $1 AND field_name = 'kind'", [idBytes(paid)])).rows[0]?.value_text ?? null;
+    assert.equal(await kindOf(), "transfer");
+
+    await installFinancialStore(fixture.database);
+    assert.equal(await kindOf(), "payment.credit_card");
+    const before = await fixture.knowledgeAt();
+    await installFinancialStore(fixture.database);
+    assert.equal(await fixture.knowledgeAt(), before, "a second open re-derives nothing");
+  } finally {
+    await fixture.close();
+  }
+});
