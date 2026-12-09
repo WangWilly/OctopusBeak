@@ -9,7 +9,7 @@
   import {
     formatPositionReturn,
     positionPrice,
-    positionReturn,
+    positionReturnTenths,
     positionShares,
     positionsCsv,
     recentDividends,
@@ -112,7 +112,7 @@
                 <span class="qualifier stacked-return">{$t.positions.unrealizedReturn}</span>
               </th>
               <th class="right return-head return-column" aria-label={$t.positions.unrealizedReturn}>
-                {$t.positions.returnHeading}
+                <span class="heading">{$t.positions.returnHeading}</span>
                 <span class="qualifier">{$t.positions.returnQualifier}</span>
               </th>
               <th>{$t.positions.share}</th>
@@ -121,7 +121,7 @@
           <tbody>
             {#each sortedRows as row}
               {@const share = shares.get(row.symbol)}
-              {@const ratio = positionReturn(row)}
+              {@const tenths = positionReturnTenths(row)}
               <tr>
                 <td class="symbol num">{row.symbol}</td>
                 <td class="name">{row.name}</td>
@@ -140,15 +140,15 @@
                   {:else}
                     <span class="muted">—</span>
                   {/if}
-                  {#if ratio !== null}
-                    <span class="stacked-return" class:positive={ratio > 0} class:negative={ratio < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
+                  {#if tenths !== null}
+                    <span class="stacked-return" class:positive={tenths > 0} class:negative={tenths < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
                   {/if}
                 </td>
                 <td class="right money return-column" data-position-return>
-                  {#if ratio === null}
+                  {#if tenths === null}
                     <span class="muted">—</span>
                   {:else}
-                    <span class:positive={ratio > 0} class:negative={ratio < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
+                    <span class:positive={tenths > 0} class:negative={tenths < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
                   {/if}
                 </td>
                 <td>
@@ -220,7 +220,11 @@
   .symbol { color: var(--muted); font-size: 12px; }
   .name { font-size: 13px; font-weight: 700; }
   .value { font-weight: 750; }
-  .return-head { white-space: normal; }
+  .return-head {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
   .qualifier {
     display: block;
     font-weight: 600;
@@ -229,6 +233,11 @@
   }
   .positive { color: var(--success); font-weight: 750; }
   .negative { color: var(--danger); font-weight: 750; }
+  .return-column .heading,
+  .return-column .qualifier {
+    display: block;
+    white-space: nowrap;
+  }
   .stacked-return { display: none; }
 
   /* A narrow panel keeps every column in view by showing the return under the cost. */
