@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import type {
   InvestmentCaptureInput,
   InvestmentExactAmount,
@@ -101,16 +102,16 @@ export function assignYuantaInvestmentTransactionOccurrences(input: {
   occurrenceGroupCoverage: readonly CanonicalOccurrenceGroupCoverage[];
 }): YuantaCanonicalInvestmentRow[] {
   const history = input.transactionHistory;
-  if (!history?.complete || !isIsoCalendarDate(history.startDate) ||
-      !isIsoCalendarDate(history.endDate) || history.startDate > history.endDate)
+  if (!history?.complete || !isCalendarDate(history.startDate) ||
+      !isCalendarDate(history.endDate) || history.startDate > history.endDate)
     throw new Error("Yuanta occurrence groups require a complete transaction-history range.");
 
   const coverageByScope = new Map<string, CanonicalOccurrenceGroupCoverage>();
   for (const coverage of input.occurrenceGroupCoverage) {
     if (!/^sha256:[A-Za-z0-9_-]+$/u.test(coverage.scopeKey) ||
         coverage.contractVersion !== input.contractVersion ||
-        !isIsoCalendarDate(coverage.startDate) ||
-        !isIsoCalendarDate(coverage.endDate) ||
+        !isCalendarDate(coverage.startDate) ||
+        !isCalendarDate(coverage.endDate) ||
         coverage.startDate > coverage.endDate ||
         coverage.startDate < history.startDate ||
         coverage.endDate > history.endDate ||
@@ -304,10 +305,4 @@ export function buildYuantaInvestmentCapture(
       };
     }),
   };
-}
-
-function isIsoCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }

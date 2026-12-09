@@ -7,6 +7,8 @@ import {
   creditCardCurrentBalanceSourceRecordContentHash,
 } from "../ledger/canonical/credit-card-current-balance-admission.ts";
 import {
+  admitCurrentDepositBalanceCapture,
+  CanonicalCurrentDepositBalanceConflictError,
   currentDepositSourceRecord,
   currentDepositSourceRecordContentHash,
   type CurrentDepositBalanceCaptureInput,
@@ -720,6 +722,18 @@ test("a deposit capture is assembled from its envelope and one record and observ
   })));
 });
 
+test("a deposit scope date with a part out of range fails admission with the typed error", () => {
+  const valid = balanceCapture("domestic-deposit", { account: "A", currencies: ["TWD"], amount: "1" }, capture("a"));
+  for (const date of ["2026-13-01", "2026-09-32"]) {
+    assert.throws(
+      () => admitCurrentDepositBalanceCapture({ ...valid, scope: { startDate: date, endDate: date } }),
+      (error) => error instanceof CanonicalCurrentDepositBalanceConflictError
+        && error.message === "Current deposit scope start must be a valid YYYY-MM-DD date.",
+      date,
+    );
+  }
+});
+
 test("a credit-card capture is assembled into one the issuer route admits", () => {
   const route = "fubon/credit-card/current-used-credit-v1";
   const httpDate = "Fri, 25 Sep 2026 17:30:00 GMT";
@@ -773,6 +787,13 @@ test("a credit-card capture is assembled into one the issuer route admits", () =
   }]);
 
   assert.doesNotThrow(() => admitCreditCardCurrentBalanceCapture(capture));
+  for (const day of ["2026-13-26", "2026-09-32"]) {
+    assert.throws(
+      () => admitCreditCardCurrentBalanceCapture({ ...capture, scope: { startDate: day, endDate: day } }),
+      { name: "CanonicalCreditCardCurrentBalanceConflictError", message: "Credit-card scope start must be a valid YYYY-MM-DD date." },
+      `a scope day off the calendar (${day}) fails admission`,
+    );
+  }
   assert.deepEqual(capture.pages, [{
     pageOrdinal: 0,
     responseCode: "200",

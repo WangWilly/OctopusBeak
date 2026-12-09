@@ -17,6 +17,7 @@ import {
   type HncbHumanAttestedV1Manifest,
 } from "./hncb-human-attestation-contract.ts";
 import { deepFreeze } from "./deep-freeze.ts";
+import { isCalendarDate, isCalendarDay } from "../../lib/time/calendar-date.ts";
 
 
 
@@ -287,14 +288,7 @@ function validCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = value.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
   if (!match) return false;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  return (
-    date.getUTCFullYear() === Number(match[1]) &&
-    date.getUTCMonth() === Number(match[2]) - 1 &&
-    date.getUTCDate() === Number(match[3])
-  );
+  return isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 
@@ -863,8 +857,7 @@ function canonicalHncbDate(value: string): string | null {
   const normalized = normalizedCell(value).replace(/[/-]/g, "");
   if (!/^\d{8}$/.test(normalized)) return null;
   const formatted = `${normalized.slice(0, 4)}-${normalized.slice(4, 6)}-${normalized.slice(6, 8)}`;
-  const date = new Date(`${formatted}T00:00:00.000Z`);
-  return date.toISOString().slice(0, 10) === formatted ? formatted : null;
+  return isCalendarDate(formatted) ? formatted : null;
 }
 
 

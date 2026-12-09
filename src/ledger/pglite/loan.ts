@@ -29,6 +29,7 @@ import {
 } from "../canonical/occurrence-groups.ts";
 import { canonicalLoanOccurrenceScopeKey } from "../canonical/loan-admission.ts";
 import { canonicalSourceRouteRegistration } from "../canonical/canonical-source-route-registry.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 export type PGliteCanonicalLoanCommitRequest = Readonly<{
   capture: LoanCaptureInput;
@@ -77,9 +78,7 @@ function requireToken(value: string, label: string): string {
 
 function requireDate(value: string, label: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) fail(`${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value)
-    fail(`${label} must be a calendar date.`);
+  if (!isCalendarDate(value)) fail(`${label} must be a calendar date.`);
   return value;
 }
 

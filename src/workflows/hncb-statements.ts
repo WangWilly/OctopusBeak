@@ -51,6 +51,7 @@ import {
   HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
 } from "../lib/automation/hncb-captcha.ts";
 import { admitDeposit, stageCanonicalDeposits, type DepositAdmission } from "./canonical-deposit-staging.ts";
+import { isCalendarDay } from "../lib/time/calendar-date.ts";
 
 export const HNCB_ENTRY_URL =
   "https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private";
@@ -138,14 +139,7 @@ function parseDateString(value: string): DateParts {
     month: Number(match[2]),
     day: Number(match[3]),
   };
-  const date = new Date(parts.year, parts.month - 1, parts.day);
-  if (
-    date.getFullYear() !== parts.year ||
-    date.getMonth() !== parts.month - 1 ||
-    date.getDate() !== parts.day
-  ) {
-    throw new Error(`Invalid date: ${value}`);
-  }
+  if (!isCalendarDay(parts.year, parts.month, parts.day)) throw new Error(`Invalid date: ${value}`);
   return parts;
 }
 

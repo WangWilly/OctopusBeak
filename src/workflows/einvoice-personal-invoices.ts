@@ -29,6 +29,7 @@ import {
 import type { EInvoiceAppSession } from "./einvoice-app-protocol.ts";
 import { workflowRunResult, type WorkflowRunResult } from "../lib/automation/workflow-run-result.ts";
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
+import { isCalendarDate } from "../lib/time/calendar-date.ts";
 
 export type EinvoiceCredentials = {
   einvoice_phone_number?: string;
@@ -173,8 +174,7 @@ function canonicalDateParts(
   );
   if (!match) return null;
   const date = `${match[1]}-${match[2]}-${match[3]}`;
-  const calendar = new Date(`${date}T00:00:00Z`);
-  if (calendar.toISOString().slice(0, 10) !== date) return null;
+  if (!isCalendarDate(date)) return null;
   if (match[4] === undefined) return { date, time: null, precision: "date" };
   const time = `${match[4]}:${match[5]}` + (match[6] === undefined ? "" : `:${match[6]}`);
   const hour = Number(match[4]);

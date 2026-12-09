@@ -49,6 +49,7 @@ import { frameScope, type FrameScope } from "./frame-scope.ts";
 import { signIn, SignInDeadlineError, type FormPlan } from "./sign-in.ts";
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
 import { nextIsoDate } from "./iso-date.ts";
+import { isCalendarDay } from "../lib/time/calendar-date.ts";
 
 const BANK_ENTRY_URL = "https://ebank.esunbank.com.tw/index.jsp";
 
@@ -232,12 +233,7 @@ function isoDate(value: string): string | undefined {
   const year = match[1]!.length === 3 ? rawYear + 1911 : rawYear;
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) return undefined;
+  if (!isCalendarDay(year, month, day)) return undefined;
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
@@ -778,13 +774,7 @@ function esunExactAmount(value: string): CreditCardExactAmount {
 function esunCreditCurrentSnapshotDate(queryTime: string): string {
   const match = /^(\d{4})[/-](\d{2})[/-](\d{2})\s+\d{2}:\d{2}:\d{2}$/u.exec(queryTime);
   if (!match) throw new Error("E.SUN credit current snapshot query time is invalid.");
-  const civil = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  if (
-    !Number.isFinite(civil.getTime()) ||
-    civil.getUTCFullYear() !== Number(match[1]) ||
-    civil.getUTCMonth() !== Number(match[2]) - 1 ||
-    civil.getUTCDate() !== Number(match[3])
-  )
+  if (!isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3])))
     throw new Error("E.SUN credit current snapshot query time is invalid.");
   return `${match[1]}-${match[2]}-${match[3]}`;
 }

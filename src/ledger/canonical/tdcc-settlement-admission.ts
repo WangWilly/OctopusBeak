@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { FailureCodeError } from "../../lib/automation/workflow-failures.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import {
   admitCanonicalFinancialDepositCapture,
   assignCanonicalFinancialDepositOccurrenceGroups,
@@ -119,7 +120,7 @@ function gregorianDate(value: unknown, label: string): string {
   const lexeme = text(value, label);
   const match = /^((?:19|20)\d{2})(\d{2})(\d{2})$/u.exec(lexeme);
   const iso = match ? `${match[1]}-${match[2]}-${match[3]}` : "";
-  if (!match || new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) !== iso)
+  if (!match || !isCalendarDate(iso))
     reject(`${label} must be a Gregorian YYYYMMDD date.`);
   return iso;
 }

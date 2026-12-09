@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import {
   stableCanonicalSourceJson,
   type CanonicalSourcePage,
@@ -229,7 +230,6 @@ export function canonicalCreditCardCurrentBalanceIdentity(input: Readonly<{
 
 const VALIDATED_CAPTURES = new WeakSet<object>();
 const OPAQUE = /^sha256:[A-Za-z0-9_-]+$/u;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const RFC3339 =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/u;
 const HTTP_DATE =
@@ -254,11 +254,7 @@ function requireOpaque(value: unknown, label: string): string {
 
 function requireIsoDate(value: unknown, label: string): string {
   const text = requireText(value, label);
-  if (
-    !ISO_DATE.test(text) ||
-    new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) !== text
-  )
-    fail(`${label} must be a valid YYYY-MM-DD date.`);
+  if (!isCalendarDate(text)) fail(`${label} must be a valid YYYY-MM-DD date.`);
   return text;
 }
 

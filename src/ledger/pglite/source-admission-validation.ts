@@ -12,6 +12,7 @@ import {
   canonicalSourceRuleCombination,
 } from "../canonical/canonical-source-route-registry.ts";
 import { assertCanonicalOccurrenceGroupEvidence, CanonicalOccurrenceGroupConflictError } from "../canonical/occurrence-group-evidence.ts";
+import { isCalendarDay } from "../../lib/time/calendar-date.ts";
 import {
   isInstitutionKey,
   sourceInstitution,
@@ -91,17 +92,12 @@ function requireSourceDate(
       (!/^\d{4}-\d{2}-\d{2}$/u.test(text) || !SOURCE_DATE.test(normalized)))
   )
     throw new Error(`${label} must be ${format}.`);
-  const date = new Date(
-    Date.UTC(
-      Number(normalized.slice(0, 4)),
-      Number(normalized.slice(4, 6)) - 1,
-      Number(normalized.slice(6, 8)),
-    ),
-  );
   if (
-    date.getUTCFullYear() !== Number(normalized.slice(0, 4)) ||
-    date.getUTCMonth() !== Number(normalized.slice(4, 6)) - 1 ||
-    date.getUTCDate() !== Number(normalized.slice(6, 8))
+    !isCalendarDay(
+      Number(normalized.slice(0, 4)),
+      Number(normalized.slice(4, 6)),
+      Number(normalized.slice(6, 8)),
+    )
   )
     throw new Error(`${label} must be a calendar date.`);
   return text;

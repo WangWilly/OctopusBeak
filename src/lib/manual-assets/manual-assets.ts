@@ -1,5 +1,6 @@
 import { isPersonalCategoryCode, type PersonalCategoryCode } from "../../ledger/canonical/personal-category-codes.ts";
 import { addExact, negateExact, type ExactAmount } from "../shared-money/exact-money.ts";
+import { isCalendarDate } from "../time/calendar-date.ts";
 
 /**
  * Manual Assets (ADR 0087): what a person enters by hand, kept outside
@@ -156,13 +157,10 @@ const reject = rejectManual;
 
 const AMOUNT = /^\d+(?:\.\d+)?$/u;
 const CURRENCY = /^[A-Z]{3}$/u;
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const MAX_TEXT = 200;
 
 export function isManualDate(value: unknown): value is ManualDate {
-  if (typeof value !== "string" || !DATE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  return typeof value === "string" && isCalendarDate(value);
 }
 
 function record(value: unknown, field: string): Readonly<Record<string, unknown>> {

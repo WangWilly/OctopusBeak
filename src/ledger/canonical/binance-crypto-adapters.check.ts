@@ -47,6 +47,17 @@ test("spot and funding become two Crypto financial accounts with complete holdin
   }
 });
 
+test("a scope date off the calendar fails admission with the investment error", () => {
+  const [spot] = buildBinanceInvestmentCaptures(SYNTHETIC_BINANCE_INPUT);
+  for (const day of ["2026-13-31", "2026-10-32"]) {
+    assert.throws(
+      () => admitCanonicalInvestmentCapture({ ...spot!, scope: { ...spot!.scope, effectiveOn: day } }),
+      { name: "CanonicalInvestmentAdmissionError", message: "Scope effective time must be a calendar date." },
+      day,
+    );
+  }
+});
+
 test("a quoted holding is valued in TWD and an unquoted one keeps only its quantity", () => {
   const [spot] = buildBinanceInvestmentCaptures(SYNTHETIC_BINANCE_INPUT);
   const btc = spot!.holdings.find(({ securityKey }) => securityKey === "binance:BTC")!;

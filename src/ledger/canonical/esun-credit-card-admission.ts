@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import { admitCanonicalFinancialDepositCapture, type CanonicalFinancialDepositValidatedCapture } from "./canonical-financial-deposit-admission.ts";
 import type { CanonicalCreditCardPersistenceCapture } from "./canonical-credit-card-contracts.ts";
 import {
@@ -269,12 +270,7 @@ function validDate(value: unknown, label: string): string {
   const normalized = text(value, label);
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(normalized))
     fail(`${label} must be YYYY-MM-DD.`);
-  const parsed = new Date(`${normalized}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== normalized
-  )
-    fail(`${label} must be a valid date.`);
+  if (!isCalendarDate(normalized)) fail(`${label} must be a valid date.`);
   return normalized;
 }
 

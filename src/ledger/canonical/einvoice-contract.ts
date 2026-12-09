@@ -5,6 +5,7 @@ import {
   type CanonicalSourceEvidence,
   type CanonicalSourcePage,
 } from "./canonical-source-evidence.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 export const E_INVOICE_INTEGRATION_NAMESPACE = "einvoice" as const;
 export const E_INVOICE_STREAM = "personal-invoices" as const;
@@ -246,8 +247,7 @@ function money(value: unknown, label: string): CanonicalNormalizedEInvoiceMoney 
 function validCalendarDate(value: string, label: string): string {
   const match = value.match(DATE_ONLY);
   if (!match) fail("invalid-contract", `${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00Z`);
-  if (date.toISOString().slice(0, 10) !== value)
+  if (!isCalendarDate(value))
     fail("invalid-contract", `${label} must be a calendar date.`);
   return value;
 }

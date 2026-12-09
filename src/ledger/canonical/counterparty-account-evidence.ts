@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 export const COUNTERPARTY_ACCOUNT_EVIDENCE_VERSION =
   "counterparty-account/v1" as const;
@@ -69,8 +70,7 @@ export function counterpartyEvidenceValidDate(
   if (value === null || value === undefined || value === "") return null;
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(value))
     throw new Error(`${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value)
+  if (!isCalendarDate(value))
     throw new Error(`${label} must be a valid calendar date.`);
   return value;
 }

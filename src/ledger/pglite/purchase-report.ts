@@ -77,6 +77,7 @@ import { readKnowledgePoint } from "./knowledge-point.ts";
 import { kindAcceptsCategory } from "../canonical/transaction-taxonomy.ts";
 import { timeOfDay } from "../../lib/spending/spending-display.ts";
 import { latestCardDetailsSql } from "./card-details-sql.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 /**
  * The Purchase report: the one interface for Purchase-basis spending
@@ -305,12 +306,6 @@ function recordBasisFilter(value: SpendingRecordPageRequest["basis"]): SpendingR
 
 export function validSpendingMonth(value: string): boolean {
   return /^\d{4}-(?:0[1-9]|1[0-2])$/u.test(value);
-}
-
-function validSpendingDate(value: string): boolean {
-  if (!ISO_DATE.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function sqlUuid(expression: string): string {
@@ -672,7 +667,7 @@ export async function queryCurrentSpendingRecordPage(
   const month = request.month ?? null;
   const day = request.day ?? null;
   if (month !== null && !validSpendingMonth(month)) throw new TypeError("Spending record page month is invalid.");
-  if (day !== null && (!validSpendingDate(day) || month !== day.slice(0, 7)))
+  if (day !== null && (!isCalendarDate(day) || month !== day.slice(0, 7)))
     throw new TypeError("Spending record page day must belong to its month.");
   const categoryCodes = normalizedCategoryCodes(request.categoryCodes);
   if (request.query !== undefined && request.query !== null && typeof request.query !== "string")
@@ -820,7 +815,7 @@ export async function queryCurrentSpendingClassifyQueue(
 ): Promise<SpendingClassifyQueueDto> {
   const current = request.knowledgeAt;
   const { startDate, endDate } = request;
-  if (typeof startDate !== "string" || typeof endDate !== "string" || !validSpendingDate(startDate) || !validSpendingDate(endDate))
+  if (typeof startDate !== "string" || typeof endDate !== "string" || !isCalendarDate(startDate) || !isCalendarDate(endDate))
     throw new TypeError("Spending classify queue dates must be YYYY-MM-DD.");
   if (startDate > endDate) throw new TypeError("Spending classify queue range ends before it starts.");
   const queued = (await queryPurchaseCategoryRows(reader, current, { startDate, endDate })).filter(classifyQueueEligible);

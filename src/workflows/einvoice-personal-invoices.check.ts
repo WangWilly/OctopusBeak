@@ -59,6 +59,13 @@ assert.throws(
   /did not provide a valid purchase date/,
   "the workflow must not invent a date from the queried month",
 );
+for (const invDate of [{ year: "115", month: "13", date: "1" }, { year: "115", month: "9", date: "32" }]) {
+  assert.throws(
+    () => canonicalOccurrence({ ...completeRecord.header, invDate }),
+    /did not provide a valid purchase date/,
+    `a date part out of range is no purchase date: ${JSON.stringify(invDate)}`,
+  );
+}
 
 const mapped = mapCanonicalEInvoiceRecord(completeRecord);
 assert.equal(mapped.revisionKind, "issued");

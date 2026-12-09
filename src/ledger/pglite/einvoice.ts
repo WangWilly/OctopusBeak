@@ -23,6 +23,7 @@ import {
   type PGliteCanonicalSourceCaptureTransactionResult,
 } from "./canonical-source-store.ts";
 import { syncEInvoiceItemCategorizations } from "./einvoice-item-categorization.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import type { PGliteTransaction, PGliteStore } from "./transaction.ts";
 
 export const PGLITE_EINVOICE_INTEGRATION_NAMESPACE = "einvoice" as const;
@@ -143,10 +144,8 @@ function money(value: unknown, label: string): Money {
 }
 
 function validDate(value: string, label: string): string {
-  const match = DATE.exec(value);
-  if (!match) fail("invalid-contract", `${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00Z`);
-  if (date.toISOString().slice(0, 10) !== value) fail("invalid-contract", `${label} must be a calendar date.`);
+  if (!DATE.test(value)) fail("invalid-contract", `${label} must be YYYY-MM-DD.`);
+  if (!isCalendarDate(value)) fail("invalid-contract", `${label} must be a calendar date.`);
   return value;
 }
 

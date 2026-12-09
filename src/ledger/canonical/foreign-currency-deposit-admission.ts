@@ -12,6 +12,7 @@ import {
 } from "./canonical-financial-deposit-admission.ts";
 import { FOREIGN_CURRENCY_DEPOSIT_AUTHORITY_METADATA } from "./foreign-currency-deposit-authorities.ts";
 import { canonicalSourceRouteRegistration } from "./canonical-source-route-registry.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import {
   validateCanonicalSourceAccountNumber,
   type CanonicalSourceAccountNumber,
@@ -337,11 +338,7 @@ export function date(value: string, label: string): string {
   const normalized = value.replaceAll("/", "-");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized))
     throw new Error(`${label} must be YYYY-MM-DD.`);
-  const check = new Date(`${normalized}T00:00:00Z`);
-  if (
-    Number.isNaN(check.getTime()) ||
-    check.toISOString().slice(0, 10) !== normalized
-  )
+  if (!isCalendarDate(normalized))
     throw new Error(`${label} must be a valid calendar date.`);
   return normalized;
 }

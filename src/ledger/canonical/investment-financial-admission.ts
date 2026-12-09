@@ -17,6 +17,7 @@ import type {
 } from "./occurrence-groups.ts";
 import { sumInvestmentExactAmounts, investmentExactAmountsEqual } from "./investment-exact-amount.ts";
 import { sourceInstitution, type InstitutionKey } from "../../lib/institutions/institutions.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 export { YUANTA_FOREIGN_SETTLEMENT_CONTRACT_VERSION };
 
@@ -298,10 +299,7 @@ function token(value: string, label: string) {
   return value;
 }
 function date(value: string, label: string) {
-  if (
-    !DATE.test(value) ||
-    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value
-  )
+  if (!isCalendarDate(value))
     throw new CanonicalInvestmentAdmissionError(
       `${label} must be a calendar date.`,
     );

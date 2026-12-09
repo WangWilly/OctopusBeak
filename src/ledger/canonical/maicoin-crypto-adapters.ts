@@ -4,6 +4,7 @@ import {
   type ExactDecimal,
 } from "./exact-decimal-lexeme.ts";
 import { multiplyExact } from "../../lib/shared-money/exact-money.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import type {
   HoldingEffectiveTimeEvidence,
   InvestmentCaptureInput,
@@ -1152,12 +1153,6 @@ export function maicoinStatementQuerySpecs(
   ];
 }
 
-function validCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
-}
-
 function validateStatementBatchSet(input: MaicoinInvestmentCaptureBuildInput): void {
   if (input.statementBatches === undefined) return;
   const expected = new Set(maicoinStatementQuerySpecs(input.accountBatches.map(batch => batch.walletType))
@@ -1173,8 +1168,8 @@ function validateStatementBatchSet(input: MaicoinInvestmentCaptureBuildInput): v
     seen.add(key);
     if (
       batch.history?.complete !== true ||
-      !validCalendarDate(batch.history.startDate) ||
-      !validCalendarDate(batch.history.endDate) ||
+      !isCalendarDate(batch.history.startDate) ||
+      !isCalendarDate(batch.history.endDate) ||
       batch.history.startDate > batch.history.endDate
     )
       throw new MaicoinCryptoAdapterError(

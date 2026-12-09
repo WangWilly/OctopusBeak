@@ -57,6 +57,7 @@ import { hasAttachedLocator } from "./browser-interaction.ts";
 import type { BrowserScope, FrameScope } from "./frame-scope.ts";
 import { fubonEbankSite, type FubonEbankSite, type FubonRoute } from "./fubon-ebank-site.ts";
 import { StatementComponentAbsentError } from "../lib/automation/product-collection.ts";
+import { isCalendarDate } from "../lib/time/calendar-date.ts";
 import { taipeiDate } from "../lib/time/timezone.ts";
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
 import { nextIsoDate } from "./iso-date.ts";
@@ -769,9 +770,7 @@ function isoFubonDate(value: string, label: string): string {
   }
   const year = match[1]!.length === 3 ? Number(match[1]) + 1911 : Number(match[1]);
   const result = `${String(year).padStart(4, "0")}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}`;
-  const parsed = new Date(`${result}T00:00:00.000Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== result)
-    throw new Error(`Fubon ${label} is not a valid source date.`);
+  if (!isCalendarDate(result)) throw new Error(`Fubon ${label} is not a valid source date.`);
   return result;
 }
 

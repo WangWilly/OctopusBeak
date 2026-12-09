@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import { deriveSourceConnectionIdentityKey } from "./source-connection-identity.ts";
 import "./occurrence-groups.ts";
 import type {
@@ -183,8 +184,7 @@ export function parseCanonicalLoanAmount(
 function requireDate(value: unknown, label: string): string {
   if (typeof value !== "string" || !ISO_DATE.test(value))
     throw new CanonicalLoanAdmissionError(`${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00Z`);
-  if (date.toISOString().slice(0, 10) !== value)
+  if (!isCalendarDate(value))
     throw new CanonicalLoanAdmissionError(
       `${label} must be a valid calendar date.`,
     );

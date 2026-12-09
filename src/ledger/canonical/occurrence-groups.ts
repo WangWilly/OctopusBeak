@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import { isOpaqueCanonicalSourceToken } from "./canonical-source-evidence.ts";
 
 export type CanonicalOccurrenceGroup = Readonly<{
@@ -106,7 +107,7 @@ export function assignOccurrenceSlots<T>(
     if (!isOpaqueCanonicalSourceToken(fingerprint))
       throw new Error("Occurrence group fingerprint must be an opaque source token.");
     const date = input.partitionDate(row);
-    if (!isIsoCalendarDate(date))
+    if (!isCalendarDate(date))
       throw new Error("Occurrence group partition date must be a valid YYYY-MM-DD date.");
 
     const groupKey = JSON.stringify([scopeKey, date, fingerprint]);
@@ -162,10 +163,4 @@ export function canonicalOccurrenceGroupBucketInventory(
   if (new Set(sorted).size !== sorted.length)
     throw new Error("Occurrence-group bucket inventory cannot contain duplicates.");
   return JSON.stringify(sorted);
-}
-
-function isIsoCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }

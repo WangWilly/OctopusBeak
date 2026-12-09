@@ -456,6 +456,56 @@ test("Yuanta complete loan captures preserve duplicate-group slots and reject ch
   );
 });
 
+test("a Yuanta loan row date that is not on the calendar fails as a loan admission error", () => {
+  const build = (row: Parameters<typeof buildYuantaLoanCapture>[0]["rows"][number]) =>
+    buildYuantaLoanCapture({
+      accountValue: "yuanta-calendar-account",
+      sourceConnectionScope: "yuanta-calendar-connection",
+      observedAt: "2026-02-01T00:00:00.000Z",
+      startDate: "2026-01-01",
+      endDate: "2026-01-31",
+      scope: {
+        startDate: "2026-01-01",
+        endDate: "2026-01-31",
+        completeness: "complete-range",
+        completenessBasis: "source-declared-terminal-range",
+        completenessRuleVersion: "loan/canonical/v1.yuanta",
+        pageCount: 1,
+        terminal: true,
+      },
+      pages: [{
+        pageOrdinal: 0,
+        responseCode: "200",
+        terminal: true,
+        rowCount: 1,
+        proofKind: "source-declared-terminal-range",
+      }],
+      counterpartTransactions: [],
+      relations: [],
+      relationCoverage: "not-asserted",
+      rows: [row],
+    });
+  const row = {
+    transactionDate: "2026/01/05",
+    postingDate: "2026/01/06",
+    paymentItem: "LOAN-PAYMENT",
+    transactionAmount: "1000.00",
+    balanceAfterTransaction: "9000.00",
+  };
+  for (const date of ["2026/13/05", "2026/01/32"]) {
+    assert.throws(
+      () => build({ ...row, postingDate: date }),
+      { name: "CanonicalLoanAdmissionError", message: "Yuanta loan effective date must be a valid calendar date." },
+      date,
+    );
+    assert.throws(
+      () => build({ ...row, transactionDate: date }),
+      { name: "CanonicalLoanAdmissionError", message: "Yuanta loan transaction date must be a valid calendar date." },
+      date,
+    );
+  }
+});
+
 test("fails closed when a Yuanta result row does not have six source cells", () => {
   assert.throws(
     () =>

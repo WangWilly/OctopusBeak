@@ -1,3 +1,4 @@
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import { requireCanonicalSourceText, requireCanonicalSourceToken } from "./canonical-source-evidence.ts";
 import { canonicalOccurrenceGroupBucketInventory, type CanonicalOccurrenceGroup, type CanonicalOccurrenceGroupCoverage } from "./occurrence-groups.ts";
 
@@ -148,10 +149,7 @@ export function assertCanonicalOccurrenceGroupEvidence(input: Readonly<{
 }
 
 function requireOccurrenceDate(value: unknown, label: string): string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value))
-    throw new Error(label + " must be a valid YYYY-MM-DD date.");
-  const parsed = new Date(value + "T00:00:00.000Z");
-  if (!Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value)
+  if (typeof value !== "string" || !isCalendarDate(value))
     throw new Error(label + " must be a valid YYYY-MM-DD date.");
   return value;
 }

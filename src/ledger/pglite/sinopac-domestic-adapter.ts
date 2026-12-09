@@ -15,6 +15,7 @@ import {
 } from "./sinopac-provider-admission.ts";
 import { DepositAdmissionRefused, type DepositVerdict } from "../canonical/deposit-verdict.ts";
 import { deepFreeze } from "../canonical/deep-freeze.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 const SINOPAC_DOMESTIC_DEPOSIT_FINANCIAL_AUTHORITY =
   "sinopac/domestic-deposit/human-attested-v1";
@@ -59,10 +60,7 @@ function canonicalSinopacDate(value: string): string | null {
   const compact = normalizedCell(value).replaceAll("/", "");
   if (!/^\d{8}$/.test(compact)) return null;
   const formatted = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
-  const parsed = new Date(`${formatted}T00:00:00.000Z`);
-  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== formatted
-    ? null
-    : formatted;
+  return isCalendarDate(formatted) ? formatted : null;
 }
 
 function canonicalSinopacTime(value: string): string | null {

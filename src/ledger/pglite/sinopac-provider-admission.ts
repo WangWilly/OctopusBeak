@@ -9,6 +9,7 @@ import type {
 import { assignCanonicalFinancialDepositOccurrenceGroups } from "../canonical/canonical-financial-deposit-admission.ts";
 import { DepositAdmissionRefused, type DepositVerdict } from "../canonical/deposit-verdict.ts";
 import { deepFreeze } from "../canonical/deep-freeze.ts";
+import { isCalendarDate, isCalendarDay } from "../../lib/time/calendar-date.ts";
 
 export const SINOPAC_DOMESTIC_DEPOSIT_HUMAN_ATTESTED_V1_ROUTE =
   "sinopac/domestic-deposit/human-attested-v1" as const;
@@ -195,15 +196,7 @@ function normalizedCell(value: unknown): string {
 function validCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = normalizedCell(value).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
-  if (!match) return false;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  return (
-    date.getUTCFullYear() === Number(match[1]) &&
-    date.getUTCMonth() === Number(match[2]) - 1 &&
-    date.getUTCDate() === Number(match[3])
-  );
+  return match !== null && isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 function sourceDate(value: string): string {
@@ -705,13 +698,7 @@ function foreignExactDecimal(value: string): string {
 
 function foreignDate(value: string): string {
   const normalized = normalizedCell(value).replaceAll("/", "-");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized))
-    throw new Error("SinoPac foreign source identity date is invalid.");
-  const parsed = new Date(`${normalized}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== normalized
-  )
+  if (!isCalendarDate(normalized))
     throw new Error("SinoPac foreign source identity date is invalid.");
   return normalized;
 }
