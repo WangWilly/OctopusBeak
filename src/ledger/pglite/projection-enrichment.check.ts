@@ -564,6 +564,39 @@ test("a card bill payment whose Statement is revised so that its amount is now t
   }
 });
 
+test("a card Statement admitted after a deposit row was projected turns that row into its card bill payment (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const paid = await fixture.addTransaction({
+      amount: "1000", direction: "outflow", date: "2026-10-05", description: "網銀支出 · 備註", account: "12345678901234", accountStream: FUBON_DEPOSIT,
+    });
+    assert.equal((await kindEvidence(fixture, paid)).kind[0], "purchase");
+
+    const card = cardCapture("projection-card-statement");
+    const transactionOccurrence = token("projection-card-statement:transaction");
+    const statementOccurrence = token("projection-card-statement:statement");
+    const records = [...card.capture.records, {
+      occurrenceKey: statementOccurrence, providerKey: token("projection-card-statement:statement-provider"),
+      contentHash: token("projection-card-statement:statement-content"), compact: { statementKey: "2026-09" }, description: "Statement",
+    }];
+    await commitPGliteCanonicalCreditCardCapture(fixture.store, {
+      ...card,
+      capture: { ...card.capture, records, pages: card.capture.pages.map((page) => ({ ...page, rowCount: records.length })) },
+      transactions: card.transactions.map((transaction) => ({ ...transaction, statementKey: "2026-09" })),
+      statements: [{
+        statementKey: "2026-09", revisionKey: "2026-09:1", cycleStart: "2026-09-01", cycleEnd: "2026-09-30",
+        issueDate: "2026-10-01", dueDate: "2026-10-20", currency: "TWD",
+        balance: { coefficient: "1000", scale: 0 }, minimumPayment: { coefficient: "100", scale: 0 },
+        transactionSourceOccurrenceKeys: [transactionOccurrence], evidenceSourceOccurrenceKey: statementOccurrence,
+      }],
+    });
+    const evidence = await kindEvidence(fixture, paid);
+    assert.deepEqual([evidence.kind[0], evidence.sourceField], ["payment.credit_card", "canonical_credit_card_statement_revision"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 const FUBON_DEPOSIT = { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" } as const;
 const SINOPAC_DEPOSIT = { namespace: "sinopac", stream: "domestic-deposit", accountType: "depository", institutionKey: "sinopac" } as const;
 // Synthetic account numbers; the fixture stores an account's key as its number.
