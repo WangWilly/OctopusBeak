@@ -9,6 +9,7 @@ import { createPGliteLedgerHost, type PGliteLedgerHost } from "./pglite-ledger-h
 import { createFinancialPageActions } from "../src/ledger/pglite/financial-page-actions.ts";
 import { readOverview } from "../src/lib/overview/overview-model.ts";
 import type { LiabilitiesPageDto } from "../src/lib/liabilities/types.ts";
+import type { CashFlowPageDto } from "../src/lib/cash-flow/model.ts";
 import type { OverviewPageDto } from "../src/lib/overview/types.ts";
 import { createTestPGlite } from "../src/ledger/pglite/baseline-test-template.ts";
 import {
@@ -224,6 +225,54 @@ test("live liabilities republish on a preview loan collection, including one tha
       await until(showsLoan);
       await loans("2026-10-06T03:00:00.000Z", false);
       await until(() => !showsLoan());
+    } finally {
+      await stop();
+    }
+  }, database as unknown as PGlite);
+});
+
+test("live Cash flow republishes when a Preview card statement or its visibility decides a deposit's Kind (ADR 0171)", async () => {
+  const database = await PGlite.create({ extensions: { live } }) as unknown as PGliteWithLive;
+  await withLedger(async ({ ledger, preview }) => {
+    let visibility: PreviewVisibility = { visible: [{ sourceId: "synthetic", product: "credit_card" }] };
+    const { registry: shown, views } = ledger(() => visibility);
+    await shown["financial.preview.visibilityChanged"]([]);
+    const published: CashFlowPageDto[] = [];
+    const stop = await views.subscribe("financial.cashFlow.current", { startDate: "2026-10-01", endDate: "2026-10-31" }, (value) => published.push(value as CashFlowPageDto));
+    const deposit = () => published.at(-1)?.transactions.find((row) => row.direction === "outflow")?.cashFlow;
+    const paysCard = () => JSON.stringify(deposit()) === JSON.stringify({ class: "not_counted", reason: "card_payment" });
+    const until = async (predicate: () => boolean, what: string) => {
+      const deadline = Date.now() + 5_000;
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error(`live Cash flow did not republish: ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    try {
+      await until(() => published.length >= 1, "first value");
+      const before = deposit();
+      assert.notDeepEqual(before, { class: "not_counted", reason: "card_payment" });
+      await preview.write({
+        sourceId: "synthetic",
+        institution: "bank-017",
+        product: "credit_card",
+        collection: {
+          collectedAt: "2026-10-05T03:00:00.000Z",
+          accounts: [{
+            sourceAccountKey: "known", displayLabel: "Known card", currency: "TWD", creditLimit: null,
+            cards: [], purchases: [], balances: [],
+            statements: [{
+              statementKey: "2026-09", cycleStart: null, cycleEnd: null, closingDate: "2026-09-25", dueDate: "2026-10-10",
+              amount: "100", currency: "TWD", minimumPayment: null, billingPeriod: "2026-09", paidAmount: null, paid: null, noPaymentNeeded: null,
+            }],
+          }],
+        },
+      });
+      await until(paysCard, "the statement pays the deposit");
+      visibility = HIDDEN;
+      await shown["financial.preview.visibilityChanged"]([]);
+      await until(() => !paysCard(), "Preview Features turned off");
+      assert.deepEqual(deposit(), before);
     } finally {
       await stop();
     }

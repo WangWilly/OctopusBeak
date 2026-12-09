@@ -150,6 +150,9 @@ export async function startPGliteViewWorker(
       removeAll: () => removeAllLedgerBackups(ownedDataDir),
     },
   });
+  // Settings may have changed Preview visibility while the ledger was closed, and Kinds read the visibility last applied (ADR 0171).
+  await host.registry["financial.preview.visibilityChanged"]([]).catch((error: unknown) =>
+    console.error("pglite-preview-visibility-apply-failed", error instanceof Error ? error.message : String(error)));
   const walCheckpoints = startPgliteWalCheckpoints(database, {
     run: (task) => host.scheduler.schedule("background", task),
     onError: (error) => console.error(

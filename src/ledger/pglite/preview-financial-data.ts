@@ -667,7 +667,8 @@ const figureKey = (figure: PreviewStatementFigure) => JSON.stringify([
 /**
  * Runs `change`, then re-derives the Kinds that the visible Preview statement
  * figures it added, changed or removed could decide, in the same transaction
- * (ADR 0171).
+ * (ADR 0171). A write, a delete and a visibility change all go through here,
+ * because a Preview statement is the one Preview fact a canonical Kind reads.
  */
 async function changingStatementFigures<T>(transaction: PGliteTransaction, change: () => Promise<T>): Promise<T> {
   const before = await readPreviewStatementFigures(transaction);
@@ -712,16 +713,18 @@ export function createPGlitePreviewFinancialData(store: PGliteStore): PGlitePrev
     async write(input) {
       const write = parsePreviewWrite(input);
       return store.transaction(async (transaction) => {
-        const receipt = await writeInTransaction(transaction, write);
+        const receipt = await changingStatementFigures(transaction, () => writeInTransaction(transaction, write));
         await bumpPreviewRevision(transaction);
         return receipt;
       });
     },
     async deleteAll() {
       await store.transaction(async (transaction) => {
-        await transaction.query("DELETE FROM preview_accounts");
-        await transaction.query("DELETE FROM preview_credit_accounts");
-        await transaction.query("DELETE FROM preview_loan_accounts");
+        await changingStatementFigures(transaction, async () => {
+          await transaction.query("DELETE FROM preview_accounts");
+          await transaction.query("DELETE FROM preview_credit_accounts");
+          await transaction.query("DELETE FROM preview_loan_accounts");
+        });
         await bumpPreviewRevision(transaction);
       });
     },

@@ -768,6 +768,40 @@ test("a Preview statement decides no Kind while Preview Features are off or its 
   }
 });
 
+test("writing, changing or deleting a Preview statement, or turning Preview Features off, re-derives an existing deposit outflow's Kind (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    const paid = await fubonPayment(fixture, "12345", "2026-10-01");
+    const unrelated = await fubonPayment(fixture, "999", "2026-10-01");
+    const captures = async () => Number((await fixture.store.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM source_captures")).rows[0]!.count);
+    const capturesBefore = await captures();
+    const kindOf = async () => (await kindWithEvidence(fixture, paid))?.kind;
+    assert.equal(await kindOf(), "purchase");
+
+    const statement = { statementKey: "2026-09", closingDate: "2026-09-25", dueDate: "2026-10-10", amount: "12345" };
+    await writePreviewStatements(fixture, statement);
+    assert.equal(await kindOf(), "payment.credit_card", "a written statement");
+    assert.equal(await captures(), capturesBefore, "without any canonical capture");
+    assert.equal((await kindWithEvidence(fixture, unrelated))?.kind, "purchase");
+
+    await writePreviewStatements(fixture, { ...statement, amount: "12346" });
+    assert.equal(await kindOf(), "purchase", "a statement whose amount changed");
+    await writePreviewStatements(fixture, statement);
+    assert.equal(await kindOf(), "payment.credit_card");
+
+    await applyPGlitePreviewVisibility(fixture.store, NO_PREVIEW_VISIBILITY);
+    assert.equal(await kindOf(), "purchase", "Preview Features turned off");
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    assert.equal(await kindOf(), "payment.credit_card", "Preview Features turned on");
+
+    await createPGlitePreviewFinancialData(fixture.store).deleteAll();
+    assert.equal(await kindOf(), "purchase", "Preview data deleted");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("a deposit outflow a Preview statement pays leaves Spending's purchases and Cash flow's outflows (ADR 0171)", async () => {
   const fixture = await createSpendingCategoryFixture();
   try {
