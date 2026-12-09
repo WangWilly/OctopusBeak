@@ -756,9 +756,10 @@ const positive = (value: string | null): value is string => {
 export async function readPreviewStatementFigures(reader: PreviewReader): Promise<readonly PreviewStatementFigure[]> {
   const present = (await reader.query<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables
-      WHERE table_schema = current_schema() AND table_name IN ('preview_credit_statements', 'preview_visibility')`,
+      WHERE table_schema = current_schema()
+        AND table_name IN ('preview_credit_statements', 'preview_credit_accounts', 'preview_visibility')`,
   )).rows;
-  if (present.length < 2) return [];
+  if (present.length < 3) return [];
   const rows = (await reader.query<StatementFigureRow>(
     `SELECT statement.preview_account_id, statement.statement_key, account.institution_key,
             COALESCE(statement.closing_date, statement.cycle_end) AS window_start,

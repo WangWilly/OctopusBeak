@@ -1022,6 +1022,19 @@ test("another institution's Preview statement matches alone before the canonical
   }
 });
 
+test("a ledger holding only some of the Preview tables reads no Preview statement (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await fixture.store.exec(`
+      CREATE TABLE preview_visibility (source_id TEXT NOT NULL, product TEXT NOT NULL);
+      CREATE TABLE preview_credit_statements (preview_account_id TEXT NOT NULL);
+    `);
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "12345", "2026-10-01")))?.kind, "purchase");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("a Preview statement decides no Kind while Preview Features are off or its product is hidden (ADR 0171)", async () => {
   const fixture = await createPreviewFixture();
   try {
