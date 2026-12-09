@@ -351,18 +351,18 @@ export function statementGridProblem<G extends CreditCardStatementGrid>(
     return `${label} zero-value row counts exceed their grids.`;
   if (completeness.recordCount !== rows.length) return `${label} completeness count drifted from records.`;
   const inventory = statementGridInventory(periods);
+  const recordsPerBucket = new Map<string, number>();
   for (const row of rows) {
     const problem = statementGridRowProblem(shape.label, inventory, row);
     if (problem) return problem;
+    const key = encodeCreditCardQueryBucket(row.queryBucket);
+    recordsPerBucket.set(key, (recordsPerBucket.get(key) ?? 0) + 1);
   }
   // Each grid's count is its own records plus its own left-out rows, so a
   // record or zero-value row counted against another period fails.
   const gridRowCounts = [...completeness.periodRowCounts, completeness.unbilledRowCount];
-  const rowBuckets = rows.map((row) => encodeCreditCardQueryBucket(row.queryBucket));
-  if (inventory.some((bucket, index) => {
-    const key = encodeCreditCardQueryBucket(bucket);
-    return gridRowCounts[index] !== rowBuckets.filter((rowBucket) => rowBucket === key).length + zeroValueRowCounts[index]!;
-  }))
+  if (inventory.some((bucket, index) =>
+    gridRowCounts[index] !== (recordsPerBucket.get(encodeCreditCardQueryBucket(bucket)) ?? 0) + zeroValueRowCounts[index]!))
     return `${label} completeness count drifted from records.`;
   if (completeness.settledSummaryEvidencePresent !== true)
     return `${label} capture is missing settled statement summary evidence.`;
