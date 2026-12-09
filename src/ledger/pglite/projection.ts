@@ -11,6 +11,7 @@ import {
 import {
   derivePGliteKindCategory,
   derivePGliteTransactionKind,
+  type CreditCardStatementFigureMatch,
   type PGliteAccountEvent,
   type PGliteProjectionRelations,
   type PGliteProjectionTransaction,
@@ -871,6 +872,14 @@ function exactAmountKey(coefficient: string, scale: number): string {
   return `${BigInt(digits).toString()}:${normalizedScale}`;
 }
 
+/** One amount a card Statement asks for, and the window in which a deposit outflow equal to it pays that Statement. */
+type StatementFigure = CreditCardStatementFigureMatch & Readonly<{
+  issueDate: string;
+  dueDate: string;
+  currency: string;
+  amount: string;
+}>;
+
 async function relationMap(
   transaction: PGliteTransaction,
   rows: readonly PGliteProjectionTransaction[],
@@ -947,7 +956,8 @@ async function relationMap(
     transaction,
     `SELECT statement.statement_id, revision.statement_revision_id,
             revision.issue_date, revision.due_date, revision.currency,
-            revision.balance_coefficient, revision.balance_scale
+            revision.balance_coefficient, revision.balance_scale,
+            revision.minimum_coefficient, revision.minimum_scale
        FROM canonical_credit_card_statements statement
        JOIN canonical_credit_card_statement_revisions revision
          ON revision.statement_id = statement.statement_id
@@ -957,25 +967,38 @@ async function relationMap(
          WHERE latest.statement_id = revision.statement_id
       )`,
   );
-  const statements = statementRows.map((row) => ({
-    id: idText(row.statement_revision_id, "Credit-card statement revision"),
-    issueDate: String(row.issue_date),
-    dueDate: String(row.due_date),
-    currency: String(row.currency),
-    amount: exactAmountKey(String(row.balance_coefficient), Number(row.balance_scale)),
-  }));
+  // Every Statement's total and minimum form one candidate set. A minimum equal
+  // to its own total is that one candidate, not a second.
+  const figures = statementRows.flatMap((row): StatementFigure[] => {
+    const statement = {
+      revisionId: idText(row.statement_revision_id, "Credit-card statement revision"),
+      issueDate: String(row.issue_date),
+      dueDate: String(row.due_date),
+      currency: String(row.currency),
+    };
+    const total = exactAmountKey(String(row.balance_coefficient), Number(row.balance_scale));
+    const minimum = row.minimum_coefficient == null
+      ? null
+      : exactAmountKey(String(row.minimum_coefficient), Number(row.minimum_scale));
+    return [
+      { ...statement, figure: "total", amount: total },
+      ...(minimum === null || minimum === total ? [] : [{ ...statement, figure: "minimum" as const, amount: minimum }]),
+    ];
+  });
   for (const row of rows) {
     if (row.stream !== "domestic-deposit" && row.stream !== "foreign-currency-deposit") continue;
     if (row.direction !== "outflow") continue;
     const amount = exactAmountKey(row.amountCoefficient, row.amountScale);
-    const matching = statements.filter((statement) =>
-      statement.currency === row.currency &&
-      row.effectiveOn >= statement.issueDate &&
-      row.effectiveOn <= statement.dueDate &&
-      statement.amount === amount,
+    const matching = figures.filter((figure) =>
+      figure.currency === row.currency &&
+      row.effectiveOn >= figure.issueDate &&
+      row.effectiveOn <= figure.dueDate &&
+      figure.amount === amount,
     );
-    if (matching.length === 1)
-      add(row.transactionId, { creditCardStatementRevisionId: matching[0]!.id });
+    if (matching.length === 1) {
+      const { revisionId, figure } = matching[0]!;
+      add(row.transactionId, { creditCardStatementFigure: { revisionId, figure } });
+    }
   }
   return result;
 }

@@ -399,45 +399,103 @@ test("PGlite Fubon deposit and card commands refresh kind rows and rollback a fa
   }
 });
 
+type StatementFixture = Awaited<ReturnType<typeof createSpendingCategoryFixture>>;
+
+/** Store a card Statement on the fixture's card; returns its revision ID as hex. */
+async function addCardStatement(
+  fixture: StatementFixture,
+  statement: Readonly<{ key: string; issueDate: string; dueDate: string; total: string; minimum: string | null }>,
+): Promise<string> {
+  const [card] = (await fixture.store.query<{ account_id: Uint8Array; capture_id: Uint8Array }>(
+    `SELECT account.account_id, capture.capture_id
+       FROM financial_accounts account, source_captures capture
+      WHERE account.stream = 'credit-card' AND capture.capture_key = 'fixture-bank'`,
+  )).rows;
+  const statementId = randomBytes(16);
+  const revisionId = randomBytes(16);
+  await fixture.store.query(
+    "INSERT INTO canonical_credit_card_statements(statement_id, integration_namespace, account_id, statement_key) VALUES ($1, 'fubon', $2, $3)",
+    [statementId, card!.account_id, statement.key],
+  );
+  await fixture.store.query(
+    `INSERT INTO canonical_credit_card_statement_revisions(
+       statement_revision_id, statement_id, revision_key, revision_number, created_capture_id,
+       cycle_start, cycle_end, issue_date, due_date, currency, balance_coefficient, balance_scale,
+       minimum_coefficient, minimum_scale, evidence_source_record_key
+     ) VALUES ($1, $2, $3, 1, $4, '2026-08-21', '2026-09-20', $5, $6, 'TWD', $7, 0, $8, $9, 'fixture-statement')`,
+    [revisionId, statementId, `${statement.key}:1`, card!.capture_id, statement.issueDate, statement.dueDate,
+      statement.total, statement.minimum, statement.minimum === null ? null : 0],
+  );
+  return revisionId.toString("hex");
+}
+
+const cathayDeposit = { namespace: "cathay", stream: "domestic-deposit", accountType: "depository", institutionKey: "cathay" } as const;
+const cathayRoute = "cathay/domestic-deposit/automatic-enrichment/v1/kind";
+
+/** A transaction's current Kind, its route, and the statement field and revision its evidence names. */
+async function kindEvidence(fixture: StatementFixture, id: string) {
+  const row = (await fixture.store.query<{ value_text: string; route_id: string; source_field: string; source_value_text: string }>(
+    `SELECT current.value_text, current.route_id, output.source_field, output.source_value_text
+       FROM current_transaction_enrichment current
+       JOIN enrichment_run_outputs output ON output.assertion_id = current.assertion_id
+      WHERE current.field_name = 'kind' AND current.transaction_id = $1`,
+    [Buffer.from(id.replaceAll("-", ""), "hex")],
+  )).rows[0];
+  return { kind: [row?.value_text, row?.route_id], sourceField: row?.source_field, revision: row?.source_value_text.replaceAll("-", "") };
+}
+
 test("a Cathay deposit outflow equal to a card statement's total inside its issue-to-due window is a card bill payment (ADR 0171)", async () => {
   const fixture = await createSpendingCategoryFixture();
   try {
-    const [card] = (await fixture.store.query<{ account_id: Uint8Array; capture_id: Uint8Array }>(
-      `SELECT account.account_id, capture.capture_id
-         FROM financial_accounts account, source_captures capture
-        WHERE account.stream = 'credit-card' AND capture.capture_key = 'fixture-bank'`,
-    )).rows;
-    const statementId = randomBytes(16);
-    await fixture.store.query(
-      "INSERT INTO canonical_credit_card_statements(statement_id, integration_namespace, account_id, statement_key) VALUES ($1, 'fubon', $2, '2026-09')",
-      [statementId, card!.account_id],
-    );
-    await fixture.store.query(
-      `INSERT INTO canonical_credit_card_statement_revisions(
-         statement_revision_id, statement_id, revision_key, revision_number, created_capture_id,
-         cycle_start, cycle_end, issue_date, due_date, currency, balance_coefficient, balance_scale,
-         minimum_coefficient, minimum_scale, evidence_source_record_key
-       ) VALUES ($1, $2, '2026-09:1', 1, $3, '2026-08-21', '2026-09-20', '2026-09-25', '2026-10-10', 'TWD', '12345', 0, '1235', 0, 'fixture-statement')`,
-      [randomBytes(16), statementId, card!.capture_id],
-    );
-    const cathay = { namespace: "cathay", stream: "domestic-deposit", accountType: "depository", institutionKey: "cathay" } as const;
+    await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
     const pay = (amount: string, date: string) => fixture.addTransaction({
-      amount, direction: "outflow", date, description: "網銀轉帳", account: "cathay-twd", accountStream: cathay,
+      amount, direction: "outflow", date, description: "網銀轉帳", account: "cathay-twd", accountStream: cathayDeposit,
     });
     const paid = await pay("12345", "2026-10-03");
     const afterDue = await pay("12345", "2026-10-11");
     const otherAmount = await pay("12346", "2026-10-03");
-    const kindOf = async (id: string) => {
-      const row = (await fixture.store.query<{ value_text: string; route_id: string }>(
-        "SELECT value_text, route_id FROM current_transaction_enrichment WHERE field_name = 'kind' AND transaction_id = $1",
-        [Buffer.from(id.replaceAll("-", ""), "hex")],
-      )).rows[0];
-      return [row?.value_text, row?.route_id];
-    };
-    const route = "cathay/domestic-deposit/automatic-enrichment/v1/kind";
-    assert.deepEqual(await kindOf(paid), ["payment.credit_card", route], "the statement total inside the window");
-    assert.deepEqual(await kindOf(afterDue), ["transfer", route], "after the due date, the passbook label's Kind");
-    assert.deepEqual(await kindOf(otherAmount), ["transfer", route], "another amount, the passbook label's Kind");
+    const kindOf = async (id: string) => (await kindEvidence(fixture, id)).kind;
+    assert.deepEqual(await kindOf(paid), ["payment.credit_card", cathayRoute], "the statement total inside the window");
+    assert.deepEqual(await kindOf(afterDue), ["transfer", cathayRoute], "after the due date, the passbook label's Kind");
+    assert.deepEqual(await kindOf(otherAmount), ["transfer", cathayRoute], "another amount, the passbook label's Kind");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a deposit outflow equal to exactly one statement figure, a total or a minimum payment, inside its window is a card bill payment (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const statementA = await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
+    const statementB = await addCardStatement(fixture, { key: "2026-09-b", issueDate: "2026-09-28", dueDate: "2026-10-15", total: "1235", minimum: null });
+    const statementC = await addCardStatement(fixture, { key: "2026-09-c", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "777", minimum: "777" });
+    const pay = (amount: string, date: string) => fixture.addTransaction({
+      amount, direction: "outflow", date, description: "網銀轉帳", account: "cathay-twd", accountStream: cathayDeposit,
+    });
+    const minimumInWindow = await kindEvidence(fixture, await pay("1235", "2026-09-26"));
+    assert.deepEqual(
+      minimumInWindow,
+      { kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision.minimum", revision: statementA },
+      "statement A's minimum, before statement B is issued",
+    );
+    const bothFigures = await kindEvidence(fixture, await pay("1235", "2026-10-03"));
+    assert.deepEqual(bothFigures.kind, ["transfer", cathayRoute], "statement A's minimum and statement B's total both match, so neither does");
+    const nullMinimum = await kindEvidence(fixture, await pay("1235", "2026-10-12"));
+    assert.deepEqual(
+      nullMinimum,
+      { kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision", revision: statementB },
+      "statement B, with no minimum, matches by its total once statement A is due",
+    );
+    const afterDue = await kindEvidence(fixture, await pay("1235", "2026-10-16"));
+    assert.deepEqual(afterDue.kind, ["transfer", cathayRoute], "a minimum after every due date");
+    const between = await kindEvidence(fixture, await pay("5000", "2026-10-03"));
+    assert.deepEqual(between.kind, ["transfer", cathayRoute], "an amount between the minimum and the total");
+    const totalIsMinimum = await kindEvidence(fixture, await pay("777", "2026-10-03"));
+    assert.deepEqual(
+      totalIsMinimum,
+      { kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision", revision: statementC },
+      "a minimum equal to its own total is one figure",
+    );
   } finally {
     await fixture.close();
   }
