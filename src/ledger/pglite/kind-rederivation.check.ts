@@ -4,10 +4,11 @@ import test from "node:test";
 import { CATHAY_KIND_ENRICHMENT_ROUTE_ID } from "../canonical/transaction-taxonomy.ts";
 import { readPGliteCashFlow } from "./cash-flow.ts";
 import { derivedEnrichmentEmissions, undeclaredEmissions } from "./derived-enrichment-emissions-fixture.ts";
+import { BANK, CATHAY, CATHAY_V1_KIND_ROUTE, rewindToPreviousProducerVersions, storeDeclarations } from "./previous-producer-versions-fixture.ts";
+import { queryHistoricalSpending } from "./purchase-report.ts";
 import { querySpendingReport } from "./spending-facts.ts";
 import { installFinancialStore } from "./store-layout.ts";
-import { createSpendingCategoryFixture } from "./spending-test-fixture.ts";
-import type { PGliteStore } from "./transaction.ts";
+import { createSpendingCategoryFixture, type SpendingCategoryFixture } from "./spending-test-fixture.ts";
 
 const idBytes = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
 
@@ -326,61 +327,6 @@ test("Fubon and HNCB rows projected before their labels were read get the label'
   }
 });
 
-const BANK = "bank/deposit-kind-enrichment";
-const CATHAY = "cathay/domestic-deposit/automatic-enrichment";
-const CATHAY_V1_KIND_ROUTE = "cathay/domestic-deposit/automatic-enrichment/v1/kind";
-
-/**
- * Rewrites a store to what the code before issue #601 left: Kinds written by
- * bank v4 and Cathay v1 on open routes, no bank v5 or Cathay v2 rows, and v4's
- * and v1's match-evidence rows as a baseline installed before ADR 0171 holds them.
- */
-async function rewindToPreviousProducerVersions(store: PGliteStore): Promise<void> {
-  const tables = [
-    "enrichment_runs", "enrichment_run_outputs", "enrichment_taxonomy_assertion_values", "current_transaction_enrichment",
-    "automatic_enrichment_authority_routes", "taxonomy_producer_compatibility", "enrichment_producer_versions",
-  ];
-  for (const table of tables) await store.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
-  await store.exec(`
-    UPDATE enrichment_runs SET producer_version = 'v4' WHERE producer_id = '${BANK}' AND producer_version = 'v5';
-    UPDATE enrichment_runs SET producer_version = 'v1' WHERE producer_id = '${CATHAY}' AND producer_version = 'v2';
-    UPDATE enrichment_run_outputs SET route_id = replace(route_id, '/kind-enrichment/v5/kind', '/kind-enrichment/v4/kind') WHERE route_id LIKE '%/kind-enrichment/v5/kind';
-    UPDATE enrichment_run_outputs SET route_id = '${CATHAY_V1_KIND_ROUTE}' WHERE route_id = '${CATHAY_KIND_ENRICHMENT_ROUTE_ID}';
-    UPDATE enrichment_taxonomy_assertion_values SET route_id = replace(route_id, '/kind-enrichment/v5/kind', '/kind-enrichment/v4/kind') WHERE route_id LIKE '%/kind-enrichment/v5/kind';
-    UPDATE enrichment_taxonomy_assertion_values SET route_id = '${CATHAY_V1_KIND_ROUTE}' WHERE route_id = '${CATHAY_KIND_ENRICHMENT_ROUTE_ID}';
-    UPDATE current_transaction_enrichment SET route_id = replace(route_id, '/kind-enrichment/v5/kind', '/kind-enrichment/v4/kind'), producer_version = 'v4' WHERE route_id LIKE '%/kind-enrichment/v5/kind';
-    UPDATE current_transaction_enrichment SET route_id = '${CATHAY_V1_KIND_ROUTE}', producer_version = 'v1' WHERE route_id = '${CATHAY_KIND_ENRICHMENT_ROUTE_ID}';
-    DELETE FROM automatic_enrichment_authority_routes
-     WHERE (producer_id = '${BANK}' AND producer_version = 'v5') OR (producer_id = '${CATHAY}' AND producer_version = 'v2');
-    UPDATE automatic_enrichment_authority_routes SET valid_to_commit_sequence = NULL
-     WHERE field_name = 'kind' AND ((producer_id = '${BANK}' AND producer_version = 'v4') OR (producer_id = '${CATHAY}' AND producer_version = 'v1'));
-    DELETE FROM taxonomy_producer_compatibility
-     WHERE (producer_id = '${BANK}' AND producer_version = 'v5') OR (producer_id = '${CATHAY}' AND producer_version = 'v2')
-        OR (field_name = 'kind' AND origin = 'derived' AND output_code IN ('transfer.internal', 'payment.credit_card')
-            AND ((producer_id = '${BANK}' AND producer_version = 'v4') OR (producer_id = '${CATHAY}' AND producer_version = 'v1')));
-    INSERT INTO taxonomy_producer_compatibility(taxonomy_id, taxonomy_version, producer_id, producer_version, origin, field_name, output_code, evidence_kinds_json) VALUES
-      ('transaction-taxonomy', 'v1', '${BANK}', 'v4', 'derived', 'kind', 'transfer.internal', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
-      ('transaction-taxonomy', 'v1', '${BANK}', 'v4', 'derived', 'kind', 'payment.credit_card', '["bank-rule","investment-relation","loan-relation","credit-card-statement-relation"]'),
-      ('transaction-taxonomy', 'v1', '${CATHAY}', 'v1', 'derived', 'kind', 'transfer.internal', '["description","merchant","mcc","combined","bank-rule"]'),
-      ('transaction-taxonomy', 'v1', '${CATHAY}', 'v1', 'derived', 'kind', 'payment.credit_card', '["description","merchant","mcc","combined","bank-rule"]');
-    DELETE FROM enrichment_producer_versions
-     WHERE (producer_id = '${BANK}' AND producer_version = 'v5') OR (producer_id = '${CATHAY}' AND producer_version = 'v2');`);
-  for (const table of tables) await store.query(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
-  await store.query(
-    "DELETE FROM pglite_operational_migrations WHERE migration_key = ANY($1::text[])",
-    [["taxonomy-match-evidence-producer-versions-v1", "kind-rederivation-match-evidence-producer-versions-v1"]],
-  );
-}
-
-async function storeDeclarations(store: PGliteStore) {
-  const rows = await store.query<{ producer_id: string; producer_version: string; origin: "source" | "derived"; field_name: "kind" | "category"; output_code: string | null; evidence_kinds_json: string }>(
-    "SELECT producer_id, producer_version, origin, field_name, output_code, evidence_kinds_json FROM taxonomy_producer_compatibility");
-  return rows.rows.map((row) => ({
-    producerId: row.producer_id, producerVersion: row.producer_version, origin: row.origin, field: row.field_name,
-    outputCode: row.output_code, evidenceKinds: JSON.parse(row.evidence_kinds_json) as string[],
-  }));
-}
-
 test("a store installed before bank v5 and Cathay v2 declares every pair they write, and re-derives its Kinds under them once with the same values and totals (issue #601)", async () => {
   const fixture = await createSpendingCategoryFixture();
   try {
@@ -480,6 +426,73 @@ test("a store installed before bank v5 and Cathay v2 declares every pair they wr
     const reopened = await fixture.knowledgeAt();
     await installFinancialStore(fixture.database);
     assert.equal(await fixture.knowledgeAt(), reopened, "a second open re-derives nothing");
+  } finally {
+    await fixture.close();
+  }
+});
+
+const HISTORY_RANGE = { startDate: "2026-09-01", endDate: "2026-10-31" } as const;
+
+/** What historical Spending and the historical Purchase report read at a knowledge point. */
+async function historicalReads(fixture: SpendingCategoryFixture, knowledgeAt: number) {
+  const spending = await querySpendingReport(fixture.store, "historical", knowledgeAt, null, HISTORY_RANGE);
+  const purchases = await fixture.store.transaction((transaction) =>
+    queryHistoricalSpending(transaction, { financialAt: HISTORY_RANGE.endDate, knowledgeAt }));
+  return {
+    kinds: new Map(spending.transactions.map((row) => [row.transactionId, row.kind])),
+    spending: [spending.totalsByCurrency, spending.categoryTotalsByCurrency, spending.unclassifiedByCurrency, spending.includedTransactions.map((row) => row.transactionId)],
+    purchases: purchases.projection,
+  };
+}
+
+test("historical Spending at a knowledge point before the producer handover reads the same Kinds after the upgrade (issue #601)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const deposit = (namespace: string, account: string) =>
+      ({ account, accountStream: { namespace, stream: "domestic-deposit", accountType: "depository", institutionKey: namespace } }) as const;
+    const purchase = await fixture.addTransaction({ amount: "420", direction: "outflow", date: "2026-09-03", description: "測試商店", ...deposit("fubon", "fubon-twd") });
+    const withdrawal = await fixture.addTransaction({ amount: "1000", direction: "outflow", date: "2026-09-12", description: "自行提款", ...deposit("cathay", "11112222333344") });
+    await installFinancialStore(fixture.database);
+    await rewindToPreviousProducerVersions(fixture.store);
+    const knowledgeAt = await fixture.knowledgeAt();
+    const before = await historicalReads(fixture, knowledgeAt);
+    assert.deepEqual([before.kinds.get(purchase), before.kinds.get(withdrawal)], ["purchase", "cash.withdrawal"]);
+    assert.deepEqual(before.spending[3], [purchase]);
+
+    await installFinancialStore(fixture.database);
+    assert.ok(await fixture.knowledgeAt() > knowledgeAt, "the open rewrote the Kinds");
+    assert.deepEqual(await historicalReads(fixture, knowledgeAt), before);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("historical Spending reads the Kind a row had before a later re-derivation changed it", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const transfer = await fixture.addTransaction({
+      amount: "3000", direction: "outflow", date: "2026-09-10", description: "測試商店", account: "fubon-twd",
+      accountStream: { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" },
+    });
+    await installFinancialStore(fixture.database);
+    const earlier = await fixture.knowledgeAt();
+    const asPurchase = await historicalReads(fixture, earlier);
+    assert.equal(asPurchase.kinds.get(transfer), "purchase");
+
+    await fixture.store.query("ALTER TABLE transaction_revisions DISABLE TRIGGER USER");
+    await fixture.store.query(
+      `UPDATE transaction_revisions SET description = $2
+        WHERE revision_id = (SELECT revision_id FROM current_transactions WHERE transaction_id = $1)`,
+      [idBytes(transfer), "行動跨轉 · 測試收款人"],
+    );
+    await fixture.store.query("ALTER TABLE transaction_revisions ENABLE TRIGGER USER");
+    await fixture.store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["kind-rederivation-fubon-hncb-labels-v1"]);
+    await installFinancialStore(fixture.database);
+
+    assert.equal((await historicalReads(fixture, await fixture.knowledgeAt())).kinds.get(transfer), "transfer.external");
+    const reread = await historicalReads(fixture, earlier);
+    assert.equal(reread.kinds.get(transfer), "purchase", "the Kind as it was at the earlier knowledge point");
+    assert.deepEqual(reread.spending, asPurchase.spending);
   } finally {
     await fixture.close();
   }

@@ -60,6 +60,7 @@ import {
   type PGliteSpendingReader,
   type Row,
 } from "./spending-sql.ts";
+import { transactionEnrichmentAtSql } from "./enrichment-selection-sql.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { latestCardDetailsByRevisionSql, latestCardDetailsSql } from "./card-details-sql.ts";
 
@@ -317,25 +318,26 @@ async function enrichmentRows(
   transactionIds?: readonly string[],
 ): Promise<readonly EnrichmentRow[]> {
   if (transactionIds?.length === 0) return [];
-  const filter = transactionIds === undefined
-    ? ""
-    : ` AND enrichment.transaction_id IN (${transactionIds.map(() => "?").join(",")})`;
-  const params = kind === "current"
-    ? transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? []
-    : [knowledgeAt, ...(transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? [])];
+  const ids = transactionIds?.map((value) => bytes(value, "Transaction identity"));
+  if (kind === "historical") {
+    // The enrichment as selected at the knowledge point, not today's row: a
+    // re-derivation restamps a row even when it keeps the value.
+    const selected = transactionEnrichmentAtSql({ cutoffSequence: knowledgeAt, ...(ids === undefined ? {} : { transactionIds: ids }) });
+    return rows(await pgliteQuery<EnrichmentRow>(reader,
+      `${selected.sql} ORDER BY transaction_id, field_name`, selected.params));
+  }
+  const filter = ids === undefined ? "" : `WHERE enrichment.transaction_id IN (${ids.map(() => "?").join(",")})`;
   const result = await pgliteQuery<EnrichmentRow>(reader,
     `SELECT enrichment.transaction_id, enrichment.field_name,
             enrichment.assertion_id, enrichment.value_text, enrichment.origin,
             enrichment.producer_id, enrichment.producer_version,
             enrichment.route_id, enrichment.taxonomy_id,
             enrichment.taxonomy_version, enrichment.taxonomy_dimension,
-            enrichment.taxonomy_code, enrichment.projection_commit_id,
-            commit_row.commit_sequence AS projection_commit_sequence
+            enrichment.taxonomy_code
        FROM current_transaction_enrichment enrichment
-       JOIN canonical_commits commit_row ON commit_row.commit_id = enrichment.projection_commit_id
-      WHERE ${kind === "current" ? "TRUE" : "commit_row.commit_sequence <= ?"}${filter}
+       ${filter}
       ORDER BY enrichment.transaction_id, enrichment.field_name`,
-    params,
+    ids ?? [],
   );
   return rows(result);
 }

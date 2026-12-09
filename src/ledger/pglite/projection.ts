@@ -18,6 +18,7 @@ import {
   type PGliteProjectionTransaction,
 } from "./enrichment.ts";
 import { accountNumberComparisonKey, memoAccountReference } from "../canonical/memo-account-reference.ts";
+import { transactionEnrichmentAtSql } from "./enrichment-selection-sql.ts";
 import { dayGap } from "../canonical/cash-flow-transfer-rules.ts";
 import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-source-precedence.ts";
 import { parseExactDecimalLexeme } from "../canonical/exact-decimal-lexeme.ts";
@@ -1703,11 +1704,15 @@ async function selectCurrentEnrichment(
   affected: readonly Uint8Array[],
   field?: "category",
 ): Promise<void> {
-  const cutoff = context.cutoffSequence;
   const scope = [
     ...(field === undefined ? [] : ["target.field_name = ?"]),
     ...(refreshAll ? [] : [`target.transaction_id IN (${inList(affected)})`]),
   ];
+  const selected = transactionEnrichmentAtSql({
+    cutoffSequence: context.cutoffSequence,
+    ...(field === undefined ? {} : { field }),
+    ...(refreshAll ? {} : { transactionIds: affected }),
+  });
   await writeProjectedRows(transaction, {
     table: "current_transaction_enrichment",
     keys: ["transaction_id", "field_name"],
@@ -1718,58 +1723,8 @@ async function selectCurrentEnrichment(
     stamps: ["projection_commit_id"],
     scope: scope.length === 0 ? "TRUE" : scope.join(" AND "),
     scopeParams: [...(field === undefined ? [] : [field]), ...(refreshAll ? [] : affected)],
-    source: `WITH eligible AS (
-       SELECT assertion.transaction_id, assertion.field_name, assertion.assertion_id,
-              assertion.value_text, assertion.origin, assertion.producer_id,
-              route.producer_version, output.route_id,
-              route.taxonomy_id, route.taxonomy_version,
-              typed.taxonomy_dimension, typed.taxonomy_code,
-              ROW_NUMBER() OVER (
-                PARTITION BY assertion.transaction_id, assertion.field_name
-                ORDER BY CASE WHEN assertion.origin = 'source' THEN 0 ELSE 1 END,
-                         created.commit_sequence DESC,
-                         encode(assertion.assertion_id, 'hex') DESC
-              ) AS rank
-         FROM assertions assertion
-         JOIN canonical_commits created ON created.commit_id = assertion.created_commit_id
-         JOIN enrichment_run_outputs output ON output.assertion_id = assertion.assertion_id
-          AND output.output_state = 'supported'
-         JOIN enrichment_runs run ON run.run_id = output.run_id
-         JOIN automatic_enrichment_authority_routes route ON route.route_id = output.route_id
-         LEFT JOIN enrichment_taxonomy_assertion_values typed
-           ON typed.assertion_id = assertion.assertion_id
-        WHERE assertion.target_kind = 'transaction'
-          ${field === undefined ? "" : "AND assertion.field_name = ?"}
-          AND created.commit_sequence <= ?
-          ${refreshAll ? "" : `AND assertion.transaction_id IN (${inList(affected)})`}
-          AND route.valid_from_commit_sequence <= ?
-          AND (route.valid_to_commit_sequence IS NULL OR ? < route.valid_to_commit_sequence)
-          AND COALESCE((
-            SELECT transition.event_kind
-              FROM assertion_transitions transition
-              JOIN canonical_commits event_commit ON event_commit.commit_id = transition.commit_id
-             WHERE transition.assertion_id = assertion.assertion_id
-               AND event_commit.commit_sequence <= ?
-             ORDER BY event_commit.commit_sequence DESC,
-                      encode(transition.event_id, 'hex') DESC
-             LIMIT 1
-          ), 'observed') NOT IN ('withdrawn', 'superseded')
-      )
-      SELECT transaction_id, field_name, assertion_id, value_text, origin,
-             producer_id, producer_version, route_id, taxonomy_id, taxonomy_version,
-             taxonomy_dimension, COALESCE(taxonomy_code, value_text) AS taxonomy_code,
-             ?::bytea AS projection_commit_id
-        FROM eligible
-       WHERE rank = 1`,
-    sourceParams: [
-      ...(field === undefined ? [] : [field]),
-      cutoff,
-      ...(refreshAll ? [] : affected),
-      cutoff,
-      cutoff,
-      cutoff,
-      context.commitId,
-    ],
+    source: `SELECT selected.*, ?::bytea AS projection_commit_id FROM (${selected.sql}) selected`,
+    sourceParams: [context.commitId, ...selected.params],
   });
 }
 
