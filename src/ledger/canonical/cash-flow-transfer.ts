@@ -224,7 +224,11 @@ export function pairCashFlowTransfers(
       && context.history(pair) === undefined)
       link(pair, { kind: "evidence" });
   }
-  linkClosestByTime(pairs.filter(({ outflow, inflow }) => evidencesTransfer(outflow.kind, inflow.kind)), linked, context, link);
+  // A side with a weak or fallback candidate is not decided by time: that candidate may be its real counterpart.
+  const weaklyContested = new Set(pairs.filter(({ outflow, inflow }) => !evidencesTransfer(outflow.kind, inflow.kind))
+    .flatMap(({ outflow, inflow }) => [outflow.transactionId, inflow.transactionId]));
+  linkClosestByTime(pairs.filter(({ outflow, inflow }) => evidencesTransfer(outflow.kind, inflow.kind)
+    && !weaklyContested.has(outflow.transactionId) && !weaklyContested.has(inflow.transactionId)), linked, context, link);
   // An exchange's sides must be each other's only candidate that evidence would link: a
   // labelled side is also a candidate for other-currency rows nearby, such as a purchase.
   const evidenced = exchanges.filter(({ outflow, inflow }) => evidencesExchange(outflow, inflow));

@@ -152,8 +152,9 @@ test("weak sides are never linked by time, which only ranks them (ADR 0170)", ()
   assert.deepEqual(pairing.links, []);
   assert.deepEqual(candidatesOf(pairing), ["out/in-b", "out/in-a"], "the closer time ranks first within one day gap");
   const evidenced = side("out", "outflow", { kind: evidence("transfer.internal"), reportedAt: at("12:00") });
-  assert.deepEqual(pairCashFlowTransfers([evidenced, near, { ...far, kind: evidence("transfer.internal") }], [], new Map()).links.map((link) => link.linkId), ["out/in-a"],
-    "a weak counterpart, however close, neither links nor blocks an evidence pair");
+  const contested = pairCashFlowTransfers([evidenced, near, { ...far, kind: evidence("transfer.internal") }], [], new Map());
+  assert.deepEqual(contested.links, [], "a weak counterpart blocks the time link: it may be the real pair");
+  assert.deepEqual(candidatesOf(contested), ["out/in-b", "out/in-a"], "the weak counterpart keeps its candidate");
 });
 
 test("5000 and 5000.00 are one amount when pairing", () => {
