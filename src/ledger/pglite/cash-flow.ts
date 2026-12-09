@@ -222,32 +222,34 @@ function counted(transaction: CanonicalSpendingTransaction): boolean {
     && transaction.economicStatus !== "canceled";
 }
 
-/**
- * The enrichment output that wrote each current Kind among `placeholders`.
- * The run that wrote a Kind is read from its provenance, so its one output is
- * found by key: a transaction keeps an output for every run that ever looked
- * at it, and reading them by transaction scans them all.
- */
-const currentKindOutput = (placeholders: string) =>
-  `FROM current_transaction_enrichment enrichment
-   JOIN assertion_provenance provenance
-     ON provenance.assertion_id = enrichment.assertion_id
-    AND provenance.enrichment_run_id IS NOT NULL
-   JOIN enrichment_run_outputs output
-     ON output.run_id = provenance.enrichment_run_id
-    AND output.transaction_id = enrichment.transaction_id
-    AND output.field_name = 'kind'
-    AND output.assertion_id = enrichment.assertion_id
-  WHERE enrichment.field_name = 'kind'
-    AND enrichment.transaction_id IN (${placeholders})`;
+/** The evidence the Kind enrichment recorded for a transaction's current Kind, as it stored it. */
+type KindSource = Readonly<{ evidenceKind: string; sourceField: string | null; sourceValue: string | null }>;
 
-/** The `evidenceKind` the Kind enrichment recorded for each transaction, when it recorded one. */
-async function kindEvidence(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
-  const found = await byChunk<{ transaction_id: unknown; evidence_kind: unknown }>(reader, transactionIds, (placeholders) =>
-    `SELECT enrichment.transaction_id, (output.provenance_json::jsonb)->>'evidenceKind' AS evidence_kind
-     ${currentKindOutput(placeholders)}`);
-  return new Map(found.filter((row) => typeof row.evidence_kind === "string")
-    .map((row) => [idString(row.transaction_id, "Kind transaction"), row.evidence_kind as string]));
+/**
+ * The evidence the Kind enrichment recorded for each transaction, when it
+ * recorded one. The run that wrote a Kind is read from its provenance, so its
+ * one output is found by key: a transaction keeps an output for every run that
+ * ever looked at it, and reading them by transaction scans them all.
+ */
+async function kindSources(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, KindSource>> {
+  const found = await byChunk<{ transaction_id: unknown; evidence_kind: unknown; source_field: unknown; source_value_text: unknown }>(reader, transactionIds, (placeholders) =>
+    `SELECT enrichment.transaction_id, (output.provenance_json::jsonb)->>'evidenceKind' AS evidence_kind,
+            output.source_field, output.source_value_text
+       FROM current_transaction_enrichment enrichment
+       JOIN assertion_provenance provenance
+         ON provenance.assertion_id = enrichment.assertion_id
+        AND provenance.enrichment_run_id IS NOT NULL
+       JOIN enrichment_run_outputs output
+         ON output.run_id = provenance.enrichment_run_id
+        AND output.transaction_id = enrichment.transaction_id
+        AND output.field_name = 'kind'
+        AND output.assertion_id = enrichment.assertion_id
+      WHERE enrichment.field_name = 'kind'
+        AND enrichment.transaction_id IN (${placeholders})`);
+  return new Map(found.filter((row) => typeof row.evidence_kind === "string").map((row) => [
+    idString(row.transaction_id, "Kind transaction"),
+    { evidenceKind: row.evidence_kind as string, sourceField: nullableString(row.source_field), sourceValue: nullableString(row.source_value_text) },
+  ]));
 }
 
 /** What a Kind's stored evidence names, before the rows it points at are read. */
@@ -279,7 +281,7 @@ const storedId = (value: string): string | null => UUID.test(value) ? value.toLo
  * description's own field: a rule that read the source record instead
  * matched words, not the bank's label.
  */
-function parseKindEvidence(evidenceKind: string, sourceField: string | null, sourceValue: string | null): StoredKindEvidence {
+function parseKindEvidence({ evidenceKind, sourceField, sourceValue }: KindSource): StoredKindEvidence {
   const value = sourceValue ?? "";
   switch (evidenceKind) {
     case "bank-rule": {
@@ -313,20 +315,6 @@ function parseKindEvidence(evidenceKind: string, sourceField: string | null, sou
       : { basis: "statement-figure", origin: "preview", previewAccountId: value.slice(0, slash), statementKey: value.slice(slash + 1), figure: statement.figure };
   }
   return UNRECORDED;
-}
-
-/** The evidence each transaction's current Kind stored, from the same output `kindEvidence` reads. */
-async function storedKindEvidence(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, StoredKindEvidence>> {
-  const found = await byChunk<{ transaction_id: unknown; evidence_kind: unknown; source_field: unknown; source_value_text: unknown }>(reader, transactionIds, (placeholders) =>
-    `SELECT enrichment.transaction_id, (output.provenance_json::jsonb)->>'evidenceKind' AS evidence_kind,
-            output.source_field, output.source_value_text
-     ${currentKindOutput(placeholders)}`);
-  return new Map(found.map((row) => [
-    idString(row.transaction_id, "Kind transaction"),
-    typeof row.evidence_kind === "string"
-      ? parseKindEvidence(row.evidence_kind, nullableString(row.source_field), nullableString(row.source_value_text))
-      : UNRECORDED,
-  ]));
 }
 
 type StatementNaming = Readonly<{ institutionKey: string; month: string }>;
@@ -405,8 +393,8 @@ async function accountsByTransaction(reader: PGliteSpendingReader, transactionId
  * account it names read once per kind of reference. Evidence whose reference
  * is gone reads as unrecorded.
  */
-async function readKindEvidence(reader: PGliteSpendingReader, transactionIds: readonly string[]): Promise<ReadonlyMap<string, KindEvidence>> {
-  const stored = await storedKindEvidence(reader, transactionIds);
+async function readKindEvidence(reader: PGliteSpendingReader, rows: readonly DatedCashFlowTransaction[]): Promise<ReadonlyMap<string, KindEvidence>> {
+  const stored = new Map(rows.map((row) => [row.transactionId, row.kindSource === null ? UNRECORDED : parseKindEvidence(row.kindSource)]));
   const all = [...stored.values()];
   const distinct = (values: readonly string[]) => [...new Set(values)];
   const canonical = await canonicalStatements(reader, distinct(all.flatMap((entry) =>
@@ -661,6 +649,7 @@ type DatedCashFlowTransaction = CashFlowTransaction & Readonly<{
   effectiveOn: string;
   time: RowTime;
   spending: CanonicalSpendingTransaction;
+  kindSource: KindSource | null;
   exclusion: OwnExclusion;
 }>;
 
@@ -673,11 +662,11 @@ async function canonicalTransactions(
 ): Promise<DatedCashFlowTransaction[]> {
   const report = await querySpendingReport(reader, "current", knowledgeAt, null, request);
   const counting = report.transactions.filter(counted);
-  const evidenceOf = await kindEvidence(reader, counting.map((transaction) => transaction.transactionId));
+  const sourceOf = await kindSources(reader, counting.map((transaction) => transaction.transactionId));
   const included = counting.map((transaction) => {
     const flowDirection = direction(transaction.direction);
     const amount = { ...absoluteExact(transaction.amount), currency: transaction.amount.currency };
-    const evidence = evidenceOf.get(transaction.transactionId) ?? null;
+    const evidence = sourceOf.get(transaction.transactionId)?.evidenceKind ?? null;
     return { transaction, flowDirection, amount, evidence, rule: cashFlowRule(transaction.kind, flowDirection, transaction.stream) };
   });
   const incomeOf = await readMaicoinCashFlowIncome(reader, included
@@ -723,6 +712,7 @@ async function canonicalTransactions(
         : unproven.has(transaction.transactionId)
         ? { class: "unresolved" as const }
         : cashFlowClass(rule, amount, inherited ?? own ?? unclassified(amount), inherited ? originalId! : null),
+      kindSource: sourceOf.get(transaction.transactionId) ?? null,
       exclusion: income ? (income.value ? null : { cause: "income-unvalued" as const })
         : unproven.has(transaction.transactionId)
         ? { cause: "unproven-refund" as const }
@@ -902,8 +892,7 @@ export async function readPGliteCashFlowTransfers(
 type AppliedLink = Readonly<{ linkId: string; counterpart: string; origin: CashFlowTransferLink["origin"]["kind"] }>;
 
 /** The rows whose own Kind leaves them out, whose evidence the detail names. */
-const kindExcluded = (rows: readonly DatedCashFlowTransaction[]) =>
-  rows.filter((side) => side.exclusion?.cause === "kind").map((side) => side.transactionId);
+const kindExcluded = (rows: readonly DatedCashFlowTransaction[]) => rows.filter((side) => side.exclusion?.cause === "kind");
 
 /**
  * A canonical row as a list shows it: its class once its current link
@@ -911,7 +900,7 @@ const kindExcluded = (rows: readonly DatedCashFlowTransaction[]) =>
  * whose rows then name no exclusion.
  */
 function presentedRow(
-  { effectiveOn: _effectiveOn, spending, time, exclusion: own, ...side }: DatedCashFlowTransaction,
+  { effectiveOn: _effectiveOn, spending, time, kindSource: _kindSource, exclusion: own, ...side }: DatedCashFlowTransaction,
   link: AppliedLink | undefined,
   sides: ReadonlyMap<string, DatedCashFlowTransaction>,
   facts: CanonicalFacts | undefined,
