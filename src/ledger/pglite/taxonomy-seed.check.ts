@@ -21,7 +21,7 @@ test("a store holds every producer compatibility row the package defines, and re
   }
 });
 
-test("a store holds every producer version and automatic route the package defines", async () => {
+test("a store holds every producer version the package defines, and its active routes are the package's routes", async () => {
   const database = await createTestPGlite("ledger");
   const store = await installFinancialStore(database);
   try {
@@ -30,11 +30,11 @@ test("a store holds every producer version and automatic route the package defin
     assert.deepEqual(
       new Set(versions.rows.map((row) => `${row.producer_id}@${row.producer_version}:${Number(row.confidence_threshold_basis_points)}`)),
       new Set(TRANSACTION_TAXONOMY_PACKAGE_V1.producerVersions.map((row) => `${row.producerId}@${row.producerVersion}:${row.confidenceThresholdBasisPoints}`)));
-    const routes = await store.query<{ route_id: string; scope_key: string | null; producer_id: string; producer_version: string; field_name: string }>(
-      "SELECT route_id, scope_key, producer_id, producer_version, field_name FROM automatic_enrichment_authority_routes");
+    const routes = await store.query<{ route_id: string; scope_key: string | null; producer_id: string; producer_version: string; field_name: string; origin_policy: string }>(
+      "SELECT route_id, scope_key, producer_id, producer_version, field_name, origin_policy FROM automatic_enrichment_authority_routes WHERE valid_to_commit_sequence IS NULL");
     assert.deepEqual(
-      new Set(routes.rows.map((row) => [row.route_id, row.scope_key, row.producer_id, row.producer_version, row.field_name].join("|"))),
-      new Set(TRANSACTION_TAXONOMY_PACKAGE_V1.automaticRoutes.map((row) => [row.routeId, row.scopeKey, row.producerId, row.producerVersion, row.field].join("|"))));
+      new Set(routes.rows.map((row) => [row.route_id, row.scope_key, row.producer_id, row.producer_version, row.field_name, row.origin_policy].join("|"))),
+      new Set(TRANSACTION_TAXONOMY_PACKAGE_V1.automaticRoutes.map((row) => [row.routeId, row.scopeKey, row.producerId, row.producerVersion, row.field, row.originPolicy].join("|"))));
   } finally {
     await store.close();
   }

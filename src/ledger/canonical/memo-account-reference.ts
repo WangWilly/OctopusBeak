@@ -37,6 +37,9 @@ const CONTRACTS = {
 
 export type MemoAccountReferenceContractVersion = (typeof CONTRACTS)[keyof typeof CONTRACTS]["version"];
 
+/** The `integrationNamespace/stream` writers whose notes can name an account. */
+export const MEMO_ACCOUNT_REFERENCE_SCOPES: readonly string[] = Object.keys(CONTRACTS);
+
 const LABEL_SEPARATOR = " · ";
 
 export function memoAccountReference(
