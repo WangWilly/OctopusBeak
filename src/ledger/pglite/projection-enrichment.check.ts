@@ -778,6 +778,28 @@ test("an account that gains its account number in a later capture makes the earl
   }
 });
 
+test("an intermediary account a direct source stops covering makes the earlier notes naming it own-account transfers (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const tdccAccount = "22233344455566";
+    const tdccDeposit = { namespace: "tdcc", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" } as const;
+    await fubonOutflow(fixture, "網銀支出 · 備註", { amount: "1", date: "2026-01-05" });
+    const tdccRow = await fixture.addTransaction({ amount: "1", direction: "inflow", date: "2026-01-05", account: tdccAccount, accountStream: tdccDeposit });
+    await fixture.store.query(
+      "UPDATE financial_accounts SET currency = NULL WHERE account_id = (SELECT account_id FROM financial_transactions WHERE transaction_id = $1)",
+      [Buffer.from(tdccRow.replaceAll("-", ""), "hex")],
+    );
+    const naming = await fubonOutflow(fixture, `網銀支出 · ${tdccAccount}`, { date: "2026-04-10" });
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["purchase"], "Fubon's own TWD account covers the TDCC account");
+    await fixture.addTransaction({
+      amount: "100", currency: "USD", direction: "inflow", date: "2026-12-20", account: tdccAccount, accountStream: tdccDeposit, refreshAlone: true,
+    });
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["transfer.internal"], "a USD row no Fubon account holds uncovers it");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("two same-amount inflows on the named account leave both as they were (ADR 0171)", async () => {
   const fixture = await createSpendingCategoryFixture();
   try {
