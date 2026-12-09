@@ -70,6 +70,17 @@ export function carriesCurrencyExchangeLabel(description: string | null | undefi
 const INVESTMENT_SETTLEMENT_LABEL = /^(?:複委託|交割股款)$/u;
 const DIVIDEND_LABEL = /^(?:[A-Za-z][A-Za-z0-9.]{0,9}息|.{0,6}配息)$/u;
 const DEPOSIT_INTEREST_LABEL = /^(?:存款|活存)息$/u;
+/**
+ * A bank's own fee line, such as 跨行手續費 or 匯款手續費. Its label names the
+ * transfer it charged for, so it is read before the transfer keywords. A
+ * label that waives the fee, such as 跨行轉帳免手續費, is the transfer.
+ */
+const FEE_LABEL = /(?<!免)(?:手續費|服務費)$/u;
+
+const feeKind = (text: string) =>
+  /投資|證券|股票|基金|複委託|commission/iu.test(text) ? "fee.investment"
+    : /信用卡|卡片|card/iu.test(text) ? "fee.card"
+    : "fee.bank";
 
 export function classifyBankTransactionKind(input: TransactionKindClassifierInput): Readonly<{
   value: string;
@@ -116,6 +127,8 @@ export function classifyBankTransactionKind(input: TransactionKindClassifierInpu
     return { value: "income.dividend", evidenceKind: "bank-rule", sourceField: "source_description" };
   if (direction === "inflow" && DEPOSIT_INTEREST_LABEL.test(label))
     return { value: "interest.earned", evidenceKind: "bank-rule", sourceField: "source_description" };
+  if (FEE_LABEL.test(label))
+    return { value: feeKind(text), evidenceKind: "bank-rule", sourceField: "source_description" };
   if (/(自轉|自動轉帳|本人(?:帳戶|轉帳|匯款)|同名(?:轉帳|帳戶)|自有帳戶|轉入本人|轉出本人)/u.test(text))
     return { value: "transfer.internal", evidenceKind: "bank-rule", sourceField: "source_kind" };
   if (/(匯款|電匯|跨行|ach|wire|swift|remittance|轉出至|轉入自)/iu.test(text))
@@ -139,13 +152,7 @@ export function classifyBankTransactionKind(input: TransactionKindClassifierInpu
       return { value: "investment.trade.buy", evidenceKind: "bank-rule", sourceField: "source_kind" };
   }
   if (/(手續費|服務費|管理費|費用|fee|commission)/iu.test(text))
-    return {
-      value: /投資|證券|股票|基金|複委託|commission/iu.test(text)
-        ? "fee.investment"
-        : /信用卡|卡片|card/iu.test(text) ? "fee.card" : "fee.bank",
-      evidenceKind: "bank-rule",
-      sourceField: "source_kind",
-    };
+    return { value: feeKind(text), evidenceKind: "bank-rule", sourceField: "source_kind" };
   if (/(利息|interest)/iu.test(text))
     return { value: direction === "inflow" ? "interest.earned" : "interest.charged", evidenceKind: "bank-rule", sourceField: "source_kind" };
   if (/(退款|退刷|退回|refund)/iu.test(text))

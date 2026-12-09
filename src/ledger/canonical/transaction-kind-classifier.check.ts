@@ -74,6 +74,29 @@ test("any bank's currency exchange label moves money between the person's own ac
   assert.equal(deposit("outflow", "網購 · 換匯優惠"), "purchase", "the word elsewhere is not the label");
 });
 
+test("a bank's fee line is a fee even when its label names the transfer it charged for", () => {
+  for (const [description, value] of [
+    ["跨行手續費", "fee.bank"],
+    ["轉帳手續費", "fee.bank"],
+    ["匯款手續費", "fee.bank"],
+    ["電匯手續費 · 0123", "fee.bank"],
+    ["自動轉帳手續費", "fee.bank"],
+    ["跨行服務費", "fee.bank"],
+    ["Debit ACH手續費", "fee.bank"],
+    ["複委託手續費", "fee.investment"],
+  ] as const)
+    assert.equal(deposit("outflow", description), value, description);
+  assert.equal(
+    classifyBankTransactionKind({ ...fubonDeposit, direction: "outflow", description: "跨行手續費" }).value,
+    "fee.bank",
+  );
+});
+
+test("a transfer that waives or notes a fee stays a transfer", () => {
+  for (const description of ["跨行轉帳免手續費", "跨行匯款 · 免手續費", "跨行轉帳 · 手續費", "匯款 · 含手續費15元"])
+    assert.equal(deposit("outflow", description), "transfer.external", description);
+});
+
 test("investment settlement, dividend and deposit interest labels name their Kind", () => {
   for (const [direction, description, value] of [
     ["outflow", "複委託 · 股票", "transfer.investment_contribution"],
