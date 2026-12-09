@@ -12,6 +12,7 @@ import {
   type CashFlowTransferPairHistory,
   type CashFlowTransferSide,
 } from "./cash-flow-transfer-rules.ts";
+import { CREDIT_CARD_ACCOUNT_STREAM } from "./card-charge.ts";
 import { normalizeCurrency, normalizeExact } from "../../lib/shared-money/exact-money.ts";
 /**
  * Cash-flow transfer links (ADR 0137): a report-level, revocable association
@@ -73,8 +74,11 @@ const internalTransfer = (kind: CashFlowKind | null) => kind?.basis === "evidenc
  */
 export type CashFlowTransferPairingSide = CashFlowTransferSide & Readonly<{ institutionKey: string | null; stream: string | null }>;
 
-/** Exchanges happen between deposit accounts; a card or investment row is never an exchange side. */
-const EXCHANGE_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "foreign-currency-deposit"]);
+/**
+ * Deposit accounts: exchanges happen between them, so a card or investment row
+ * is never an exchange side, and a card bill payment leaves one.
+ */
+const DEPOSIT_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "foreign-currency-deposit"]);
 
 /**
  * Whether a side may be proposed as one end of an exchange (ADR 0143): a
@@ -82,7 +86,7 @@ const EXCHANGE_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "fore
  * than an internal transfer, so a salary or an evidenced payment is never offered.
  */
 function exchangeSideEligible(side: CashFlowTransferPairingSide): boolean {
-  if (side.stream === null || !EXCHANGE_STREAMS.has(side.stream)) return false;
+  if (side.stream === null || !DEPOSIT_STREAMS.has(side.stream)) return false;
   return side.kind === null || side.kind.basis !== "evidence" || side.kind.code === "transfer.internal";
 }
 
@@ -246,18 +250,36 @@ function exchangeCandidates(
 
 const LINKED_TRANSFER: CashFlowClass = Object.freeze({ class: "not_counted", reason: "transfer" });
 
-type LinkedSide = Pick<CashFlowTransaction, "kind" | "cashFlow">;
+/** A linked side as the exclusion rule reads it: `stream` is its account's, null for a Manual Account. */
+export type LinkedSide = Pick<CashFlowTransaction, "kind" | "cashFlow" | "direction"> & Readonly<{ stream: string | null }>;
+
+const cardPayment = (kind: CashFlowKind | null) => kind?.basis === "evidence" && kind.code === "payment.credit_card";
+
+/** A card bill payment moves money out of a deposit account into a credit-card account (ADR 0170). */
+function billPaymentAccounts(outflow: LinkedSide, inflow: LinkedSide): boolean {
+  return outflow.stream !== null && DEPOSIT_STREAMS.has(outflow.stream) && inflow.stream === CREDIT_CARD_ACCOUNT_STREAM;
+}
 
 /**
- * Whether a link takes `side` out of the totals (ADR 0137). The link decides
- * only where no evidence does: `side` must carry a weak or fallback Kind, and
- * its counterpart a weak or fallback Kind or an evidence-backed internal
- * transfer. Any other evidence-backed Kind, or a missing one, on either side
- * keeps `side` in its own class. A card bill payment does not prove the move
- * for its counterpart: a link cannot tell whether that side is on the card.
+ * Whether `counterpart`'s own evidence proves the move for `side`: an internal
+ * transfer anywhere, or a card bill payment on a link from a deposit account
+ * to a credit-card account (ADR 0170).
  */
-function linkExcludes(side: CashFlowKind | null, counterpart: CashFlowKind | null): boolean {
-  return linkExcludable(side) && (linkExcludable(counterpart) || (counterpart?.basis === "evidence" && counterpart.code === "transfer.internal"));
+function provesMove(counterpart: LinkedSide, side: LinkedSide): boolean {
+  if (internalTransfer(counterpart.kind)) return true;
+  if (!cardPayment(counterpart.kind)) return false;
+  return counterpart.direction === "outflow" ? billPaymentAccounts(counterpart, side) : billPaymentAccounts(side, counterpart);
+}
+
+/**
+ * Whether a link takes `side` out of the totals (ADR 0137, ADR 0170). The link
+ * decides only where no evidence does: `side` must carry a weak or fallback
+ * Kind, and its counterpart a weak or fallback Kind or evidence that proves
+ * the move. Any other evidence-backed Kind, or a missing one, on either side
+ * keeps `side` in its own class.
+ */
+function linkExcludes(side: LinkedSide, counterpart: LinkedSide): boolean {
+  return linkExcludable(side.kind) && (linkExcludable(counterpart.kind) || provesMove(counterpart, side));
 }
 
 /**
@@ -266,7 +288,7 @@ function linkExcludes(side: CashFlowKind | null, counterpart: CashFlowKind | nul
  * counted changes nothing, so it is no pair for the transfer note.
  */
 export function linkedCashFlow(side: LinkedSide, counterpart: LinkedSide): Readonly<{ cashFlow: CashFlowClass; paired: boolean }> {
-  const cashFlow = linkExcludes(side.kind, counterpart.kind) ? LINKED_TRANSFER : side.cashFlow;
-  const other = linkExcludes(counterpart.kind, side.kind) ? LINKED_TRANSFER : counterpart.cashFlow;
+  const cashFlow = linkExcludes(side, counterpart) ? LINKED_TRANSFER : side.cashFlow;
+  const other = linkExcludes(counterpart, side) ? LINKED_TRANSFER : counterpart.cashFlow;
   return { cashFlow, paired: cashFlow.class === "not_counted" && other.class === "not_counted" };
 }

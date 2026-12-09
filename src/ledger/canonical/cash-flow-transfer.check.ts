@@ -160,7 +160,10 @@ test("a link excludes a weak or fallback side when the other side is weak, fallb
   const cardPayment = { class: "not_counted" as const, reason: "card_payment" as const };
   const salary = { class: "inflow" as const, group: "income.employment.salary" as const };
   const linked = (sideKind: CashFlowKind | null, sideClass: CashFlowClass, otherKind: CashFlowKind | null, otherClass: CashFlowClass) =>
-    linkedCashFlow({ kind: sideKind, cashFlow: sideClass }, { kind: otherKind, cashFlow: otherClass });
+    linkedCashFlow(
+      { kind: sideKind, cashFlow: sideClass, direction: "outflow", stream: "domestic-deposit" },
+      { kind: otherKind, cashFlow: otherClass, direction: "inflow", stream: "domestic-deposit" },
+    );
   const pair = { cashFlow: internal, paired: true };
   assert.deepEqual(linked(weak("transfer.external"), outflow, weak("transfer.external"), inflow), pair);
   assert.deepEqual(linked(weak("transfer"), outflow, fallback("receipt"), inflow), pair);
@@ -170,6 +173,7 @@ test("a link excludes a weak or fallback side when the other side is weak, fallb
   assert.deepEqual(linked(fallback("receipt"), inflow, evidence("transfer.internal"), internal), pair);
   assert.deepEqual(linked(evidence("transfer.internal"), internal, weak("transfer.external"), inflow), pair);
   // Any other evidence-backed Kind decides its own side and keeps the other side counted: no pair.
+  // Between two deposit accounts, a card bill payment proves nothing for the other side.
   assert.deepEqual(linked(evidence("payment.credit_card"), cardPayment, weak("transfer.external"), inflow), { cashFlow: cardPayment, paired: false });
   assert.deepEqual(linked(weak("transfer.external"), inflow, evidence("payment.credit_card"), cardPayment), { cashFlow: inflow, paired: false });
   // Two card bill payment sides are both out already: a pair, though not a transfer one.
@@ -178,6 +182,37 @@ test("a link excludes a weak or fallback side when the other side is weak, fallb
   assert.deepEqual(linked(fallback("purchase"), outflow, evidence("income.employment.salary"), salary), { cashFlow: outflow, paired: false });
   assert.deepEqual(linked(evidence("transfer.internal"), internal, evidence("income.employment.salary"), salary), { cashFlow: internal, paired: false });
   assert.deepEqual(linked(null, { class: "unresolved" }, fallback("receipt"), inflow), { cashFlow: { class: "unresolved" }, paired: false });
+});
+
+test("a card bill payment link from a deposit account to a card excludes its fallback side (ADR 0170)", () => {
+  const spent = { class: "outflow" as const, categories: [] };
+  const cardPayment = { class: "not_counted" as const, reason: "card_payment" as const };
+  const unresolved = { class: "unresolved" as const };
+  const received = { class: "inflow" as const, group: "transfers_in" as const };
+  const salary = { class: "inflow" as const, group: "income.employment.salary" as const };
+  const debit = (kind: CashFlowKind, cashFlow: CashFlowClass, stream = "domestic-deposit") => ({ kind, cashFlow, direction: "outflow" as const, stream });
+  const credit = (kind: CashFlowKind, cashFlow: CashFlowClass, stream = "credit-card") => ({ kind, cashFlow, direction: "inflow" as const, stream });
+  const transfer = { class: "not_counted", reason: "transfer" } as const;
+
+  const opaqueDebit = debit(fallback("purchase"), spent);
+  const namedCredit = credit(evidence("payment.credit_card"), cardPayment);
+  assert.deepEqual(linkedCashFlow(opaqueDebit, namedCredit), { cashFlow: transfer, paired: true }, "the opaque bank debit leaves the totals");
+  assert.deepEqual(linkedCashFlow(namedCredit, opaqueDebit), { cashFlow: cardPayment, paired: true });
+
+  const namedDebit = debit(evidence("payment.credit_card"), cardPayment);
+  const opaqueCredit = credit(fallback("refund"), unresolved);
+  assert.deepEqual(linkedCashFlow(opaqueCredit, namedDebit), { cashFlow: transfer, paired: true }, "the opaque card credit leaves the unresolved bucket");
+  assert.deepEqual(linkedCashFlow(debit(fallback("purchase"), spent, "foreign-currency-deposit"), namedCredit).cashFlow, transfer);
+
+  assert.deepEqual(linkedCashFlow(opaqueDebit, credit(evidence("payment.credit_card"), cardPayment, "domestic-deposit")),
+    { cashFlow: spent, paired: false }, "a payment credit on a deposit account proves no card bill payment");
+  assert.deepEqual(linkedCashFlow(debit(fallback("purchase"), spent, "credit-card"), namedCredit),
+    { cashFlow: spent, paired: false }, "nor does one between two cards");
+  assert.deepEqual(linkedCashFlow(credit(fallback("receipt"), received, "domestic-deposit"), debit(evidence("payment.credit_card"), cardPayment, "credit-card")),
+    { cashFlow: received, paired: false }, "nor a move from a card into a deposit account");
+  assert.deepEqual(linkedCashFlow(opaqueCredit, debit(evidence("income.employment.salary"), salary)),
+    { cashFlow: unresolved, paired: false }, "any other evidence-backed Kind keeps the card credit where it was");
+  assert.deepEqual(linkedCashFlow(opaqueDebit, credit(evidence("income.employment.salary"), salary)), { cashFlow: spent, paired: false });
 });
 
 const twd = (coefficient: string) => ({ coefficient, scale: 0, currency: "TWD" });

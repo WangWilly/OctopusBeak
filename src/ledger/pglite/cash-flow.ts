@@ -16,6 +16,7 @@ import {
   linkedCashFlow,
   pairCashFlowTransfers,
   type CashFlowTransferPairing,
+  type LinkedSide,
   type StoredCashFlowTransferLink,
 } from "../canonical/cash-flow-transfer.ts";
 import {
@@ -366,6 +367,8 @@ function rowCategorization(categorization: CanonicalSpendingCategorization): Cas
 /** A canonical row, the effective date the period filter reads, and the fact row its list details come from. */
 type DatedCashFlowTransaction = CashFlowTransaction & Readonly<{ exchangeLabel: boolean; effectiveOn: string; spending: CanonicalSpendingTransaction }>;
 
+const linkedSide = (side: DatedCashFlowTransaction): LinkedSide => ({ ...side, stream: side.spending.stream });
+
 async function canonicalTransactions(
   reader: PGliteSpendingReader,
   knowledgeAt: number,
@@ -612,7 +615,7 @@ export async function readPGliteCashFlowSearchRows(
     const details = canonicalDetails(spending, side.date, factsOf.get(side.transactionId));
     const link = linkOf.get(side.transactionId);
     const counterpart = link ? sides.get(link.counterpart) : undefined;
-    const linked = counterpart ? linkedCashFlow(side, counterpart) : null;
+    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
     return {
       ...side,
       details,
@@ -664,7 +667,7 @@ export async function readPGliteCashFlow(
     const link = linkOf.get(side.transactionId);
     if (!link) return { ...side, details, transferLinkId: null };
     const counterpart = sides.get(link.counterpart);
-    const linked = counterpart ? linkedCashFlow(side, counterpart) : null;
+    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
     return { ...side, details, cashFlow: linked?.cashFlow ?? side.cashFlow, transferLinkId: linked?.paired ? link.linkId : null };
   };
   const canonical = focus.map(listRow);

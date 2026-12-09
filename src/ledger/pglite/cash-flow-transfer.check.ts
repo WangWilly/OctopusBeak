@@ -95,6 +95,46 @@ test("a link never excludes an evidence-backed purchase", async () => {
   });
 });
 
+test("a confirmed card bill payment takes its opaque bank debit out of the totals (ADR 0170)", async () => {
+  await withFixture(async (fixture) => {
+    const [debit, credit] = await addSides(fixture, [
+      ["purchase", "bank-rule", { amount: "12345", date: "2026-09-10", account: "bank-a", accountStream: DEPOSIT }],
+      ["payment.credit_card", "bank-rule", { amount: "12345", date: "2026-09-11", direction: "inflow", account: "card-a" }],
+    ]);
+    const before = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual([classOf(before, debit!), classOf(before, credit!)], ["outflow", "not_counted"]);
+    assert.deepEqual(before.totals[0]?.outflow.amount, amount("12345"));
+
+    await act(fixture.store, "transfer_confirm", debit!, credit!);
+    const confirmed = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual([classOf(confirmed, debit!), classOf(confirmed, credit!)], ["not_counted", "not_counted"]);
+    assert.deepEqual(confirmed.totals[0]?.outflow.amount, amount("0"), "the debit no longer counts as spending");
+    assert.ok(confirmed.transactions.every((row) => row.transferLinkId === `${debit}/${credit}`), "the link is a pair in the transfer note");
+  });
+});
+
+test("a confirmed card bill payment takes its opaque card credit out of the unresolved bucket (ADR 0170)", async () => {
+  await withFixture(async (fixture) => {
+    const [debit, credit] = await addSides(fixture, [
+      ["payment.credit_card", "bank-rule", { amount: "12345", date: "2026-09-10", account: "bank-a", accountStream: DEPOSIT }],
+      ["refund", "direction", { amount: "12345", date: "2026-09-11", direction: "inflow", account: "card-a" }],
+    ]);
+    const before = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual([classOf(before, debit!), classOf(before, credit!)], ["not_counted", "unresolved"]);
+    assert.deepEqual(before.totals[0]?.unresolved, { amount: amount("12345"), count: 1 });
+    assert.deepEqual(pairsOf(before.transfers.candidates), [[debit, credit]]);
+
+    await act(fixture.store, "transfer_confirm", debit!, credit!);
+    const confirmed = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual([classOf(confirmed, debit!), classOf(confirmed, credit!)], ["not_counted", "not_counted"]);
+    assert.deepEqual(confirmed.totals[0]?.unresolved, { amount: amount("0"), count: 0 }, "the card credit leaves the unresolved bucket");
+    assert.deepEqual(confirmed.totals[0]?.inflow.amount, amount("0"), "and counts nowhere else");
+    assert.ok(confirmed.transactions.every((row) => row.transferLinkId === `${debit}/${credit}`), "the link is a pair in the transfer note");
+    const side = confirmed.transferSides.find((row) => row.transactionId === credit);
+    assert.deepEqual([side?.cashFlow.class, side?.ownCashFlow.class], ["not_counted", "unresolved"], "revoking would return it to the unresolved bucket");
+  });
+});
+
 test("a denied pair is not proposed again and cannot be paired", async () => {
   await withFixture(async (fixture) => {
     const [out, into] = await addSides(fixture, [opaqueOut(), opaqueIn()]);
