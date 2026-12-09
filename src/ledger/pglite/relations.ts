@@ -23,6 +23,7 @@ import { captureSourceRecordIdsSql } from "./capture-manifest.ts";
 import { CASH_FLOW_TRANSFER_WINDOW_DAYS, dayGap } from "../canonical/cash-flow-transfer-rules.ts";
 import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-source-precedence.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 /**
  * Relation resolution is a worker-owned command.  The request contains only
@@ -161,12 +162,6 @@ function exactAmountEquals(
     canonicalAmountKey(rightCoefficient, rightScale);
 }
 
-function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
 async function relationCommit(
   transaction: PGliteTransaction,
   authorityRoute: string,
@@ -297,7 +292,7 @@ async function readCurrentRelationTransactions(
 function completeCoverage(rows: readonly RelationTransaction[]): boolean {
   return rows.length > 0 && rows.every((row) =>
     row.completeness === "complete-range" && row.terminal &&
-    validDate(row.scopeStart) && validDate(row.scopeEnd),
+    isCalendarDate(row.scopeStart) && isCalendarDate(row.scopeEnd),
   );
 }
 
@@ -435,7 +430,7 @@ function buildLoanEvidencePlans(
 }
 
 function dateOffset(deposit: string, loan: string): number | null {
-  if (!validDate(deposit) || !validDate(loan)) return null;
+  if (!isCalendarDate(deposit) || !isCalendarDate(loan)) return null;
   return Math.round((Date.parse(`${loan}T00:00:00Z`) - Date.parse(`${deposit}T00:00:00Z`)) / 86_400_000);
 }
 

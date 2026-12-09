@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { FailureCodeError } from "../../lib/automation/workflow-failures.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import {
   admitCanonicalInvestmentCapture,
   type InvestmentCaptureInput,
@@ -187,8 +188,7 @@ export function tdccRocDate(value: unknown, label: string): string {
   const match = /^0(\d{3})(\d{2})(\d{2})$/u.exec(text(value, label));
   const rocYear = match ? Number(match[1]) : 0;
   const iso = match ? `${String(rocYear + 1911).padStart(4, "0")}-${match[2]}-${match[3]}` : "";
-  const parsed = Date.parse(`${iso}T00:00:00Z`);
-  if (!match || rocYear < 1 || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== iso)
+  if (!match || rocYear < 1 || !isCalendarDate(iso))
     reject(`${label} must be an ROC 0YYYMMDD date.`);
   return iso;
 }

@@ -1,4 +1,5 @@
 import { collapseSourceWhitespace } from "../../lib/automation/source-text.ts";
+import { isCalendarDay } from "../../lib/time/calendar-date.ts";
 import { isTaipeiInstant } from "../../lib/time/timezone.ts";
 import { canonicalDigest } from "./canonical-digest.ts";
 import type { TransactionCounterpartyAccountEvidenceInput } from "./counterparty-account-evidence.ts";
@@ -414,14 +415,7 @@ function compositeAccountNumberEvidenceMatches(
 function validDate(value: string): boolean {
   const match = clean(value).match(/^(\d{4})[/-](\d{2})[/-](\d{2})$/);
   if (!match) return false;
-  const parsed = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  return (
-    parsed.getUTCFullYear() === Number(match[1]) &&
-    parsed.getUTCMonth() === Number(match[2]) - 1 &&
-    parsed.getUTCDate() === Number(match[3])
-  );
+  return isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 function validRange(

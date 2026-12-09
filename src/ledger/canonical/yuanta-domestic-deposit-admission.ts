@@ -1,3 +1,4 @@
+import { isCalendarDay } from "../../lib/time/calendar-date.ts";
 import { isTaipeiInstant } from "../../lib/time/timezone.ts";
 import { canonicalDigest } from "./canonical-digest.ts";
 // Pure Yuanta domestic-deposit source and financial admission contracts.
@@ -154,14 +155,7 @@ function validCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = value.match(/^(\d{4})[-/](\d{2})[-/](\d{2})$/);
   if (!match) return false;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  return (
-    date.getUTCFullYear() === Number(match[1]) &&
-    date.getUTCMonth() === Number(match[2]) - 1 &&
-    date.getUTCDate() === Number(match[3])
-  );
+  return isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 function sourceDate(value: string): string {

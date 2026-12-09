@@ -24,6 +24,7 @@ import type { ProviderRequest, ProviderResponseReader } from "./provider-respons
 import { periodSpans, type CollectionPeriod, type CollectionSpan } from "../lib/automation/collection-period.ts";
 import { signIn, SignInDeadlineError, type FormPlan } from "./sign-in.ts";
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
+import { isCalendarDate, isCalendarDay } from "../lib/time/calendar-date.ts";
 
 export type CathayCredentials = VerifiedRunInput<typeof CATHAY_CREDENTIAL_FIELDS>["credentials"];
 
@@ -277,21 +278,13 @@ const cathayTransactionDateTimeShapeKeys: readonly CathayTransactionDateTimeShap
     ...cathayDateTimeSuffixShapeKeys,
   ];
 
-function isCathayValidCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return (
-    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-  );
-}
-
 function cathayAccountDateShape(value: unknown): CathayAccountDateShape {
   if (value === undefined || value === null) return "missing";
   if (typeof value !== "string") return "nonString";
   if (value === "") return "missing";
   if (/^\s|\s$/.test(value)) return "whitespaceWrapped";
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return isCathayValidCalendarDate(value)
+    return isCalendarDate(value)
       ? "isoDate"
       : "isoDateInvalidCalendar";
   }
@@ -316,14 +309,7 @@ function cathayDateTimeSuffixShape(value: unknown): CathayDateTimeSuffixShape {
   if (typeof value !== "string") return "other";
   const prefix = /^(\d{4}-\d{2}-\d{2})(T| )(.*)$/.exec(value);
   if (!prefix) return "other";
-  const isoDate = prefix[1]!;
-  const calendarDate = new Date(`${isoDate}T00:00:00.000Z`);
-  if (
-    Number.isNaN(calendarDate.getTime()) ||
-    calendarDate.toISOString().slice(0, 10) !== isoDate
-  ) {
-    return "malformed";
-  }
+  if (!isCalendarDate(prefix[1]!)) return "malformed";
   const datetime =
     /^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?$/.exec(
       prefix[3]!,
@@ -365,7 +351,7 @@ function cathayTransactionDateTimeShape(
   const prefix = /^(\d{4}-\d{2}-\d{2})(T| )(.*)$/.exec(value);
   if (!prefix) return "other";
   const isoDate = prefix[1]!;
-  if (!isCathayValidCalendarDate(isoDate)) return "invalidCalendarOrTime";
+  if (!isCalendarDate(isoDate)) return "invalidCalendarOrTime";
 
   // A syntactically present numeric time whose range is invalid is useful
   // evidence for the next bounded parser rule. Other malformed suffixes stay
@@ -447,16 +433,8 @@ function cathayLocalDayOrdinal(value: string | undefined): number | null {
       return null;
     }
   }
-  const instant = Date.UTC(year, month - 1, day);
-  const date = new Date(instant);
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return Math.floor(instant / 86_400_000);
+  if (!isCalendarDay(year, month, day)) return null;
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
 }
 
 /** Privacy-safe scope diagnostics; never returns dates or transaction material. */

@@ -6,6 +6,7 @@
  */
 import type { YuantaCreditCardStatementSummary } from "../ledger/canonical/yuanta-credit-card-admission.ts";
 import { collapseSourceWhitespace } from "../lib/automation/source-text.ts";
+import { isCalendarDay } from "../lib/time/calendar-date.ts";
 
 export type YuantaCreditCardMonthOption = {
   index: number;
@@ -2047,14 +2048,8 @@ function normalizeYuantaSummaryDate(value: string, label: string): string {
   const year = match[1]!.length === 3 ? Number(match[1]) + 1911 : Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  )
-    throw new Error(`Yuanta ${label} is invalid.`);
-  return date.toISOString().slice(0, 10);
+  if (!isCalendarDay(year, month, day)) throw new Error(`Yuanta ${label} is invalid.`);
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function normalizeYuantaSummaryAmount(value: string, label: string): string {

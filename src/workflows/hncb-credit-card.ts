@@ -16,6 +16,7 @@ import {
   isZeroDecimal,
   observedAt,
 } from "../lib/preview-sources/source-kit.ts";
+import { isCalendarDate } from "../lib/time/calendar-date.ts";
 import { taipeiDate } from "../lib/time/timezone.ts";
 import type { PreviewResponseObservation } from "../lib/preview-sources/workflow.ts";
 import { parseHtmlTableMatrices } from "../lib/tabular-text.ts";
@@ -119,9 +120,7 @@ function sourceDate(value: string): string | null {
   if (!match) return null;
   const year = Number(match[1]) < 1900 ? Number(match[1]) + 1911 : Number(match[1]);
   const date = `${year}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}`;
-  // A part out of range, such as month 13 or day 32, is an invalid Date, whose toISOString throws.
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
+  return isCalendarDate(date) ? date : null;
 }
 
 /** A missing label reads as null; a printed date that is not on the calendar fails the page. */

@@ -29,6 +29,7 @@ import type {
   CurrentDepositBalanceCaptureInput,
   CurrentDepositTimeEvidence,
 } from "../ledger/pglite/current-deposit-admission.ts";
+import { isCalendarDate } from "../lib/time/calendar-date.ts";
 
 const DOMESTIC_CONTRACT = CURRENT_DEPOSIT_BALANCE_ROUTE_CONTRACTS["cathay/domestic-deposit/current-balance-v1"];
 const FOREIGN_CONTRACT = CURRENT_DEPOSIT_BALANCE_ROUTE_CONTRACTS["cathay/foreign-currency/current-balance-v1"];
@@ -232,16 +233,6 @@ function responseDigest(rawBody: string): string {
   return `sha256:${createHash("sha256").update(rawBody, "utf8").digest("base64url")}`;
 }
 
-function validateCalendarDate(date: string, label: string): void {
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== date
-  ) {
-    throw new Error(`${label} has an invalid calendar date.`);
-  }
-}
-
 function validateSystemTime(value: unknown): string {
   if (typeof value !== "string") {
     throw new Error("Cathay current deposit response systemTime is required.");
@@ -253,7 +244,9 @@ function validateSystemTime(value: unknown): string {
   if (!match || !Number.isFinite(Date.parse(value))) {
     throw new Error("Cathay current deposit systemTime is invalid.");
   }
-  validateCalendarDate(match[1]!, "Cathay current deposit systemTime");
+  if (!isCalendarDate(match[1]!)) {
+    throw new Error("Cathay current deposit systemTime has an invalid calendar date.");
+  }
   return value;
 }
 

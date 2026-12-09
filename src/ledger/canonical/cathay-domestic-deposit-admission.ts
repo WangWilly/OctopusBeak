@@ -10,6 +10,7 @@ import {
   type CanonicalSourceAccountNumber,
 } from "./canonical-source-evidence.ts";
 import { parseExactDecimalLexeme, type ExactDecimal } from "./exact-decimal-lexeme.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 
 export const CATHAY_DOMESTIC_DEPOSIT_STREAM = "domestic-deposit" as const;
 export const CATHAY_DOMESTIC_DEPOSIT_AUTHORITY =
@@ -300,8 +301,7 @@ function nullableNumber(
 function requireDate(value: string, label: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
     throw new Error(`${label} must be YYYY-MM-DD.`);
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value)
+  if (!isCalendarDate(value))
     throw new Error(`${label} must be a valid calendar date.`);
   return value;
 }

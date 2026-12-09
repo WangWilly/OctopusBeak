@@ -21,6 +21,7 @@ import {
 import type { PGliteStore, PGliteTransaction } from "./transaction.ts";
 import { canonicalResetRequiredFor } from "./canonical-reset.ts";
 import type { CardIdentitySecret } from "../../lib/shared-identity/card-identity-secret.ts";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import { admitCardIdentitySecret } from "./card-identity-secret.ts";
 import {
   decodeCreditCardQueryBucket,
@@ -175,9 +176,7 @@ function balanceObservationKey(observation: PGliteCanonicalBalanceObservationInp
 
 function isoDate(value: string, label: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) fail("invalid-contract", `${label} must be YYYY-MM-DD.`);
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
-    fail("invalid-contract", `${label} must be a calendar date in YYYY-MM-DD form.`);
+  if (!isCalendarDate(value)) fail("invalid-contract", `${label} must be a calendar date in YYYY-MM-DD form.`);
 }
 
 function noRawPan(value: unknown, path = "request", seen = new Set<object>()): void {

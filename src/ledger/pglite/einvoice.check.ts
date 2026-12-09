@@ -4,6 +4,7 @@ import test from "node:test";
 import { createTestPGlite } from "./baseline-test-template.ts";
 import {
   commitPGliteCanonicalEInvoiceCapture,
+  PGliteCanonicalEInvoiceAdmissionError,
   PGLITE_EINVOICE_CONTRACT_VERSION,
   PGLITE_EINVOICE_CURRENCY_AUTHORITY,
   PGLITE_EINVOICE_ROUTE,
@@ -173,6 +174,31 @@ test("PGlite E-Invoice rejects changed revision evidence atomically", async () =
       einvoice_revision_events: 1,
       einvoice_revision_observations: 1,
     });
+  } finally {
+    await store.close();
+  }
+});
+
+test("PGlite E-Invoice fails a scope or occurrence date with a part out of range as an invalid contract", async () => {
+  const database = await createTestPGlite("ledger");
+  const store = new PGliteStore(database);
+  try {
+    const valid = capture("pglite-einvoice-out-of-range", [invoice()]);
+    const original = invoice();
+    const cases = [
+      ["E-Invoice scope start", { ...valid, scope: { ...valid.scope, startDate: "2026-13-01" } }],
+      ["E-Invoice scope end", { ...valid, scope: { ...valid.scope, endDate: "2026-09-32" } }],
+      ["Invoice occurrence date", { ...valid, invoices: [{ ...original, occurrence: { ...original.occurrence, value: "2026-13-01T13:45" } }] }],
+    ] as const;
+    for (const [label, input] of cases) {
+      await assert.rejects(
+        commitPGliteCanonicalEInvoiceCapture(store, input),
+        (error) => error instanceof PGliteCanonicalEInvoiceAdmissionError
+          && error.code === "invalid-contract"
+          && error.message === `${label} must be a calendar date.`,
+        label,
+      );
+    }
   } finally {
     await store.close();
   }

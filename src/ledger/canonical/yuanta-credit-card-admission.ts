@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate, isCalendarDay } from "../../lib/time/calendar-date.ts";
 import {
   admitCanonicalFinancialDepositCapture,
   type CanonicalFinancialDepositValidatedCapture,
@@ -237,11 +238,7 @@ function validDate(value: unknown, label: string): string {
   const normalized = text(value, label);
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(normalized))
     fail(`${label} must be YYYY-MM-DD.`);
-  const parsed = new Date(`${normalized}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== normalized
-  )
+  if (!isCalendarDate(normalized))
     fail(`${label} must be a valid date.`);
   return normalized;
 }
@@ -1271,15 +1268,9 @@ function canonicalDate(value: string, label: string): string {
   const year = Number(match[1]!.length === 3 ? Number(match[1]) + 1911 : match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  const result = date.toISOString().slice(0, 10);
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  )
+  if (!isCalendarDay(year, month, day))
     throw new Error(`Yuanta ${label} must be a valid calendar date.`);
-  return result;
+  return `${String(year).padStart(4, "0")}-${match[2]}-${match[3]}`;
 }
 
 function yuantaPeriodOrdinal(value: string): number {

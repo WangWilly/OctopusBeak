@@ -5,6 +5,7 @@ import type {
   CurrentDepositBalanceCaptureInput,
   CurrentDepositExactAmount,
 } from "../ledger/pglite/current-deposit-admission.ts";
+import { isCalendarDay } from "../lib/time/calendar-date.ts";
 import type { Page, Response } from "playwright";
 import { parseProviderDecimal, type ProviderDecimalPolicy } from "../lib/shared-money/exact-money.ts";
 import { ProviderResponseCheckError } from "../lib/automation/provider-response-check.ts";
@@ -157,16 +158,8 @@ function parseExactDecimal(value: unknown, label: string): CtbcCurrentDepositExa
 }
 
 function validCalendarDate(value: string): boolean {
-  if (!/^\d{8}$/u.test(value)) return false;
-  const year = Number(value.slice(0, 4));
-  const month = Number(value.slice(4, 6));
-  const day = Number(value.slice(6, 8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
+  return /^\d{8}$/u.test(value) &&
+    isCalendarDay(Number(value.slice(0, 4)), Number(value.slice(4, 6)), Number(value.slice(6, 8)));
 }
 
 function requireDataTime(value: unknown, serverTime: number): string {
@@ -174,20 +167,8 @@ function requireDataTime(value: unknown, serverTime: number): string {
   const match = DATA_TIME.exec(dataTime);
   if (!match) throw new Error("CTBC current deposit dataTime is invalid.");
   const [, year, month, day, hour, minute, second] = match;
-  const civil = new Date(
-    Date.UTC(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      Number(hour),
-      Number(minute),
-      Number(second),
-    ),
-  );
   if (
-    civil.getUTCFullYear() !== Number(year) ||
-    civil.getUTCMonth() !== Number(month) - 1 ||
-    civil.getUTCDate() !== Number(day) ||
+    !isCalendarDay(Number(year), Number(month), Number(day)) ||
     Number(hour) > 23 ||
     Number(minute) > 59 ||
     Number(second) > 59

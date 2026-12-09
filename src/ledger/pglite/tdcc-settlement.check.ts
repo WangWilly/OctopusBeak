@@ -202,6 +202,19 @@ test("TSP007 without a declared complete range, or with an unusable row, is reje
   assert.throws(() => capture(tsp007(TWD_ACCOUNT, [withoutBalance])), /balance must be a string/u);
 });
 
+test("a TSP007 range date that is not on the calendar is rejected as a contract error", () => {
+  const twd = settlementAccount(readTdccSettlementSnapshot(tsp006()), "TWD");
+  const capture = (overrides: Record<string, unknown>) =>
+    tdccSettlementTransactionCapture({ captureId: "tdcc-calendar", observedAt, connection, account: twd, pages: tsp007(TWD_ACCOUNT, twdRows, overrides) });
+  for (const overrides of [{ startDate: "20261310" }, { startDate: "20260732" }, { endDate: "20261309" }]) {
+    assert.throws(
+      () => capture(overrides),
+      { name: "TdccSettlementContractError", message: /must be a Gregorian YYYYMMDD date/u },
+      JSON.stringify(overrides),
+    );
+  }
+});
+
 async function withStore(run: (store: PGliteStore) => Promise<void>) {
   const database = await createTestPGlite("ledger");
   try {

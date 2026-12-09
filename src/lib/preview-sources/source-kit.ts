@@ -3,6 +3,7 @@ import { FailureCodeError } from "../automation/workflow-failures.ts";
 import type { TypedWorkflowErrorCode } from "../automation/workflow-failures.ts";
 import type { PreviewLocalDate } from "../../ledger/pglite/preview-financial-data.ts";
 import type { PreviewWorkflowContext } from "./workflow.ts";
+import { isCalendarDate } from "../time/calendar-date.ts";
 import { taipeiDate } from "../time/timezone.ts";
 
 const FAILURE_CODES = {
@@ -198,7 +199,7 @@ export function localDate(value: unknown, field: string): PreviewLocalDate {
   if (!match) return fail("unexpected-response", `${field} is not a date`);
   const [, year, month, day, hour, minute, second, zone] = match;
   const date = `${year}-${month}-${day}`;
-  if (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
+  if (!isCalendarDate(date))
     return fail("unexpected-response", `${field} is not a calendar date`);
   if (hour === undefined) return { precision: "day", value: date };
   if (Number(hour) > 23 || Number(minute) > 59 || Number(second ?? 0) > 59) return fail("unexpected-response", `${field} is not a time`);

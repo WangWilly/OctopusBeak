@@ -1,3 +1,4 @@
+import { isCalendarDay } from "../../lib/time/calendar-date.ts";
 import { isTaipeiInstant } from "../../lib/time/timezone.ts";
 import { canonicalDigest } from "./canonical-digest.ts";
 import { combineDomesticDepositDescription } from "./domestic-deposit-description.ts";
@@ -123,12 +124,7 @@ function cell(value: string): string {
 function validDate(value: string): boolean {
   if (!SLASH_DATE.test(value)) return false;
   const [y, m, d] = value.split("/").map(Number);
-  const date = new Date(Date.UTC(y!, m! - 1, d));
-  return (
-    date.getUTCFullYear() === y &&
-    date.getUTCMonth() === m! - 1 &&
-    date.getUTCDate() === d
-  );
+  return isCalendarDay(y!, m!, d!);
 }
 function nextDate(value: string): string | null {
   if (!validDate(value)) return null;

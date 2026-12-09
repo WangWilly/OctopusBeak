@@ -5,6 +5,8 @@
  * into a period and its query windows.
  */
 
+import { isCalendarDay } from "../time/calendar-date.ts";
+
 /** A calendar date in YYYY-MM-DD. */
 export type CalendarDate = string;
 
@@ -44,12 +46,8 @@ function parse(date: CalendarDate): number {
   const match = CALENDAR_DATE.exec(date);
   if (!match) throw new RangeError(`Invalid calendar date: ${date}`);
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const value = Date.UTC(year, month - 1, day);
-  const parsed = new Date(value);
-  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
-    throw new RangeError(`Invalid calendar date: ${date}`);
-  }
-  return value;
+  if (!isCalendarDay(year, month, day)) throw new RangeError(`Invalid calendar date: ${date}`);
+  return Date.UTC(year, month - 1, day);
 }
 
 function format(value: number): CalendarDate {

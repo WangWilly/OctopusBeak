@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { collapseSourceWhitespace } from "../../lib/automation/source-text.ts";
+import { isCalendarDay } from "../../lib/time/calendar-date.ts";
 import {
   admitCanonicalFinancialDepositCapture,
   type CanonicalFinancialDepositValidatedCapture,
@@ -112,11 +113,8 @@ export function linebankEpochMillisecondsFromSourceDateTime(
   const hour = Number(timeMatch[1]);
   const minute = Number(timeMatch[2]);
   const second = Number(timeMatch[3]);
-  const calendarDate = new Date(Date.UTC(year, month - 1, day));
   if (
-    calendarDate.getUTCFullYear() !== year ||
-    calendarDate.getUTCMonth() !== month - 1 ||
-    calendarDate.getUTCDate() !== day ||
+    !isCalendarDay(year, month, day) ||
     hour > 23 ||
     minute > 59 ||
     second > 59
@@ -1093,14 +1091,7 @@ function linebankBuildSourceOccurrenceKey(
 function validDate(value: unknown): boolean {
   const match = clean(value).match(DATE_RE);
   if (!match) return false;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  return (
-    date.getUTCFullYear() === Number(match[1]) &&
-    date.getUTCMonth() === Number(match[2]) - 1 &&
-    date.getUTCDate() === Number(match[3])
-  );
+  return isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 function validTime(value: unknown): boolean {

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCalendarDate } from "../../lib/time/calendar-date.ts";
 import type { PGliteStore } from "./transaction.ts";
 import {
   admitPGliteCanonicalFinancialCaptureInTransaction,
@@ -93,10 +94,7 @@ function text(value: unknown, label: string): string {
 
 function date(value: unknown, label: string): string {
   const normalized = text(value, label);
-  const parsed = new Date(`${normalized}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(normalized) ||
-    Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== normalized)
-    invalidCapture(`${label} must be a valid YYYY-MM-DD date.`);
+  if (!isCalendarDate(normalized)) invalidCapture(`${label} must be a valid YYYY-MM-DD date.`);
   return normalized;
 }
 
