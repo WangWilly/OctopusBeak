@@ -856,6 +856,25 @@ test("a debit equal to a canonical Statement figure and a Preview statement figu
   }
 });
 
+test("a visible Preview statement with a canonical Statement's amount and due date is that Statement, not a second candidate (ADR 0171)", async () => {
+  const fixture = await createPreviewFixture();
+  try {
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    const revision = await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
+    await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-20", dueDate: "2026-10-10", amount: "12345", minimumPayment: "1235" });
+    for (const [amount, sourceField] of [["12345", "canonical_credit_card_statement_revision"], ["1235", "canonical_credit_card_statement_revision.minimum"]] as const) {
+      const evidence = await kindWithEvidence(fixture, await fubonPayment(fixture, amount, "2026-10-01"));
+      assert.deepEqual(
+        [evidence?.kind, evidence?.evidence, evidence?.sourceField, evidence?.sourceValue.replaceAll("-", "")],
+        ["payment.credit_card", "credit-card-statement-relation", sourceField, revision],
+        `the canonical figure ${amount} proves the payment`,
+      );
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("a Preview statement decides no Kind while Preview Features are off or its product is hidden (ADR 0171)", async () => {
   const fixture = await createPreviewFixture();
   try {

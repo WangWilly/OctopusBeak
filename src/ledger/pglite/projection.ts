@@ -901,7 +901,9 @@ type StatementFigure = Readonly<{
  * minimum of each Credit Card Billing Statement's latest revision, from its
  * issue date, and the figures of each visible Preview card statement, from its
  * closing date or cycle end. They form one candidate set. A minimum equal to
- * its own total is that one candidate, not a second.
+ * its own total is that one candidate, not a second. A Preview figure with the
+ * amount, currency and due date of a canonical one is the same card's
+ * statement seen twice, so the canonical figure alone is the candidate.
  */
 async function readStatementFigures(transaction: PGliteTransaction): Promise<StatementFigure[]> {
   const statementRows = await query<Row>(
@@ -931,13 +933,18 @@ async function readStatementFigures(transaction: PGliteTransaction): Promise<Sta
       ...(minimum === null || minimum === total ? [] : [{ ...window, match: { origin: "canonical" as const, revisionId, figure: "minimum" as const }, amount: minimum }]),
     ];
   });
-  const preview = (await readPreviewStatementFigures(transaction)).map((figure): StatementFigure => ({
-    match: { origin: "preview", previewAccountId: figure.previewAccountId, statementKey: figure.statementKey, figure: figure.figure },
-    from: figure.from,
-    dueDate: figure.dueDate,
-    currency: figure.currency,
-    amount: decimalAmountKey(figure.amount),
-  }));
+  const sameBill = (figure: Pick<StatementFigure, "amount" | "currency" | "dueDate">) =>
+    JSON.stringify([figure.amount, figure.currency, figure.dueDate]);
+  const canonicalBills = new Set(canonical.map(sameBill));
+  const preview = (await readPreviewStatementFigures(transaction))
+    .map((figure): StatementFigure => ({
+      match: { origin: "preview", previewAccountId: figure.previewAccountId, statementKey: figure.statementKey, figure: figure.figure },
+      from: figure.from,
+      dueDate: figure.dueDate,
+      currency: figure.currency,
+      amount: decimalAmountKey(figure.amount),
+    }))
+    .filter((figure) => !canonicalBills.has(sameBill(figure)));
   return [...canonical, ...preview];
 }
 
