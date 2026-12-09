@@ -144,7 +144,8 @@ function isRegisteredKind(code: string): code is TransactionKindCode {
  * - `evidence`: the Kind was proven, and it alone decides inclusion.
  * - `weak`: a canonical `transfer.external` or bare `transfer`. Keywords such
  *   as 跨行 or 匯款 assign it, and they also match a move between two of the
- *   person's own accounts at different banks.
+ *   person's own accounts at different banks. A bank rule's `payment.bill`
+ *   too: a bill label also covers a card bill paid the same way.
  * - `fallback`: nothing proves the purpose: a card Kind read from direction
  *   alone because the description names none, or the `purchase` or
  *   `receipt` the bank rule ends on.
@@ -157,12 +158,19 @@ export type CashFlowKind = Readonly<{ code: string; basis: CashFlowKindBasis }>;
 
 const WEAK_TRANSFER_KINDS: ReadonlySet<string> = new Set(["transfer", "transfer.external"]);
 
+/**
+ * Kinds that are weak only when a bank rule gave them: a bill label such as
+ * 繳費 cannot tell a utility bill from a card bill paid the same way (ADR 0173).
+ */
+const WEAK_BANK_RULE_KINDS: ReadonlySet<string> = new Set(["payment.bill"]);
+
 /** `evidenceKind` is what the Kind enrichment recorded, or null when it recorded none. */
 export function canonicalCashFlowKind(code: string | null, evidenceKind: string | null): CashFlowKind | null {
   if (code === null) return null;
   if (evidenceKind === "direction" || (evidenceKind === "bank-rule" && (code === "purchase" || code === "receipt")))
     return { code, basis: "fallback" };
-  return { code, basis: WEAK_TRANSFER_KINDS.has(code) ? "weak" : "evidence" };
+  const weak = WEAK_TRANSFER_KINDS.has(code) || (evidenceKind === "bank-rule" && WEAK_BANK_RULE_KINDS.has(code));
+  return { code, basis: weak ? "weak" : "evidence" };
 }
 
 /** Whether a Cash-flow transfer link may decide this side's inclusion. */

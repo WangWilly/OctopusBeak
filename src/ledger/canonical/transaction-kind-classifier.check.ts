@@ -203,8 +203,27 @@ test("Fubon's card-payment grammar keeps precedence over its 繳費 label", () =
   assert.equal(labelKind("fubon", "outflow", "繳費 · 測試水費"), "payment.bill");
 });
 
-test("a bill or transfer label whose note names a card payment or an own-account move keeps that Kind", () => {
-  assert.equal(labelKind("hncb", "outflow", "繳 費 · 測試卡費"), "payment.credit_card");
-  assert.equal(labelKind("fubon", "outflow", "行動跨轉 · 本人帳戶"), "transfer.internal");
-  assert.equal(labelKind("hncb", "inflow", "網路轉 · 自轉"), "transfer.internal");
+test("a Fubon or HNCB label refines only a fallback or a weak transfer: a row the other rules decide keeps their Kind", () => {
+  for (const [institutionKey, direction, description, value] of [
+    ["fubon", "outflow", "行動跨轉 · 房貸", "payment.loan"],
+    ["fubon", "outflow", "行動跨轉 · 台新卡費", "payment.credit_card"],
+    ["fubon", "outflow", "行動跨轉 · 稅款", "tax.payment"],
+    ["fubon", "outflow", "行動跨轉 · 本人帳戶", "transfer.internal"],
+    ["fubon", "outflow", "繳費 · 房貸", "payment.loan"],
+    ["hncb", "outflow", "繳 費 · 綜所稅", "tax.payment"],
+    ["hncb", "outflow", "繳 費 · 卡費", "payment.credit_card"],
+    ["hncb", "outflow", "線上繳 · 信貸還款", "payment.loan"],
+    ["hncb", "outflow", "網路轉 · 自動轉帳", "transfer.internal"],
+    ["fubon", "inflow", "匯入款 · 薪資", "income.employment.salary"],
+    ["fubon", "inflow", "匯入款 · 台積電股利", "income.dividend"],
+    ["fubon", "inflow", "匯入款 · 退款", "refund"],
+    ["fubon", "inflow", "ＣＤ轉收 · 利息", "interest.earned"],
+    ["hncb", "inflow", "網路轉 · 薪資", "income.employment.salary"],
+    ["hncb", "inflow", "網路轉 · 退款", "refund"],
+  ] as const)
+    assert.equal(labelKind(institutionKey, direction, description), value, `${institutionKey} ${direction} ${description}`);
+  // A keyword's weak transfer and the direction fallback are what a label refines.
+  assert.equal(labelKind("hncb", "outflow", "繳 費 · 跨行"), "payment.bill");
+  assert.equal(labelKind("hncb", "outflow", "繳 費 · 台新信用卡款"), "payment.bill");
+  assert.equal(labelKind("fubon", "outflow", "轉支 · 複委託"), "transfer");
 });

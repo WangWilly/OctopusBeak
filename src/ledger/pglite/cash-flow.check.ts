@@ -434,7 +434,7 @@ test("a Fubon 行動跨轉 debit leaves Spending and counts as 轉帳支出, and
       { class: "outflow", categories: [{ category: null, group: "transfers_out", amount: amount("3000") }] },
     ]);
     assert.deepEqual([rowOf(bill)?.kind, rowOf(bill)?.cashFlow], [
-      { code: "payment.bill", basis: "evidence" },
+      { code: "payment.bill", basis: "weak" },
       { class: "outflow", categories: unclassified("800") },
     ]);
     assert.deepEqual(cashFlow.totals[0]?.outflow.amount, amount("3800"));

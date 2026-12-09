@@ -113,6 +113,25 @@ test("a confirmed card bill payment takes its opaque bank debit out of the total
   });
 });
 
+test("a confirmed card bill payment takes an HNCB 繳費 debit out of the totals, since a bill label is weak (ADR 0173)", async () => {
+  await withFixture(async (fixture) => {
+    const debit = await fixture.addTransaction({
+      amount: "5000", direction: "outflow", date: "2026-09-10", description: "繳 費 · 台新信用卡款", account: "hncb-twd",
+      accountStream: { namespace: "hncb", stream: "domestic-deposit", accountType: "depository", institutionKey: "hncb" },
+    });
+    const credit = await fixture.addTransaction({ amount: "5000", direction: "inflow", date: "2026-09-11", account: "card-a" });
+    await setKind(fixture.store, credit, "payment.credit_card");
+    const before = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual(before.transactions.find((row) => row.transactionId === debit)?.kind, { code: "payment.bill", basis: "weak" });
+    assert.deepEqual([classOf(before, debit), classOf(before, credit)], ["outflow", "not_counted"]);
+
+    await act(fixture.store, "transfer_confirm", debit, credit);
+    const confirmed = await readPGliteCashFlow(fixture.store, SEPTEMBER);
+    assert.deepEqual([classOf(confirmed, debit), classOf(confirmed, credit)], ["not_counted", "not_counted"]);
+    assert.deepEqual(confirmed.totals[0]?.outflow.amount, amount("0"), "the card bill counts once, as the card's purchases");
+  });
+});
+
 test("a confirmed card bill payment takes its opaque card credit out of the unresolved bucket (ADR 0170)", async () => {
   await withFixture(async (fixture) => {
     const [debit, credit] = await addSides(fixture, [
