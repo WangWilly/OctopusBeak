@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Accepted amendment: [ADR 0172](./0172-a-person-may-reject-matched-kind-evidence.md) lets a person reject one matched Kind evidence on one transaction. A person still cannot set a Kind.
+
 Accepted amendment: [ADR 0145](./0145-a-max-twd-transfer-names-its-one-matching-bank-row.md) relates a MaiCoin TWD movement to the one bank row with the opposite direction, the same amount and a date within three days, when the match is unique, so that bank row reads as an investment contribution or withdrawal.
 
 Accepted amendment: [ADR 0146](./0146-max-rewards-and-outside-crypto-deposits-count-as-income.md) counts a MaiCoin reward, and a MaiCoin crypto deposit that no other imported account uniquely sent, as Cash flow income at the TWD value MAX's daily close gives, inside the total.

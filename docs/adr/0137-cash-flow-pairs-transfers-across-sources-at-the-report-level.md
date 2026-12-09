@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Accepted amendment: [ADR 0170](./0170-a-confirmed-card-bill-payment-link-excludes-its-fallback-side.md) lets a confirmed link between a deposit account and a credit-card account exclude its fallback side when the other side carries an evidence-backed `payment.credit_card`, and links competing evidence-backed sides by their closest reported times.
+
 The Cash flow page shows a move between two of a person's accounts, such as Cathay to Fubon or a Fubon payment of an E.SUN card bill, as one internal transfer. The two sides usually come from different source connections. A Transaction Relation cannot join them: it stays inside one source connection, it comes only from source evidence, and a person cannot create one. The first version also does no cross-source reconciliation.
 
 **A Cash-flow transfer link joins the two sides only at the report level.** It follows the Spending deduplication link. It is revocable and traceable, and it never merges identities or rewrites a source fact. Reliable evidence establishes it automatically: both sides carry evidence-backed `transfer.internal` or `payment.credit_card` Kinds, with equal amount and currency, on close dates. Otherwise a link is a candidate until the person confirms it. A candidate needs equal amount and currency, opposite directions, and two owned non-preview accounts, at most 3 days apart. The person may also pair two such transactions that are further apart themselves.

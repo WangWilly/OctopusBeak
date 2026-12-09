@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Accepted amendment: [ADR 0171](./0171-matched-evidence-proves-a-card-bill-payment-or-an-own-account-transfer.md) lets a Preview card statement with a closing date or cycle end serve as evidence that a canonical deposit outflow is a card bill payment.
+
 ## Decision
 
 Strict admission ([ADR 0008](0008-source-scoped-lineage-and-strict-canonical-admission.md), [ADR 0035](0035-source-contract-catalog-and-rule-admission.md)) needs live samples that the maintainer cannot obtain for Institutions they hold no account with. OctopusBeak is distributed to other people who do hold those accounts, so the App gains a second, explicitly lesser tier: Preview Sources.
