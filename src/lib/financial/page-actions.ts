@@ -1,4 +1,5 @@
 import type { PurchaseReport } from "../../ledger/canonical/spending-purchase-report.ts";
+import type { MatchKind } from "../../ledger/pglite/match-evidence-rejection.ts";
 import type { CategoryAllocationComponent } from "./transaction-detail.ts";
 import type {
   SpendingCandidatePairRef,
@@ -19,6 +20,18 @@ type CashFlowTransferActionRequest<A extends string, K extends string> = Readonl
   kind: K;
   outflowTransactionId: string;
   inflowTransactionId: string;
+  dataVersion: number;
+}>;
+
+/**
+ * Reject one match on one transaction, or withdraw that rejection (ADR 0172).
+ * The Kind then follows the remaining evidence, so Spending may change.
+ */
+type MatchEvidenceActionRequest<A extends string, K extends string> = Readonly<{
+  action: A;
+  kind: K;
+  transactionId: string;
+  matchKind: MatchKind;
   dataVersion: number;
 }>;
 
@@ -109,7 +122,9 @@ export type FinancialPageActionRequest = Readonly<{
     transactionId: string;
     tagId: string;
     dataVersion: number;
-  }>;
+  }>
+  | MatchEvidenceActionRequest<"reject", "match_reject">
+  | MatchEvidenceActionRequest<"withdraw", "match_withdraw">;
 
 /** The page actions that always commit, or fail: every kind but the strong batch. */
 export type FinancialCommittingPageActionRequest = Exclude<FinancialPageActionRequest, Readonly<{ kind: "strong" }>>;

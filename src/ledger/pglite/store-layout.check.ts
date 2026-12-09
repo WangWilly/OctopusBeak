@@ -3,6 +3,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { CAPTURE_MANIFEST_TABLES } from "./capture-manifest.ts";
 import { CASH_FLOW_TRANSFER_TABLES } from "./cash-flow-transfer.ts";
+import { MATCH_EVIDENCE_REJECTION_TABLES } from "./match-evidence-rejection.ts";
 import { MANUAL_ASSET_TABLES } from "./manual-assets.ts";
 import { PREVIEW_FINANCIAL_DATA_TABLES } from "./preview-financial-data.ts";
 import { installFinancialStore } from "./store-layout.ts";
@@ -17,7 +18,7 @@ test("a new store holds the capture manifests, preview, Manual Asset and Cash-fl
   try {
     await installFinancialStore(db);
     const tables = new Set(await tablesOf(db));
-    for (const table of [...CAPTURE_MANIFEST_TABLES, ...PREVIEW_FINANCIAL_DATA_TABLES, ...MANUAL_ASSET_TABLES, ...CASH_FLOW_TRANSFER_TABLES]) {
+    for (const table of [...CAPTURE_MANIFEST_TABLES, ...PREVIEW_FINANCIAL_DATA_TABLES, ...MANUAL_ASSET_TABLES, ...CASH_FLOW_TRANSFER_TABLES, ...MATCH_EVIDENCE_REJECTION_TABLES]) {
       assert.ok(tables.has(table), `missing ${table}`);
     }
   } finally {

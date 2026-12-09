@@ -14,6 +14,7 @@ import { bytes, idString, pgliteQuery, type Row } from "./spending-sql.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { decidePGliteCashFlowTransfer } from "./cash-flow-transfer.ts";
 import { createFinancialPageActions, type FinancialPageActions } from "./financial-page-actions.ts";
+import { admitPGliteMatchEvidenceDecision, writePGliteMatchEvidenceDecision } from "./match-evidence-rejection-command.ts";
 import type {
   SpendingCandidateInput,
   SpendingDecisionInput,
@@ -505,6 +506,8 @@ type PageActionAdmission = Readonly<{
   note: ExactAdmission;
   tag_add: ExactAdmission;
   tag_remove: ExactAdmission;
+  match_reject: ExactAdmission;
+  match_withdraw: ExactAdmission;
 }>;
 
 /**
@@ -601,7 +604,33 @@ const PAGE_ACTIONS: PageActionTable = Object.freeze({
   note: noSpendingEntry<PageActionOf<"note">>("A note", (tx, input) => writePGliteTransactionNote(tx, input)),
   tag_add: noSpendingEntry<PageActionOf<"tag_add">>("A Transaction Tag", (tx, input) => addPGliteTransactionTag(tx, input)),
   tag_remove: noSpendingEntry<PageActionOf<"tag_remove">>("A Transaction Tag", (tx, input) => removePGliteTransactionTag(tx, input)),
+  match_reject: matchEvidenceEntry(),
+  match_withdraw: matchEvidenceEntry(),
 });
+
+type MatchEvidenceRequest = Extract<FinancialPageActionRequest, Readonly<{ kind: `match_${string}` }>>;
+
+/**
+ * A Match evidence rejection or its withdrawal (ADR 0172). The Kind it moves
+ * decides whether Spending lists the transaction, so the transaction is the
+ * subject and Spending gets its delta.
+ */
+function matchEvidenceEntry<R extends MatchEvidenceRequest>(): PageActionEntry<R, ExactAdmission> {
+  const decision = (input: R) => ({ decision: input.action, transactionId: input.transactionId, matchKind: input.matchKind });
+  return {
+    admit: async (transaction, input) => {
+      const admitted = await admitExactVersion(transaction, input);
+      await admitPGliteMatchEvidenceDecision(transaction, decision(input));
+      return admitted;
+    },
+    subject: (_transaction, input) => Object.freeze({
+      invoiceIds: Object.freeze([]),
+      transactionIds: Object.freeze([idString(bytes(input.transactionId, "Transaction identity"))]),
+    }),
+    write: (tx, input) => writePGliteMatchEvidenceDecision(tx, decision(input)),
+    postcondition: () => {},
+  };
+}
 
 type CashFlowTransferRequest = Extract<FinancialPageActionRequest, Readonly<{ kind: `transfer_${string}` }>>;
 
