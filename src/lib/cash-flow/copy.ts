@@ -1,8 +1,20 @@
 import type { Locale } from "../i18n/locale.ts";
 import type { CashFlowInflowGroup, CashFlowNotCountedReason } from "../../ledger/canonical/cash-flow-inclusion.ts";
-import type { CashFlowTransferSuspension } from "../../ledger/canonical/cash-flow-transfer.ts";
+import type { CashFlowTransferLinkOrigin, CashFlowTransferSuspension } from "../../ledger/canonical/cash-flow-transfer.ts";
 import type { CashFlowTransferRefusal } from "../../ledger/canonical/cash-flow-transfer-rules.ts";
+import type { CashFlowExclusion, KindEvidence } from "../../ledger/pglite/cash-flow.ts";
+import type { StatementFigureName } from "../../ledger/pglite/enrichment.ts";
 import type { CashFlowUnpairedReason } from "./model.ts";
+
+/** The exclusions and Kind evidence whose line is fixed text. */
+export type ExclusionCopyKey =
+  | Extract<KindEvidence, Readonly<{ basis: "loan-repayment" | "loan-event" | "unrecorded" }>>["basis"]
+  | Exclude<CashFlowExclusion, Readonly<{ cause: "kind" | "transfer-link" }>>["cause"];
+
+const EN_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
+
+/** A zh-TW account name followed by more text: a mask keeps a space after it, as 帳戶 ****5678 的轉帳 does. */
+const beforeText = (account: string) => /\d$/u.test(account) ? `${account} ` : account;
 
 type Effect = Readonly<{ outflow: boolean; inflow: boolean }>;
 type SuspensionReason = CashFlowTransferSuspension["reason"];
@@ -197,6 +209,30 @@ const en = {
       },
       failed: "Not saved. The page has been read again; try once more.",
       pairAsTransfer: "Pair as a transfer…",
+      exclusion: {
+        bankLabel: (label: string) => `Bank label: ${label}`,
+        descriptionWords: "Read from words in the bank's description",
+        statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
+          `Amount equals the ${figure === "total" ? "total due" : "minimum payment"} on the ${institution} ${EN_MONTHS[month - 1]} statement${preview ? " (preview statement)" : ""}`,
+        account: (institution: string | null, mask: string | null) =>
+          [institution === null ? "account" : `${institution} account`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
+        accountNumber: (account: string) => `The account number in the description is your ${account}`,
+        accountNumberCounterpart: (account: string) => `A transaction on your ${account} names this account's number in its description`,
+        transferLink: (account: string, origin: CashFlowTransferLinkOrigin["kind"]) =>
+          `Paired as a transfer with your ${account} (${{ evidence: "matched automatically", confirmed: "you confirmed it", manual: "you paired it" }[origin]})`,
+        investmentFunding: { outflow: "Matches money moved into your investment account", inflow: "Matches money moved out of your investment account" },
+        causes: {
+          "loan-repayment": "Matches a repayment recorded on your loan",
+          "loan-event": "The loan account's own record says what this is",
+          unrecorded: "No evidence for this kind was recorded",
+          "investment-account": "Cash on an investment account counts on the account that funded it",
+          "manual-transfer": "You recorded it as a transfer between your accounts",
+          "kind-undecided": "The source says too little to tell what kind of transaction this is",
+          "kind-against-direction": "Its kind does not match which way the money moved",
+          "unproven-refund": "A card credit that names no refund, with no purchase found that it refunds",
+          "income-unvalued": "No TWD value is known for this income at the time it arrived",
+        } satisfies Record<ExclusionCopyKey, string>,
+      },
       close: "Close",
     },
     transferPanel: {
@@ -529,6 +565,30 @@ const zh: typeof en = {
       },
       failed: "沒有儲存：頁面已重新讀取，請再試一次。",
       pairAsTransfer: "配對成轉帳…",
+      exclusion: {
+        bankLabel: (label: string) => `銀行標籤：${label}`,
+        descriptionWords: "依銀行說明中的字詞判定",
+        statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
+          `金額等於${institution} ${month} 月帳單的${figure === "total" ? "應繳總額" : "最低應繳金額"}${preview ? "（預覽帳單）" : ""}`,
+        account: (institution: string | null, mask: string | null) =>
+          [`${institution ?? ""}帳戶`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
+        accountNumber: (account: string) => `摘要中的帳號是你的${account}`,
+        accountNumberCounterpart: (account: string) => `你的${beforeText(account)}有一筆交易，摘要寫著這個帳戶的帳號`,
+        transferLink: (account: string, origin: CashFlowTransferLinkOrigin["kind"]) =>
+          `與${beforeText(account)}的轉帳配對（${{ evidence: "自動配對", confirmed: "你確認的", manual: "你手動配對的" }[origin]}）`,
+        investmentFunding: { outflow: "與投資帳戶記錄的入金相符", inflow: "與投資帳戶記錄的出金相符" },
+        causes: {
+          "loan-repayment": "與貸款帳戶記錄的還款相符",
+          "loan-event": "貸款帳戶的紀錄標明了這筆是什麼",
+          unrecorded: "沒有留下判定這個類型的依據",
+          "investment-account": "投資帳戶內的資金進出，已在出入金的帳戶計算",
+          "manual-transfer": "你記為帳戶之間的轉帳",
+          "kind-undecided": "來源資料不足以判定交易類型",
+          "kind-against-direction": "交易類型與金額的進出方向不符",
+          "unproven-refund": "卡片入帳沒有寫明是退款，也找不到對應的消費",
+          "income-unvalued": "沒有這筆收入入帳當時的台幣價值",
+        },
+      },
       close: "關閉",
     },
     transferPanel: {
