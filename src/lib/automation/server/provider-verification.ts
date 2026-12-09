@@ -220,12 +220,9 @@ async function resolveFubonCaptchaImage(
   if (count !== 1) return null;
   const image = images.first();
   if (!await image.isVisible().catch(() => false)) return null;
-  const rect = await image.boundingBox().catch(() => null);
-  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
   return {
     image,
-    rect,
     pageUrl: page.url?.() ?? "",
     frameUrl: typeof frame.url === "function" ? frame.url() : "",
     frameName: typeof frame.name === "function" ? frame.name() : "",
@@ -251,15 +248,12 @@ async function resolveYuantaCaptchaImage(
   if (count !== 1) return null;
   const image = images.first();
   if (!await image.isVisible().catch(() => false)) return null;
-  const rect = await image.boundingBox().catch(() => null);
-  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
   const pageUrl = page.url?.() ?? "";
   const frameUrl = typeof frame.url === "function" ? frame.url() : "";
   const frameName = typeof frame.name === "function" ? frame.name() : "";
   return {
     image,
-    rect,
     pageUrl,
     frameUrl,
     frameName,
@@ -279,13 +273,10 @@ async function resolvePageCaptchaImage(
   if (count !== 1) return null;
   const image = images.first();
   if (!await image.isVisible().catch(() => false)) return null;
-  const rect = await image.boundingBox().catch(() => null);
-  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
   const pageUrl = page.url?.() ?? "";
   return {
     image,
-    rect,
     pageUrl,
     frameUrl: pageUrl,
     frameName: "top",

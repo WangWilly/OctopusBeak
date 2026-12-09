@@ -43,7 +43,6 @@ function descriptor(
     image: {
       evaluate: async () => source,
     } as never,
-    rect: { x: 10, y: 20, width: 96, height: 28 },
     pageUrl: "https://provider.example/login",
     frameUrl: "https://provider.example/login",
     frameName: "top",
@@ -60,6 +59,7 @@ function source(
     frameMarker: string;
     naturalWidth: number;
     naturalHeight: number;
+    rect: { x: number; y: number; width: number; height: number };
   }> = {},
 ) {
   return {
@@ -70,6 +70,7 @@ function source(
     frameMarker: overrides.frameMarker ?? "frame-v1",
     naturalWidth: overrides.naturalWidth ?? 120,
     naturalHeight: overrides.naturalHeight ?? 40,
+    rect: overrides.rect ?? { x: 10, y: 20, width: 96, height: 28 },
   };
 }
 
@@ -113,6 +114,13 @@ test("source policy rejects unsupported natural geometry", async () => {
   assert.equal(await owner.capture("session", contract()), null);
 });
 
+test("an image with no rendered box after its pixels load is not captured", async () => {
+  for (const rect of [{ x: 10, y: 20, width: 0, height: 28 }, { x: 10, y: 20, width: 96, height: 0 }]) {
+    const owner = sourceOwner({ source: () => source(Buffer.from("hidden"), { rect }) });
+    assert.equal(await owner.capture("session", contract()), null, JSON.stringify(rect));
+  }
+});
+
 test("source owner freshness compares URL, frame, source, rectangle, and image hash", async () => {
   let currentPixels = Buffer.from("pixels-v1");
   let currentSourceMarker = "image-v1";
@@ -123,12 +131,13 @@ test("source owner freshness compares URL, frame, source, rectangle, and image h
     source: () => source(currentPixels, {
       sourceMarker: currentSourceMarker,
       frameMarker: currentFrameMarker,
+      rect: currentRect,
     }),
     descriptor: () => descriptor(source(currentPixels, {
       sourceMarker: currentSourceMarker,
       frameMarker: currentFrameMarker,
-    }), {
       rect: currentRect,
+    }), {
       pageUrl: currentPageUrl,
     }),
   });

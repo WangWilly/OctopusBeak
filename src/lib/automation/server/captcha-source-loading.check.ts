@@ -24,7 +24,6 @@ test("provider capture waits for a visible CAPTCHA image's pending network respo
       withPage: async (_session, action) => action(page),
       resolveImage: async () => ({
         image: page.locator("#captcha"),
-        rect: (await page.locator("#captcha").boundingBox())!,
         pageUrl: page.url(), frameUrl: page.url(), frameName: "top", markerKey: "test-image-marker",
         scope: page,
       }),
@@ -63,7 +62,6 @@ test("provider capture waits for a visible CAPTCHA image whose source the page a
       withPage: async (_session, action) => action(page),
       resolveImage: async () => ({
         image: page.locator("#captcha"),
-        rect: (await page.locator("#captcha").boundingBox())!,
         pageUrl: page.url(), frameUrl: page.url(), frameName: "top", markerKey: "test-image-marker",
         scope: page,
       }),
@@ -72,6 +70,34 @@ test("provider capture waits for a visible CAPTCHA image whose source the page a
     assert.ok(capture, "the capture waits for the late source's pixels");
     assert.equal(capture.fingerprint.naturalWidth, 120);
     assert.equal(await owner.isCurrent("session", {} as HumanAssistanceContract, capture), true);
+  } finally { await browser.close(); }
+});
+
+test("an unsized image is current at its loaded size, not the alt-text box it showed first", async () => {
+  const browser = await launchCheckBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <img id="captcha" alt="CAPTCHA">
+      <script>setTimeout(() => { document.getElementById("captcha").src = "${solidPngDataUrl(10)}"; }, 300);</script>
+    `, { waitUntil: "load" });
+    const altBox = await page.locator("#captcha").boundingBox();
+    assert.ok(altBox && altBox.width > 0 && altBox.width !== 120, "the alt text renders a box of another size before the source loads");
+    const owner = createLoadedCaptchaSourceOwner({
+      id: "unsized-source",
+      naturalWidth: 120,
+      naturalHeight: 40,
+      withPage: async (_session, action) => action(page),
+      resolveImage: async () => ({
+        image: page.locator("#captcha"),
+        pageUrl: page.url(), frameUrl: page.url(), frameName: "top", markerKey: "test-image-marker",
+        scope: page,
+      }),
+    });
+    const capture = await owner.capture("session", {} as HumanAssistanceContract);
+    assert.ok(capture, "the capture waits for the source's pixels");
+    assert.equal(await owner.isCurrent("session", {} as HumanAssistanceContract, capture), true, "the loaded image is still the captured one");
+    assert.deepEqual([capture.fingerprint.rect.width, capture.fingerprint.rect.height], [120, 40], "the capture records the loaded size");
   } finally { await browser.close(); }
 });
 
@@ -105,7 +131,6 @@ test("refresh clicks the declared control and confirms new challenge pixels", as
       withPage: async (_session, action) => action(page),
       resolveImage: async () => ({
         image: page.locator("#captcha"),
-        rect: (await page.locator("#captcha").boundingBox())!,
         pageUrl: page.url(), frameUrl: page.url(), frameName: "top", markerKey: "test-image-marker",
         scope: page,
       }),

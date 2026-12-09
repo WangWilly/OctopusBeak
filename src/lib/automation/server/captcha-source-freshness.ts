@@ -12,7 +12,6 @@ const CAPTCHA_REFRESH_POLL_MS = 100;
 /** A locator-backed image source that can be inspected without exposing Page. */
 export type CaptchaImageDescriptor = {
   image: ReturnType<ViewerPageAccess["locator"]>;
-  rect: HumanVerificationRect;
   pageUrl: string;
   frameUrl: string;
   frameName: string;
@@ -34,6 +33,12 @@ type CaptchaImageSource = {
   frameMarker: string;
   naturalWidth: number;
   naturalHeight: number;
+  /**
+   * The image's box in its own frame's viewport, read after the pixel wait:
+   * an image without a CSS size shows an alt-text box of another size until
+   * its source loads.
+   */
+  rect: HumanVerificationRect;
 };
 
 type CaptchaSourceFingerprint = {
@@ -161,6 +166,8 @@ async function inspectCaptchaImageSource(
     while (!(node.complete && node.naturalWidth > 0) && Date.now() < deadline) {
       await new Promise((resolve) => { setTimeout(resolve, 50); });
     }
+    const box = node.getBoundingClientRect();
+    const rect = { x: box.x, y: box.y, width: box.width, height: box.height };
     const windowRecord = window as typeof window & Record<string, unknown>;
     const existingMarker = windowRecord[key];
     const frameMarker = typeof existingMarker === "string"
@@ -184,6 +191,7 @@ async function inspectCaptchaImageSource(
         sourceMarker: sourceMarker(),
         naturalWidth: node.naturalWidth,
         naturalHeight: node.naturalHeight,
+        rect,
       };
     }
     const canvas = document.createElement("canvas");
@@ -205,6 +213,7 @@ async function inspectCaptchaImageSource(
       sourceMarker: sourceMarker(),
       naturalWidth: node.naturalWidth,
       naturalHeight: node.naturalHeight,
+      rect,
     };
   }, { key: descriptor.markerKey, waitForLoadMs }).catch(() => null) as Promise<CaptchaImageSource | null>;
 }
@@ -219,7 +228,7 @@ function fingerprintForCaptchaCapture(input: {
     frameUrl: input.descriptor.frameUrl,
     frameIdentity: `${input.descriptor.frameName}|${input.descriptor.frameUrl}|${input.source.frameMarker}`,
     sourceMarker: input.source.sourceMarker,
-    rect: { ...input.descriptor.rect },
+    rect: { ...input.source.rect },
     ...(input.source.naturalWidth > 0 ? { naturalWidth: input.source.naturalWidth } : {}),
     ...(input.source.naturalHeight > 0 ? { naturalHeight: input.source.naturalHeight } : {}),
     ...(input.image ? { imageHash: hashImage(input.image) } : {}),
@@ -276,6 +285,7 @@ export function createLoadedCaptchaSourceOwner(
     inspected: Awaited<ReturnType<typeof inspectPage>>,
   ): CaptchaSourceCapture | null => {
     if (!inspected?.source || !geometryMatches(inspected.source, options)) return null;
+    if (inspected.source.rect.width <= 0 || inspected.source.rect.height <= 0) return null;
     const sourceImage = imageFromDataUrl(inspected.source.dataUrl);
     if (!sourceImage) return null;
     return {
