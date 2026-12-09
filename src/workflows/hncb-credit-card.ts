@@ -119,7 +119,7 @@ function sourceDate(value: string): string | null {
   if (!match) return null;
   const year = Number(match[1]) < 1900 ? Number(match[1]) + 1911 : Number(match[1]);
   const date = `${year}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}`;
-  // A month past 12 is an invalid Date, whose toISOString throws instead of returning.
+  // A part out of range, such as month 13 or day 32, is an invalid Date, whose toISOString throws.
   const parsed = new Date(`${date}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
 }
@@ -141,18 +141,21 @@ function billingPeriod(text: string): string | null {
   return `${year}-${String(month).padStart(2, "0")}`;
 }
 
+const MONTH_DAY = /^(\d{1,2})[/.-](\d{1,2})$/u;
+
 /**
  * HNCB rows give `MM/DD` only. The year comes from the anchor month: a month
- * later than the anchor belongs to the previous year.
+ * later than the anchor belongs to the previous year. A cell without a date
+ * shape reads as null; one with a date shape that is not on the calendar
+ * fails, so it is never mistaken for a card header or subtotal row.
  */
-function rowDate(value: string, anchor: string): string | null {
-  const full = sourceDate(value);
-  if (full) return full;
-  const match = /^(\d{1,2})[/.-](\d{1,2})$/u.exec(value.trim());
-  if (!match) return null;
+function rowDate(value: string, anchor: string, field: string): string | null {
+  const cell = value.trim();
+  const monthDay = MONTH_DAY.exec(cell);
+  if (!monthDay && !SOURCE_DATE.test(cell)) return null;
   const [anchorYear, anchorMonth] = anchor.split("-").map(Number) as [number, number];
-  const month = Number(match[1]);
-  return sourceDate(`${month > anchorMonth ? anchorYear - 1 : anchorYear}/${match[1]}/${match[2]}`);
+  const full = monthDay ? `${Number(monthDay[1]) > anchorMonth ? anchorYear - 1 : anchorYear}/${monthDay[1]}/${monthDay[2]}` : cell;
+  return sourceDate(full) ?? fail("unexpected-response", `${field} is not a date`);
 }
 
 const cardLast4 = (value: string): string | null => /(?:\*{2,}|[xX]{2,}|[/-])\s*(\d{4})\s*$|^\s*(\d{4})\s*$/u.exec(value)?.slice(1).find(Boolean) ?? null;
@@ -210,7 +213,7 @@ function cardRows(html: string, anchor: string): readonly CardRow[] {
     for (const raw of table.slice(headerIndex + 1)) {
       const row = raw.map((cell) => cell.replace(/\s+/gu, " ").trim());
       const consume = row[columns.consume] ?? "";
-      const consumedOn = rowDate(consume, anchor);
+      const consumedOn = rowDate(consume, anchor, "card row consume date");
       if (consumedOn === null) {
         const header = cardHeaderLast4(row.join(" "));
         if (header) {
@@ -229,7 +232,7 @@ function cardRows(html: string, anchor: string): readonly CardRow[] {
           : fail("missing-currency", "card row amount names no currency");
       if (currency !== CURRENCY) return fail("unexpected-response", `card row billed in ${currency}, not ${CURRENCY}`);
       const postCell = columns.post === null ? "" : row[columns.post] ?? "";
-      const postingDate = postCell === "" || postCell === "-" ? null : rowDate(postCell, anchor) ?? fail("unexpected-response", "card row 入帳日 is not a date");
+      const postingDate = postCell === "" || postCell === "-" ? null : rowDate(postCell, anchor, "card row 入帳日") ?? fail("unexpected-response", "card row 入帳日 is not a date");
       // A zero amount moves no money, so the row is left out, but only after its other cells pass.
       if (isZeroDecimal(amount)) continue;
       const cardCell = columns.card === null ? "" : row[columns.card] ?? "";
