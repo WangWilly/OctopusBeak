@@ -102,7 +102,7 @@ function kindEvidenceText(t: Translation, evidence: KindEvidence): string {
       return copy.descriptionWords;
     case "statement-figure":
       return copy.statementFigure(
-        institutionName(t, evidence.institutionKey) ?? t.cashFlow.unknownAccount,
+        institutionName(t, evidence.institutionKey),
         Number(evidence.month.slice(5, 7)),
         evidence.figure,
         evidence.preview,

@@ -212,22 +212,23 @@ const en = {
       exclusion: {
         bankLabel: (label: string) => `Bank label: ${label}`,
         bankDescription: (description: string) => `Bank description: ${description}`,
-        descriptionWords: "Read from words in the bank's description",
-        statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
-          `Amount equals the ${figure === "total" ? "total due" : "minimum payment"} on the ${institution} ${EN_MONTHS[month - 1]} statement${preview ? " (preview statement)" : ""}`,
+        descriptionWords: "Decided by words in the bank's transaction text",
+        statementFigure: (institution: string | null, month: number, figure: StatementFigureName, preview: boolean) =>
+          `Amount equals the ${figure === "total" ? "total due" : "minimum payment"} on ${institution === null ? `a ${EN_MONTHS[month - 1]} card statement` : `the ${institution} ${EN_MONTHS[month - 1]} statement`}${preview ? " (preview statement)" : ""}`,
         account: (institution: string | null, mask: string | null) =>
-          [institution === null ? "account" : `${institution} account`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
+          institution === null && mask === null ? "other account"
+            : [institution === null ? "account" : `${institution} account`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
         accountNumber: (account: string) => `The account number in the description is your ${account}`,
         accountNumberCounterpart: (account: string) => `A transaction on your ${account} names this account's number in its description`,
         transferLink: (account: string, origin: CashFlowTransferLinkOrigin["kind"]) =>
-          `Paired as a transfer with your ${account} (${{ evidence: "matched automatically", confirmed: "you confirmed it", manual: "you paired it" }[origin]})`,
+          `Paired as a transfer with your ${account} (${{ evidence: "paired automatically", confirmed: "confirmed by you", manual: "paired by you" }[origin]})`,
         investmentFunding: { outflow: "Matches money moved into your investment account", inflow: "Matches money moved out of your investment account" },
         causes: {
           "loan-repayment": "Matches a repayment recorded on your loan",
-          "loan-event": "The loan account's own record says what this is",
+          "loan-event": "The loan account's own record states what this transaction is",
           unrecorded: "No evidence for this kind was recorded",
           "investment-account": "Cash on an investment account counts on the account that funded it",
-          "manual-transfer": "You recorded it as a transfer between your accounts",
+          "manual-transfer": "You recorded it as a transfer between your own accounts",
           "kind-undecided": "The source says too little to tell what kind of transaction this is",
           "kind-against-direction": "Its kind does not match which way the money moved",
           "unproven-refund": "A card credit that names no refund, with no purchase found that it refunds",
@@ -569,22 +570,23 @@ const zh: typeof en = {
       exclusion: {
         bankLabel: (label: string) => `銀行標籤：${label}`,
         bankDescription: (description: string) => `銀行說明：${description}`,
-        descriptionWords: "依銀行說明中的字詞判定",
-        statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
-          `金額等於${institution} ${month} 月帳單的${figure === "total" ? "應繳總額" : "最低應繳金額"}${preview ? "（預覽帳單）" : ""}`,
+        descriptionWords: "依銀行提供的交易文字判定",
+        statementFigure: (institution: string | null, month: number, figure: StatementFigureName, preview: boolean) =>
+          `金額等於${institution === null ? `一張 ${month} 月信用卡帳單` : `${institution} ${month} 月帳單`}的${figure === "total" ? "應繳總額" : "最低應繳金額"}${preview ? "（預覽帳單）" : ""}`,
         account: (institution: string | null, mask: string | null) =>
-          [`${institution ?? ""}帳戶`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
-        accountNumber: (account: string) => `摘要中的帳號是你的${account}`,
-        accountNumberCounterpart: (account: string) => `你的${beforeText(account)}有一筆交易，摘要寫著這個帳戶的帳號`,
+          institution === null && mask === null ? "另一個帳戶"
+            : [`${institution ?? ""}帳戶`, mask === null ? null : `****${mask}`].filter(Boolean).join(" "),
+        accountNumber: (account: string) => `說明中的帳號是你的${account}`,
+        accountNumberCounterpart: (account: string) => `你的${beforeText(account)}有一筆交易，說明寫著這個帳戶的帳號`,
         transferLink: (account: string, origin: CashFlowTransferLinkOrigin["kind"]) =>
-          `與${beforeText(account)}的轉帳配對（${{ evidence: "自動配對", confirmed: "你確認的", manual: "你手動配對的" }[origin]}）`,
+          `與${beforeText(account)}的轉帳配對（${{ evidence: "自動配對", confirmed: "已由你確認", manual: "手動配對" }[origin]}）`,
         investmentFunding: { outflow: "與投資帳戶記錄的入金相符", inflow: "與投資帳戶記錄的出金相符" },
         causes: {
           "loan-repayment": "與貸款帳戶記錄的還款相符",
-          "loan-event": "貸款帳戶的紀錄標明了這筆是什麼",
+          "loan-event": "貸款帳戶的紀錄已註明這筆交易的性質",
           unrecorded: "沒有留下判定這個類型的依據",
           "investment-account": "投資帳戶內的資金進出，已在出入金的帳戶計算",
-          "manual-transfer": "你記為帳戶之間的轉帳",
+          "manual-transfer": "你記成自己帳戶之間的轉帳",
           "kind-undecided": "來源資料不足以判定交易類型",
           "kind-against-direction": "交易類型與金額的進出方向不符",
           "unproven-refund": "卡片入帳沒有寫明是退款，也找不到對應的消費",
