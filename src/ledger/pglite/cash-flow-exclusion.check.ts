@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { readPGliteCashFlow, type CashFlowAccount, type CashFlowExclusion } from "./cash-flow.ts";
+import { readPGliteCashFlow, type CashFlowAccount, type CashFlowExclusion, type CashFlowReport } from "./cash-flow.ts";
+import { applyManual, createManualAsset } from "./financial-pages.fixtures.ts";
+import { refreshPGliteCurrentProjectionInTransaction } from "./projection.ts";
 import { readCashFlowSearchMatches } from "./cash-flow-search.ts";
 import { applyPgliteCashFlowTransferSchema } from "./cash-flow-transfer.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
@@ -181,5 +183,166 @@ test("every row a total leaves out names why in its details, and a counted row n
       .map((id) => withoutAccountIds(found.find((row) => row.transactionId === id)?.details.exclusion));
     assert.deepEqual(searched, [statementTotal, statementMinimum, previewMinimum, naming, counterpart, opaqueOut, opaqueIn].map(exclusionOf),
       "a search row names the same evidence as the period's row");
+  });
+});
+
+test("a Kind that leaves a row out names its own evidence on a confirmed link, and the counted side it pairs with names the link (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    const exchange = await fixture.addTransaction({ amount: "3000", direction: "outflow", date: "2026-10-06", description: "手機換匯 · USD", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const received = await fixture.addTransaction({ amount: "3000", direction: "inflow", date: "2026-10-07", description: "網銀存入", account: SINOPAC_ACCOUNT, accountStream: SINOPAC_DEPOSIT });
+    await confirmTransfer(fixture, exchange, received);
+    const report = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const exclusionOf = (id: string) => withoutAccountIds(report.transactions.find((row) => row.transactionId === id)?.details.exclusion);
+    assert.deepEqual(exclusionOf(exchange), { cause: "kind", evidence: { basis: "bank-label", label: "手機換匯" } }, "the Kind decided first");
+    assert.deepEqual(exclusionOf(received), { cause: "transfer-link", origin: "confirmed", counterpart: deposit("fubon", "1234") });
+  });
+});
+
+test("an unresolved row says whether its Kind decides neither direction or contradicts its own (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    const noKind = await fixture.addTransaction({ amount: "600", direction: "inflow", date: "2026-10-08", description: "跨行提款", account: "cathay-twd", accountStream: CATHAY_DEPOSIT });
+    const inboundFee = await fixture.addTransaction({ amount: "15", direction: "inflow", date: "2026-10-08", description: "跨行手續費", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const report = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const rowOf = (id: string) => report.transactions.find((row) => row.transactionId === id);
+    assert.deepEqual([rowOf(noKind)?.kind, rowOf(noKind)?.details.exclusion], [null, { cause: "kind-undecided" }],
+      "a Cathay withdrawal label on an inflow gives no Kind");
+    assert.deepEqual([rowOf(inboundFee)?.kind?.code, rowOf(inboundFee)?.details.exclusion], ["fee.bank", { cause: "kind-against-direction" }],
+      "a fee counts only as an outflow");
+  });
+});
+
+/** Point a row's stored Kind evidence at something the ledger does not hold. */
+async function rewriteEvidenceValue(fixture: SpendingCategoryFixture, transactionId: string, sourceValue: string) {
+  await fixture.store.query(
+    `UPDATE enrichment_run_outputs output SET source_value_text = $2
+       FROM current_transaction_enrichment enrichment
+      WHERE enrichment.transaction_id = $1 AND enrichment.field_name = 'kind' AND output.assertion_id = enrichment.assertion_id`,
+    [idBytes(transactionId), sourceValue],
+  );
+}
+
+const idBytes = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
+
+test("evidence naming a Statement, a Preview statement or an account the ledger no longer holds reads as unrecorded (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    await addCardStatement(fixture, { issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
+    await addPreviewStatement(fixture);
+    const statement = await fixture.addTransaction({ amount: "12345", direction: "outflow", date: "2026-10-03", description: "網銀轉帳", account: "cathay-twd", accountStream: CATHAY_DEPOSIT });
+    const preview = await fixture.addTransaction({ amount: "432", direction: "outflow", date: "2026-10-05", description: "網銀支出 · 備註", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const counterpart = await fixture.addTransaction({ amount: "5000", direction: "inflow", date: "2026-10-12", description: "網銀存入", account: SINOPAC_ACCOUNT, accountStream: SINOPAC_DEPOSIT });
+    const naming = await fixture.addTransaction({ amount: "5000", direction: "outflow", date: "2026-10-10", description: `網銀支出 · ${SINOPAC_ACCOUNT}`, account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const before = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const previewValue = (await fixture.store.query<{ source_value_text: string }>(
+      `SELECT output.source_value_text FROM enrichment_run_outputs output
+         JOIN current_transaction_enrichment enrichment ON output.assertion_id = enrichment.assertion_id
+        WHERE enrichment.transaction_id = $1 AND enrichment.field_name = 'kind'`, [idBytes(preview)])).rows[0]!.source_value_text;
+    await rewriteEvidenceValue(fixture, statement, randomUUID());
+    await rewriteEvidenceValue(fixture, preview, `${previewValue.split("/")[0]}/1999-01`);
+    await rewriteEvidenceValue(fixture, naming, randomUUID());
+    await rewriteEvidenceValue(fixture, counterpart, randomUUID());
+    const report = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const basisOf = (read: CashFlowReport, id: string) => {
+      const exclusion = read.transactions.find((row) => row.transactionId === id)?.details.exclusion;
+      return exclusion?.cause === "kind" ? exclusion.evidence.basis : exclusion?.cause;
+    };
+    const ids = [statement, preview, naming, counterpart];
+    assert.deepEqual(ids.map((id) => basisOf(before, id)), ["statement-figure", "statement-figure", "account-number", "account-number-counterpart"]);
+    assert.deepEqual(ids.map((id) => basisOf(report, id)), ["unrecorded", "unrecorded", "unrecorded", "unrecorded"]);
+  });
+});
+
+const FUBON_LOAN = { namespace: "fubon", stream: "loan", accountType: "loan" } as const;
+
+/** A loan repayment relation that names a deposit debit and a loan row, refreshed as its resolver commits it. */
+async function relateLoanRepayment(fixture: SpendingCategoryFixture, depositId: string, loanId: string) {
+  await fixture.store.transaction(async (transaction) => {
+    const latest = (await transaction.query<{ commit_id: Uint8Array; commit_sequence: number }>(
+      "SELECT commit_id, commit_sequence FROM canonical_commits ORDER BY commit_sequence DESC LIMIT 1")).rows[0]!;
+    const [relationId, resolutionId] = [idBytes(randomUUID()), idBytes(randomUUID())];
+    await transaction.query(
+      `INSERT INTO loan_repayment_resolution_runs(resolution_id, resolution_key, source_connection_id, resolver_version, coverage_state, outcome, observed_at, commit_id)
+       SELECT $1, 'fixture-resolution', account.source_connection_id, 'fixture', 'complete', 'changed', '2026-10-22T00:00:00Z', $2
+         FROM financial_transactions financial JOIN financial_accounts account ON account.account_id = financial.account_id
+        WHERE financial.transaction_id = $3`,
+      [resolutionId, latest.commit_id, idBytes(depositId)]);
+    await transaction.query(
+      `INSERT INTO transaction_relations(relation_id, account_id, source_connection_id, identity_epoch_id, commit_id, relation_key, relation_kind,
+         from_account_id, to_account_id, from_source_record_key, to_source_record_key, from_transaction_id, to_transaction_id,
+         from_direction, to_direction, evidence_source_record_key, evidence_relation_id, evidence_contract_version)
+       SELECT $1, deposit.account_id, account.source_connection_id, account.identity_epoch_id, $2, 'fixture-relation', 'transfer_counterpart',
+              deposit.account_id, loan.account_id, 'deposit', 'loan', deposit.transaction_id, loan.transaction_id,
+              'outflow', 'inflow', 'deposit', 'fixture', 'fixture'
+         FROM financial_transactions deposit
+         JOIN financial_accounts account ON account.account_id = deposit.account_id
+         JOIN financial_transactions loan ON loan.transaction_id = $4
+        WHERE deposit.transaction_id = $3`,
+      [relationId, latest.commit_id, idBytes(depositId), idBytes(loanId)]);
+    await transaction.query(
+      `INSERT INTO loan_repayment_relation_events(event_id, resolution_id, relation_id, event_kind, support_kind, support_key, evidence_json, commit_id)
+       VALUES ($1, $2, $3, 'observed', 'verified-repayment-destination', 'fixture', '{}', $4)`,
+      [idBytes(randomUUID()), resolutionId, relationId, latest.commit_id]);
+    await refreshPGliteCurrentProjectionInTransaction(transaction, {
+      commitId: latest.commit_id, cutoffSequence: Number(latest.commit_sequence), transactionIds: [idBytes(depositId)],
+    });
+  });
+}
+
+/** An investment funding relation that names a deposit outflow as the cash an investment account received. */
+async function relateInvestmentFunding(fixture: SpendingCategoryFixture, depositId: string, investmentRowId: string) {
+  await fixture.store.transaction(async (transaction) => {
+    const latest = (await transaction.query<{ commit_id: Uint8Array; commit_sequence: number }>(
+      "SELECT commit_id, commit_sequence FROM canonical_commits ORDER BY commit_sequence DESC LIMIT 1")).rows[0]!;
+    const relationId = idBytes(randomUUID());
+    await transaction.query(
+      `INSERT INTO investment_funding_relations(relation_id, relation_key, settlement_group_key, investment_account_id, funding_account_id,
+         funding_transaction_id, funding_source_record_id, settlement_effective_on, settlement_model, coefficient, scale, currency, direction,
+         source_linkage_key, evidence_contract_version, created_commit_id)
+       SELECT $1, 'fixture-funding', 'fixture-group', investment.account_id, deposit.account_id, deposit.transaction_id, revision.source_record_id,
+              revision.effective_on, 'single-transaction', revision.amount_coefficient, revision.amount_scale, revision.currency, 'outflow',
+              'fixture', 'fixture', $2
+         FROM financial_transactions deposit
+         JOIN current_transactions current_row ON current_row.transaction_id = deposit.transaction_id
+         JOIN transaction_revisions revision ON revision.revision_id = current_row.revision_id
+         JOIN financial_transactions investment ON investment.transaction_id = $4
+        WHERE deposit.transaction_id = $3`,
+      [relationId, latest.commit_id, idBytes(depositId), idBytes(investmentRowId)]);
+    await transaction.query(
+      `INSERT INTO investment_funding_relation_events(event_id, relation_id, event_kind, reason, commit_id, recorded_at_utc_us)
+       VALUES ($1, $2, 'observed', 'fixture', $3, 1)`,
+      [idBytes(randomUUID()), relationId, latest.commit_id]);
+    await refreshPGliteCurrentProjectionInTransaction(transaction, {
+      commitId: latest.commit_id, cutoffSequence: Number(latest.commit_sequence), transactionIds: [idBytes(depositId)],
+    });
+  });
+}
+
+test("a Manual Account transfer, unvalued MAX income, a loan event and loan and investment relations each name why (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    const loanInterest = await fixture.addTransaction({ amount: "800", direction: "inflow", date: "2026-10-21", account: "mortgage", accountStream: FUBON_LOAN, event: { loan: "interest" } });
+    const loanPayment = await fixture.addTransaction({ amount: "9000", direction: "inflow", date: "2026-10-21", account: "mortgage", accountStream: FUBON_LOAN, event: { loan: "payment" } });
+    const repayment = await fixture.addTransaction({ amount: "800", direction: "outflow", date: "2026-10-21", description: "扣繳利息", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const buy = await fixture.addTransaction({ amount: "4000", direction: "outflow", date: "2026-10-22", account: "exchange", accountStream: MAICOIN, event: { investment: "buy" } });
+    const funding = await fixture.addTransaction({ amount: "4000", direction: "outflow", date: "2026-10-22", description: "網銀支出 · 備註", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+    const reward = await fixture.addTransaction({
+      amount: "0", direction: "inflow", date: "2026-10-23", account: "max", accountStream: MAICOIN,
+      event: { investment: "corporate_action_in", coin: "USDT", quantity: "3", rowType: "reward", valueTwd: null },
+    });
+    await relateLoanRepayment(fixture, repayment, loanInterest);
+    await relateInvestmentFunding(fixture, funding, buy);
+    const { assetId: wallet } = await applyManual(fixture.store, createManualAsset("cash", "Wallet", "TWD", "2026-10-01", "500", "counted"));
+    const { assetId: jar } = await applyManual(fixture.store, createManualAsset("cash", "Jar", "TWD", "2026-10-01", "100", "counted"));
+    await applyManual(fixture.store, { kind: "addTransaction", accountId: wallet!, transaction: {
+      kind: "transfer", direction: "out", counterpartAccountId: jar, occurredOn: "2026-10-08", amount: "1000", note: null,
+    } });
+
+    const report = await readPGliteCashFlow(fixture.store, OCTOBER);
+    const exclusionOf = (id: string) => report.transactions.find((row) => row.transactionId === id)?.details.exclusion;
+    assert.deepEqual(exclusionOf(loanPayment), { cause: "kind", evidence: { basis: "loan-event" } });
+    assert.deepEqual(exclusionOf(repayment), { cause: "kind", evidence: { basis: "loan-repayment" } });
+    assert.deepEqual(exclusionOf(funding), { cause: "kind", evidence: { basis: "investment-funding", direction: "outflow" } });
+    assert.deepEqual(exclusionOf(reward), { cause: "income-unvalued" });
+    const manual = report.transactions.filter((row) => row.source === "manual");
+    assert.ok(manual.length > 0, "the manual transfer is read");
+    assert.deepEqual(manual.map((row) => row.details.exclusion), manual.map(() => ({ cause: "manual-transfer" })));
   });
 });
