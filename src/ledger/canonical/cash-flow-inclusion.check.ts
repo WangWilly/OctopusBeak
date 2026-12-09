@@ -85,6 +85,9 @@ test("a Kind read from direction, or the bank rule's purchase or receipt, is a f
   // Keywords such as 跨行 assign these, and they also match a move between the person's own accounts.
   assert.deepEqual(canonicalCashFlowKind("transfer.external", "bank-rule"), { code: "transfer.external", basis: "weak" });
   assert.deepEqual(canonicalCashFlowKind("transfer", "bank-rule"), { code: "transfer", basis: "weak" });
+  // A bill label also covers a card bill paid the same way (ADR 0173); a source's own bill code still decides.
+  assert.deepEqual(canonicalCashFlowKind("payment.bill", "bank-rule"), { code: "payment.bill", basis: "weak" });
+  assert.deepEqual(canonicalCashFlowKind("payment.bill", "explicit-source-field"), { code: "payment.bill", basis: "evidence" });
   assert.equal(canonicalCashFlowKind(null, null), null);
 });
 

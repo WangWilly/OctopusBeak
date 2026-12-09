@@ -115,6 +115,15 @@ const TAXONOMY_SEED_MIGRATIONS = [{
       ('transaction-taxonomy', 'v1', 'credit-card/direction-enrichment', 'v1', 'derived', 'kind', 'interest.charged', '["bank-rule"]'),
       ('transaction-taxonomy', 'v1', 'credit-card/direction-enrichment', 'v1', 'derived', 'kind', 'fee.card', '["bank-rule"]')
     ON CONFLICT DO NOTHING;`,
+}, {
+  // ADR 0173: Fubon's and HNCB's transfer and bill labels.
+  id: "taxonomy-bank-label-kinds-v1",
+  sql: `INSERT INTO taxonomy_producer_compatibility(
+      taxonomy_id, taxonomy_version, producer_id, producer_version, origin, field_name, output_code, evidence_kinds_json
+    ) VALUES
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'transfer', '["bank-rule"]'),
+      ('transaction-taxonomy', 'v1', 'bank/deposit-kind-enrichment', 'v4', 'derived', 'kind', 'payment.bill', '["bank-rule"]')
+    ON CONFLICT DO NOTHING;`,
 }] as const;
 
 export function applyPgliteTaxonomySeed(store: PGliteStore): Promise<void> {

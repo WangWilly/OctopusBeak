@@ -653,6 +653,17 @@ const BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibilit
     ],
   }));
 
+// Fubon's and HNCB's transfer and bill labels (ADR 0173). Added outputs, so v4's published rows stay as they were.
+const BANK_LABEL_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
+  (["transfer", "payment.bill"] as const).map((outputCode) => ({
+    producerId: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_ID,
+    producerVersion: BANK_TRANSACTION_KIND_ENRICHMENT_PRODUCER_VERSION,
+    origin: "derived" as const,
+    field: "kind" as const,
+    outputCode,
+    evidenceKinds: ["bank-rule"],
+  }));
+
 const CATHAY_BANK_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
   BANK_TRANSACTION_KIND_OUTPUT_CODES.filter(
     (outputCode) =>
@@ -847,6 +858,7 @@ const PRODUCER_COMPATIBILITY = [
   ...CATHAY_DERIVED_COMPATIBILITY,
   ...CREDIT_CARD_DIRECTION_DERIVED_COMPATIBILITY,
   ...BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY,
+  ...BANK_LABEL_KIND_DERIVED_COMPATIBILITY,
   ...CATHAY_BANK_KIND_DERIVED_COMPATIBILITY,
   ...CATHAY_LEDGER_LABEL_DERIVED_COMPATIBILITY,
   ...EINVOICE_ITEM_CATEGORY_DERIVED_COMPATIBILITY,
