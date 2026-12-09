@@ -194,7 +194,8 @@ function transferPanel(report: Pick<CashFlowReport, "transactions" | "transfers"
   const candidates = report.transfers.candidates.flatMap((candidate) => {
     const sides = both(candidate);
     if (!sides) return [];
-    const own = (entry: CashFlowTransferSide) => ({ kind: entry.kind, cashFlow: entry.ownCashFlow });
+    const own = (entry: CashFlowTransferSide) =>
+      ({ kind: entry.kind, cashFlow: entry.ownCashFlow, direction: entry.direction, stream: entry.details.account.stream });
     return [{
       pairId: transferLinkId(candidate),
       outflow: sides.outflow,

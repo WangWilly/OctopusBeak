@@ -16,6 +16,8 @@ import {
   linkedCashFlow,
   pairCashFlowTransfers,
   type CashFlowTransferPairing,
+  type CashFlowTransferTime,
+  type LinkedSide,
   type StoredCashFlowTransferLink,
 } from "../canonical/cash-flow-transfer.ts";
 import {
@@ -33,7 +35,7 @@ import { carriesCurrencyExchangeLabel } from "../canonical/transaction-kind-clas
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { readMaicoinCashFlowIncome } from "./maicoin-cash-flow-income.ts";
 import { currentTransactionIdsByFinancialDate, querySpendingReport } from "./spending-facts.ts";
-import { byChunk, bytes, idString, ISO_DATE, pgliteQuery, rows, type PGliteSpendingReader } from "./spending-sql.ts";
+import { byChunk, idString, ISO_DATE, type PGliteSpendingReader } from "./spending-sql.ts";
 
 /**
  * The Cash flow inclusion query (PRD #456, issue #457): every canonical and
@@ -234,6 +236,35 @@ export function reportedTime(local: string | null, precision: string | null, ori
   return /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/u.exec(local)?.[1] ?? null;
 }
 
+/**
+ * A row's reported time: `shown` is the list's `HH:mm`, and `at` the same
+ * instant as pairing compares it (ADR 0170). A time the list does not show
+ * has nothing to compare either.
+ */
+type RowTime = Readonly<{ shown: string | null; at: CashFlowTransferTime }>;
+
+const NO_TIME: RowTime = Object.freeze({ shown: null, at: null });
+
+/** Each current revision's reported time on the row's financial `date`, by transaction id. */
+async function rowTimes(
+  reader: PGliteSpendingReader,
+  transactions: readonly Readonly<{ transaction: CanonicalSpendingTransaction; date: string }>[],
+): Promise<ReadonlyMap<string, RowTime>> {
+  const rowOf = new Map(transactions.map((entry) => [entry.transaction.revisionId, entry]));
+  const found = await byChunk<{ revision_id: unknown; local: unknown; precision: unknown; origin: unknown; utc: unknown }>(reader, [...rowOf.keys()], (placeholders) =>
+    `SELECT revision_id, transaction_date_time_local AS local, time_precision AS precision, time_origin AS origin,
+            utc_instant_utc_us::text AS utc
+       FROM transaction_revisions WHERE revision_id IN (${placeholders})`);
+  const times = new Map<string, RowTime>();
+  for (const row of found) {
+    const entry = rowOf.get(idString(row.revision_id, "Transaction revision"));
+    if (!entry) continue;
+    const shown = reportedTime(String(row.local), String(row.precision), String(row.origin), entry.date);
+    times.set(entry.transaction.transactionId, shown === null ? NO_TIME : { shown, at: { utcMicros: BigInt(String(row.utc)) } });
+  }
+  return times;
+}
+
 export function lastFour(accountNumber: string | null): string | null {
   const digits = (accountNumber ?? "").replace(/\D/gu, "");
   return digits.length >= 4 ? digits.slice(-4) : null;
@@ -247,10 +278,9 @@ type CanonicalFacts = Readonly<{
   linkEventId: string | null;
   /** Whether Spending lists the row's purchase id as a purchase record, so a category written here shows there. */
   spendingPurchase: boolean;
-  time: Readonly<{ local: string; precision: string; origin: string }> | null;
 }>;
 
-/** The counterparty display, note and source time of each current transaction revision. */
+/** The counterparty display and note of each current transaction revision. */
 async function canonicalFacts(
   reader: PGliteSpendingReader,
   knowledgeAt: number,
@@ -274,19 +304,6 @@ async function canonicalFacts(
   const linkOf = new Map(links.filter((row) => row.invoice_state === "active")
     .map((row) => [idString(row.transaction_id, "Linked transaction"), idString(row.confirmed_event_id, "Spending link")]));
   const purchases = await spendingPurchaseIds(reader, knowledgeAt, transactions, new Set(linkOf.keys()));
-  const revisionOf = new Map(transactions.map((transaction) => [transaction.revisionId, transaction.transactionId]));
-  const times = new Map<string, { local: string; precision: string; origin: string }>();
-  const revisionIds = [...revisionOf.keys()];
-  for (let start = 0; start < revisionIds.length; start += 2_048) {
-    const chunk = revisionIds.slice(start, start + 2_048);
-    for (const row of rows(await pgliteQuery<{ revision_id: unknown; local: unknown; precision: unknown; origin: unknown }>(reader,
-      `SELECT revision_id, transaction_date_time_local AS local, time_precision AS precision, time_origin AS origin
-         FROM transaction_revisions WHERE revision_id IN (${chunk.map(() => "?").join(",")})`,
-      chunk.map((id) => bytes(id, "Transaction revision"))))) {
-      const transactionId = revisionOf.get(idString(row.revision_id, "Transaction revision"));
-      if (transactionId) times.set(transactionId, { local: String(row.local), precision: String(row.precision), origin: String(row.origin) });
-    }
-  }
   const text = (found: readonly { transaction_id: unknown; value_text: unknown }[]) => new Map(found
     .filter((row) => typeof row.value_text === "string" && row.value_text.trim() !== "")
     .map((row) => [idString(row.transaction_id, "Transaction"), (row.value_text as string).trim()]));
@@ -298,7 +315,6 @@ async function canonicalFacts(
     userNote: userNotes.has(id) && noteOf.has(id),
     linkEventId: linkOf.get(id) ?? null,
     spendingPurchase: purchases.has(id),
-    time: times.get(id) ?? null,
   }]));
 }
 
@@ -327,12 +343,12 @@ function categorizable(kind: string | null): boolean {
   return kind !== null && isCategoryApplicable("dining", kind);
 }
 
-function canonicalDetails(transaction: CanonicalSpendingTransaction, date: string, facts: CanonicalFacts | undefined): CashFlowTransactionDetails {
+function canonicalDetails(transaction: CanonicalSpendingTransaction, time: RowTime, facts: CanonicalFacts | undefined): CashFlowTransactionDetails {
   return {
     description: transaction.description?.trim() || null,
     counterparty: facts?.counterparty ?? null,
     note: facts?.note ?? null,
-    time: facts?.time ? reportedTime(facts.time.local, facts.time.precision, facts.time.origin, date) : null,
+    time: time.shown,
     account: {
       id: transaction.accountId,
       source: "canonical",
@@ -363,8 +379,15 @@ function rowCategorization(categorization: CanonicalSpendingCategorization): Cas
   return { mode: "absent" };
 }
 
-/** A canonical row, the effective date the period filter reads, and the fact row its list details come from. */
-type DatedCashFlowTransaction = CashFlowTransaction & Readonly<{ exchangeLabel: boolean; effectiveOn: string; spending: CanonicalSpendingTransaction }>;
+/** A canonical row, the effective date the period filter reads, its reported time, and the fact row its list details come from. */
+type DatedCashFlowTransaction = CashFlowTransaction & Readonly<{
+  exchangeLabel: boolean;
+  effectiveOn: string;
+  time: RowTime;
+  spending: CanonicalSpendingTransaction;
+}>;
+
+const linkedSide = (side: DatedCashFlowTransaction): LinkedSide => ({ ...side, stream: side.spending.stream });
 
 async function canonicalTransactions(
   reader: PGliteSpendingReader,
@@ -396,6 +419,8 @@ async function canonicalTransactions(
     ? new Map<string, CanonicalSpendingTransaction>()
     : new Map((await querySpendingReport(reader, "current", knowledgeAt, null, { transactionIds: originalIds }))
       .transactions.map((original) => [original.transactionId, original]));
+  const dateOf = (transaction: CanonicalSpendingTransaction) => transaction.consumeDate ?? transaction.effectiveOn;
+  const timeOf = await rowTimes(reader, included.map(({ transaction }) => ({ transaction, date: dateOf(transaction) })));
   return included.map(({ transaction, flowDirection, amount: booked, evidence, rule }) => {
     const income = incomeOf.get(transaction.transactionId);
     const amount = income?.value ?? booked;
@@ -407,11 +432,12 @@ async function canonicalTransactions(
     const inherited = originalId === undefined ? null : inheritedShares(originals.get(originalId), amount);
     return {
       effectiveOn: transaction.effectiveOn,
+      time: timeOf.get(transaction.transactionId) ?? NO_TIME,
       spending: transaction,
       transactionId: transaction.transactionId,
       source: "canonical" as const,
       accountId: transaction.accountId,
-      date: transaction.consumeDate ?? transaction.effectiveOn,
+      date: dateOf(transaction),
       amount,
       direction: flowDirection,
       kind: canonicalCashFlowKind(transaction.kind, evidence),
@@ -546,7 +572,9 @@ async function canonicalTransactionsById(reader: PGliteSpendingReader, knowledge
  * date, `date`, so the counterparts load by that date too. Whether a row is
  * linked by evidence depends on its counterparts' counterparts, so rows two
  * windows beyond the focus are read, and so is the far side of every stored
- * link.
+ * link. A link by reported time can hang on a longer chain of competing
+ * pairs; this read does not follow it, which can only change which pair at
+ * the edge shows as one transfer, never a total.
  */
 export async function readPGliteCashFlowTransfers(
   reader: PGliteSpendingReader,
@@ -570,7 +598,9 @@ export async function readPGliteCashFlowTransfers(
   const farSides = [...new Set(stored.flatMap((link) => [link.outflowTransactionId, link.inflowTransactionId]))].filter((id) => !sides.has(id));
   for (const side of await canonicalTransactionsById(reader, knowledgeAt, farSides)) sides.set(side.transactionId, side);
   const history = await transferHistory(reader, [...sides.keys()]);
-  const pairingSides = [...sides.values()].map((side) => ({ ...side, institutionKey: side.spending.institutionKey, stream: side.spending.stream }));
+  const pairingSides = [...sides.values()].map((side) => ({
+    ...side, institutionKey: side.spending.institutionKey, stream: side.spending.stream, reportedAt: side.time.at,
+  }));
   return { sides, focus, pairing: pairCashFlowTransfers(pairingSides, stored, history), history };
 }
 
@@ -608,11 +638,11 @@ export async function readPGliteCashFlowSearchRows(
   }
   const focus = [...sides.values()].filter((side) => wanted.has(side.transactionId));
   const factsOf = await canonicalFacts(reader, knowledgeAt, focus.map((side) => side.spending));
-  const canonical = focus.map(({ effectiveOn, spending, ...side }): CashFlowSearchRow => {
-    const details = canonicalDetails(spending, side.date, factsOf.get(side.transactionId));
+  const canonical = focus.map(({ effectiveOn, spending, time, ...side }): CashFlowSearchRow => {
+    const details = canonicalDetails(spending, time, factsOf.get(side.transactionId));
     const link = linkOf.get(side.transactionId);
     const counterpart = link ? sides.get(link.counterpart) : undefined;
-    const linked = counterpart ? linkedCashFlow(side, counterpart) : null;
+    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
     return {
       ...side,
       details,
@@ -629,7 +659,7 @@ export async function readPGliteCashFlowSearchRows(
 /**
  * Classify every transaction dated from `startDate` through `endDate`, both
  * inclusive. `details: false` is for a caller that reads only the totals: the
- * rows then carry no counterparty, note, time or Spending purchase facts.
+ * rows then carry no counterparty, note or Spending purchase facts.
  */
 export async function readPGliteCashFlow(
   reader: PGliteSpendingReader,
@@ -659,12 +689,12 @@ export async function readPGliteCashFlow(
   const factsOf = options.details === false
     ? new Map<string, CanonicalFacts>()
     : await canonicalFacts(reader, knowledgeAt, [...focus, ...farSides].map((side) => side.spending));
-  const listRow = ({ effectiveOn: _effectiveOn, spending, ...side }: DatedCashFlowTransaction): CashFlowReportTransaction => {
-    const details = canonicalDetails(spending, side.date, factsOf.get(side.transactionId));
+  const listRow = ({ effectiveOn: _effectiveOn, spending, time, ...side }: DatedCashFlowTransaction): CashFlowReportTransaction => {
+    const details = canonicalDetails(spending, time, factsOf.get(side.transactionId));
     const link = linkOf.get(side.transactionId);
     if (!link) return { ...side, details, transferLinkId: null };
     const counterpart = sides.get(link.counterpart);
-    const linked = counterpart ? linkedCashFlow(side, counterpart) : null;
+    const linked = counterpart ? linkedCashFlow({ ...side, stream: spending.stream }, linkedSide(counterpart)) : null;
     return { ...side, details, cashFlow: linked?.cashFlow ?? side.cashFlow, transferLinkId: linked?.paired ? link.linkId : null };
   };
   const canonical = focus.map(listRow);
