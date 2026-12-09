@@ -20,6 +20,9 @@ import {
 import { accountNumberComparisonKey, memoAccountReference } from "../canonical/memo-account-reference.ts";
 import { dayGap } from "../canonical/cash-flow-transfer-rules.ts";
 import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-source-precedence.ts";
+import { parseExactDecimalLexeme } from "../canonical/exact-decimal-lexeme.ts";
+import { amountKey } from "./preview-core.ts";
+import { readPreviewStatementFigures } from "./preview-credit.ts";
 
 export type PGliteCanonicalProjectionContext = Readonly<{
   commitId: Uint8Array;
@@ -866,6 +869,8 @@ function accountEvent(row: Row): PGliteAccountEvent | null {
   return null;
 }
 
+const DEPOSIT_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "foreign-currency-deposit"]);
+
 function exactAmountKey(coefficient: string, scale: number): string {
   let digits = coefficient;
   let normalizedScale = scale;
@@ -876,13 +881,78 @@ function exactAmountKey(coefficient: string, scale: number): string {
   return `${BigInt(digits).toString()}:${normalizedScale}`;
 }
 
+/** The exact-amount key of a decimal lexeme such as a Preview amount, comparable with `exactAmountKey`. */
+function decimalAmountKey(lexeme: string): string {
+  const { coefficient, scale } = parseExactDecimalLexeme(amountKey(lexeme));
+  return exactAmountKey(coefficient.toString(), scale);
+}
+
 /** One amount a card Statement asks for, and the window in which a deposit outflow equal to it pays that Statement. */
-type StatementFigure = CreditCardStatementFigureMatch & Readonly<{
-  issueDate: string;
+type StatementFigure = Readonly<{
+  match: CreditCardStatementFigureMatch;
+  from: string;
   dueDate: string;
   currency: string;
   amount: string;
 }>;
+
+/**
+ * Every Statement figure a deposit outflow may pay (ADR 0171): the total and
+ * minimum of each Credit Card Billing Statement's latest revision, from its
+ * issue date, and the figures of each visible Preview card statement, from its
+ * closing date or cycle end. They form one candidate set. A minimum equal to
+ * its own total is that one candidate, not a second.
+ */
+async function readStatementFigures(transaction: PGliteTransaction): Promise<StatementFigure[]> {
+  const statementRows = await query<Row>(
+    transaction,
+    `SELECT statement.statement_id, revision.statement_revision_id,
+            revision.issue_date, revision.due_date, revision.currency,
+            revision.balance_coefficient, revision.balance_scale,
+            revision.minimum_coefficient, revision.minimum_scale
+       FROM canonical_credit_card_statements statement
+       JOIN canonical_credit_card_statement_revisions revision
+         ON revision.statement_id = statement.statement_id
+      WHERE revision.revision_number = (
+        SELECT MAX(latest.revision_number)
+          FROM canonical_credit_card_statement_revisions latest
+         WHERE latest.statement_id = revision.statement_id
+      )`,
+  );
+  const canonical = statementRows.flatMap((row): StatementFigure[] => {
+    const revisionId = idText(row.statement_revision_id, "Credit-card statement revision");
+    const window = { from: String(row.issue_date), dueDate: String(row.due_date), currency: String(row.currency) };
+    const total = exactAmountKey(String(row.balance_coefficient), Number(row.balance_scale));
+    const minimum = row.minimum_coefficient == null
+      ? null
+      : exactAmountKey(String(row.minimum_coefficient), Number(row.minimum_scale));
+    return [
+      { ...window, match: { origin: "canonical", revisionId, figure: "total" }, amount: total },
+      ...(minimum === null || minimum === total ? [] : [{ ...window, match: { origin: "canonical" as const, revisionId, figure: "minimum" as const }, amount: minimum }]),
+    ];
+  });
+  const preview = (await readPreviewStatementFigures(transaction)).map((figure): StatementFigure => ({
+    match: { origin: "preview", previewAccountId: figure.previewAccountId, statementKey: figure.statementKey, figure: figure.figure },
+    from: figure.from,
+    dueDate: figure.dueDate,
+    currency: figure.currency,
+    amount: decimalAmountKey(figure.amount),
+  }));
+  return [...canonical, ...preview];
+}
+
+/** Whether a row is a deposit outflow of a Statement figure's amount and currency, dated inside its window. */
+function paysFigure(
+  row: Pick<PGliteProjectionTransaction, "stream" | "direction" | "currency" | "effectiveOn" | "amountCoefficient" | "amountScale">,
+  figure: Omit<StatementFigure, "match">,
+): boolean {
+  return DEPOSIT_STREAMS.has(row.stream) &&
+    row.direction === "outflow" &&
+    figure.currency === row.currency &&
+    row.effectiveOn >= figure.from &&
+    row.effectiveOn <= figure.dueDate &&
+    figure.amount === exactAmountKey(row.amountCoefficient, row.amountScale);
+}
 
 async function relationMap(
   transaction: PGliteTransaction,
@@ -956,59 +1026,15 @@ async function relationMap(
   );
   for (const row of exactLoans)
     add(idText(row.transaction_id, "Loan repayment transaction"), { activeLoanRepayment: true });
-  const statementRows = await query<Row>(
-    transaction,
-    `SELECT statement.statement_id, revision.statement_revision_id,
-            revision.issue_date, revision.due_date, revision.currency,
-            revision.balance_coefficient, revision.balance_scale,
-            revision.minimum_coefficient, revision.minimum_scale
-       FROM canonical_credit_card_statements statement
-       JOIN canonical_credit_card_statement_revisions revision
-         ON revision.statement_id = statement.statement_id
-      WHERE revision.revision_number = (
-        SELECT MAX(latest.revision_number)
-          FROM canonical_credit_card_statement_revisions latest
-         WHERE latest.statement_id = revision.statement_id
-      )`,
-  );
-  // Every Statement's total and minimum form one candidate set. A minimum equal
-  // to its own total is that one candidate, not a second.
-  const figures = statementRows.flatMap((row): StatementFigure[] => {
-    const statement = {
-      revisionId: idText(row.statement_revision_id, "Credit-card statement revision"),
-      issueDate: String(row.issue_date),
-      dueDate: String(row.due_date),
-      currency: String(row.currency),
-    };
-    const total = exactAmountKey(String(row.balance_coefficient), Number(row.balance_scale));
-    const minimum = row.minimum_coefficient == null
-      ? null
-      : exactAmountKey(String(row.minimum_coefficient), Number(row.minimum_scale));
-    return [
-      { ...statement, figure: "total", amount: total },
-      ...(minimum === null || minimum === total ? [] : [{ ...statement, figure: "minimum" as const, amount: minimum }]),
-    ];
-  });
+  const figures = await readStatementFigures(transaction);
   for (const row of rows) {
-    if (row.stream !== "domestic-deposit" && row.stream !== "foreign-currency-deposit") continue;
-    if (row.direction !== "outflow") continue;
-    const amount = exactAmountKey(row.amountCoefficient, row.amountScale);
-    const matching = figures.filter((figure) =>
-      figure.currency === row.currency &&
-      row.effectiveOn >= figure.issueDate &&
-      row.effectiveOn <= figure.dueDate &&
-      figure.amount === amount,
-    );
-    if (matching.length === 1) {
-      const { revisionId, figure } = matching[0]!;
-      add(row.transactionId, { creditCardStatementFigure: { revisionId, figure } });
-    }
+    const matching = figures.filter((figure) => paysFigure(row, figure));
+    if (matching.length === 1) add(row.transactionId, { creditCardStatementFigure: matching[0]!.match });
   }
   return result;
 }
 
 const OWN_ACCOUNT_TRANSFER_WINDOW_DAYS = 3;
-const DEPOSIT_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "foreign-currency-deposit"]);
 
 /** A posted deposit row as the own-account number match reads it. */
 type DepositLeg = Readonly<{
@@ -1711,6 +1737,60 @@ export async function refreshPGliteCurrentProjectionInTransaction(
      ON CONFLICT (generation) DO UPDATE SET commit_id = EXCLUDED.commit_id`,
     [projectionContext.commitId],
   );
+}
+
+/** A Statement figure as a refresh reads it: its amount as a decimal lexeme, its currency and its window. */
+export type StatementFigureWindow = Readonly<{ from: string; dueDate: string; currency: string; amount: string }>;
+
+/**
+ * Re-derives the Kinds of the deposit outflows that the given Statement
+ * figures, added, changed or removed outside a canonical commit, could match or
+ * stop matching: the same amount and currency, dated inside the figure's window
+ * (ADR 0171). Like a Kind rederivation, the refresh is cut off at the latest
+ * commit, and it commits only when a Kind changes.
+ */
+export async function refreshPGliteStatementFigureKinds(
+  transaction: PGliteTransaction,
+  figures: readonly StatementFigureWindow[],
+): Promise<void> {
+  if (figures.length === 0) return;
+  const latest = await first<Row>(
+    transaction,
+    "SELECT commit_id, commit_sequence FROM canonical_commits ORDER BY commit_sequence DESC LIMIT 1",
+  );
+  const projected = await first<Row>(transaction, "SELECT 1 FROM active_projection_generation WHERE singleton_id = 1");
+  if (!latest || !projected) return;
+  const windows = figures.map((figure) => ({ ...figure, amount: decimalAmountKey(figure.amount) }));
+  const span = { from: windows.map((window) => window.from).sort()[0]!, to: windows.map((window) => window.dueDate).sort().at(-1)! };
+  const outflows = await query<Row>(
+    transaction,
+    `SELECT current_row.transaction_id, account.stream, revision.direction, revision.currency,
+            revision.effective_on, revision.amount_coefficient, revision.amount_scale
+       FROM current_transactions current_row
+       JOIN transaction_revisions revision ON revision.revision_id = current_row.revision_id
+       JOIN financial_transactions financial ON financial.transaction_id = current_row.transaction_id
+       JOIN financial_accounts account ON account.account_id = financial.account_id
+      WHERE account.stream IN ('domestic-deposit', 'foreign-currency-deposit')
+        AND revision.direction = 'outflow'
+        AND revision.effective_on BETWEEN ? AND ?`,
+    [span.from, span.to],
+  );
+  const affected = outflows
+    .filter((row) => windows.some((window) => paysFigure({
+      stream: String(row.stream),
+      direction: "outflow",
+      currency: String(row.currency),
+      effectiveOn: String(row.effective_on),
+      amountCoefficient: String(row.amount_coefficient),
+      amountScale: Number(row.amount_scale),
+    }, window)))
+    .map((row) => bytes(row.transaction_id, "Statement figure outflow"));
+  if (affected.length === 0) return;
+  await refreshPGliteCurrentProjectionInTransaction(transaction, {
+    commitId: bytes(latest.commit_id, "Latest commit"),
+    cutoffSequence: Number(latest.commit_sequence),
+    transactionIds: affected,
+  });
 }
 
 export function createPGliteCanonicalProjectionHook(): PGliteCanonicalProjectionHook {

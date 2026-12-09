@@ -192,6 +192,7 @@ export async function seedDesktopCdpFixture(
       await applyPgliteBaseline(database);
       await applyPgliteCaptureManifestSchema(store);
       await applyPgliteInvestmentStatementFactsSchema(store);
+      await applyPglitePreviewFinancialDataSchema(store);
       await commitCathay(store);
       await commitTdccSettlement(store, "013");
       await commitTdccSettlement(store, "812");

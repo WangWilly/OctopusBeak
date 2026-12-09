@@ -63,6 +63,12 @@ export const BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS = [
 export const OWN_ACCOUNT_NUMBER_EVIDENCE_KIND = "own-account-number" as const;
 export const OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND = "own-account-number-counterpart" as const;
 /**
+ * A visible Preview card statement's amount or minimum payment that a deposit
+ * outflow equals inside its closing-to-due window (ADR 0171). It establishes
+ * only payment.credit_card, and records that the evidence is Preview Financial Data.
+ */
+export const PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND = "preview-credit-card-statement-relation" as const;
+/**
  * Investment and loan sources record what each row is as a structured event:
  * an investment action or a loan event kind. This producer reads the Kind from
  * that event, never from description text (ADR 0138). Its routes cover only the
@@ -641,8 +647,9 @@ const BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibilit
     outputCode,
     evidenceKinds: [
       ...BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS,
-      // Stores installed before ADR 0171 keep this row without the two kinds: the table only takes inserts.
+      // Stores installed before ADR 0171 keep these rows without the added kinds: the table only takes inserts.
       ...(outputCode === "transfer.internal" ? [OWN_ACCOUNT_NUMBER_EVIDENCE_KIND, OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND] : []),
+      ...(outputCode === "payment.credit_card" ? [PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND] : []),
     ],
   }));
 
@@ -733,7 +740,7 @@ const CATHAY_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [
     origin: "derived",
     field: "kind",
     outputCode: "payment.credit_card",
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule"],
+    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule", PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND],
   },
   ...["food_and_groceries", "dining", "transportation"].map((code) => ({
     producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,

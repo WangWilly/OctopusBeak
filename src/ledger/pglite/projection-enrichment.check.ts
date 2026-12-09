@@ -42,6 +42,13 @@ import { readPGliteCashFlow } from "./cash-flow.ts";
 import { applyPgliteCashFlowTransferSchema } from "./cash-flow-transfer.ts";
 import { applyPgliteManualAssetsSchema } from "./manual-assets.ts";
 import { queryCurrentSpending } from "./purchase-report.ts";
+import {
+  applyPGlitePreviewVisibility,
+  createPGlitePreviewFinancialData,
+  NO_PREVIEW_VISIBILITY,
+  type PreviewVisibility,
+} from "./preview-financial-data.ts";
+import { previewCreditAccountId, type PreviewStatement } from "./preview-credit.ts";
 
 const token = (value: string): string => `sha256:${createHash("sha256").update(value).digest("base64url")}`;
 
@@ -668,6 +675,118 @@ test("an own-account transfer leaves Spending's purchases and Cash flow's outflo
     assert.equal(classOf(unrelated)?.class, "outflow");
     assert.deepEqual(classOf(outflow), { class: "not_counted", reason: "transfer" });
     assert.deepEqual(classOf(inflow), { class: "not_counted", reason: "transfer" });
+  } finally {
+    await fixture.close();
+  }
+});
+
+const PREVIEW_CARD = { sourceId: "hncb", institution: "hncb" } as const;
+const PREVIEW_CARD_VISIBLE: PreviewVisibility = { visible: [{ sourceId: "hncb", product: "credit_card" }] };
+const PREVIEW_CARD_STATEMENT = (key: string) => `${previewCreditAccountId("hncb", "card")}/${key}`;
+
+type PreviewStatementInput = Pick<PreviewStatement, "statementKey" | "dueDate" | "amount"> & Partial<PreviewStatement>;
+
+/** Write Preview card statements on one synthetic HNCB card account through the preview port. */
+async function writePreviewStatements(fixture: StatementFixture, ...statements: PreviewStatementInput[]) {
+  await createPGlitePreviewFinancialData(fixture.store).write({
+    ...PREVIEW_CARD,
+    product: "credit_card",
+    collection: {
+      collectedAt: "2026-10-01T00:00:00.000Z",
+      accounts: [{
+        sourceAccountKey: "card", displayLabel: "Preview card", currency: "TWD", creditLimit: null,
+        cards: [], balances: [], purchases: [],
+        statements: statements.map((statement) => ({
+          cycleStart: null, cycleEnd: null, closingDate: null, currency: "TWD", minimumPayment: null,
+          billingPeriod: "2026-09", paidAmount: null, paid: null, noPaymentNeeded: null, ...statement,
+        })),
+      }],
+    },
+  });
+}
+
+const fubonPayment = (fixture: StatementFixture, amount: string, date: string) =>
+  fixture.addTransaction({ amount, direction: "outflow", date, description: "網銀支出 · 備註", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
+
+test("a deposit outflow equal to a visible Preview statement's amount or minimum, from its closing date or cycle end through its due date, is a card bill payment from Preview evidence (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    await writePreviewStatements(
+      fixture,
+      { statementKey: "2026-09", closingDate: "2026-09-25", dueDate: "2026-10-10", amount: "12345.00", minimumPayment: "1235", paidAmount: "5000" },
+      { statementKey: "2026-08", cycleEnd: "2026-08-20", dueDate: "2026-09-05", amount: "4321" },
+      { statementKey: "2026-07", billingPeriod: "2026-07", dueDate: "2026-08-15", amount: "777" },
+      { statementKey: "2026-06", closingDate: "2026-06-25", dueDate: "2026-07-10", amount: "0" },
+    );
+    const kind = async (amount: string, date: string) => kindWithEvidence(fixture, await fubonPayment(fixture, amount, date));
+    assert.deepEqual(await kind("12345", "2026-09-25"), {
+      kind: "payment.credit_card", evidence: "preview-credit-card-statement-relation",
+      sourceField: "preview_credit_statement.amount", sourceValue: PREVIEW_CARD_STATEMENT("2026-09"),
+    }, "the amount, exactly, on the closing date");
+    assert.deepEqual(await kind("1235", "2026-10-10"), {
+      kind: "payment.credit_card", evidence: "preview-credit-card-statement-relation",
+      sourceField: "preview_credit_statement.minimum", sourceValue: PREVIEW_CARD_STATEMENT("2026-09"),
+    }, "the minimum payment on the due date");
+    assert.deepEqual(await kind("4321", "2026-08-25"), {
+      kind: "payment.credit_card", evidence: "preview-credit-card-statement-relation",
+      sourceField: "preview_credit_statement.amount", sourceValue: PREVIEW_CARD_STATEMENT("2026-08"),
+    }, "a statement with only a cycle end matches from it");
+    assert.equal((await kind("5000", "2026-10-01"))?.kind, "purchase", "the paid amount is never evidence");
+    assert.equal((await kind("12345", "2026-10-11"))?.kind, "purchase", "after the due date");
+    assert.equal((await kind("12345", "2026-09-24"))?.kind, "purchase", "before the closing date");
+    assert.equal((await kind("777", "2026-08-01"))?.kind, "purchase", "a statement with no closing date or cycle end is never evidence");
+    assert.equal((await kind("0", "2026-07-01"))?.kind, "purchase", "a statement with nothing to pay is no figure");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a debit equal to a canonical Statement figure and a Preview statement figure in their windows matches neither (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "2000", minimum: "300" });
+    await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-26", dueDate: "2026-10-12", amount: "8000", minimumPayment: "2000" });
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "2000", "2026-10-01")))?.kind, "purchase", "a canonical total and a Preview minimum");
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "300", "2026-10-01")))?.evidence, "credit-card-statement-relation", "the canonical minimum alone");
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "8000", "2026-10-01")))?.evidence, "preview-credit-card-statement-relation", "the Preview amount alone");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a Preview statement decides no Kind while Preview Features are off or its product is hidden (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-25", dueDate: "2026-10-10", amount: "12345" });
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "12345", "2026-10-01")))?.kind, "purchase", "Preview Features off");
+    await applyPGlitePreviewVisibility(fixture.store, { visible: [{ sourceId: "hncb", product: "loan" }, { sourceId: "cathay", product: "credit_card" }] });
+    assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "12345", "2026-10-02")))?.kind, "purchase", "only another source's cards and this source's loans are visible");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a deposit outflow a Preview statement pays leaves Spending's purchases and Cash flow's outflows (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await applyPgliteManualAssetsSchema(fixture.store);
+    await applyPgliteCashFlowTransferSchema(fixture.store);
+    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-25", dueDate: "2026-10-10", amount: "12345" });
+    const paid = await fubonPayment(fixture, "12345", "2026-09-28");
+    const unrelated = await fubonPayment(fixture, "800", "2026-09-28");
+
+    const { purchaseReport } = await queryCurrentSpending(fixture.store);
+    const purchases = purchaseReport.records.map((record) => record.transaction?.transactionId);
+    assert.ok(purchases.includes(unrelated), "an opaque outflow stays a Spending purchase");
+    assert.ok(!purchases.includes(paid), "the card bill payment is no purchase");
+
+    const cashFlow = await readPGliteCashFlow(fixture.store, { startDate: "2026-09-01", endDate: "2026-09-30" });
+    const classOf = (id: string) => cashFlow.transactions.find((row) => row.transactionId === id)?.cashFlow;
+    assert.equal(classOf(unrelated)?.class, "outflow");
+    assert.deepEqual(classOf(paid), { class: "not_counted", reason: "card_payment" });
   } finally {
     await fixture.close();
   }

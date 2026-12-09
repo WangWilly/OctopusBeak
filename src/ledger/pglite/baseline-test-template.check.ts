@@ -41,10 +41,10 @@ async function assertShape(database: PGlite, baseline: TestBaseline): Promise<vo
   const tables = new Set((await database.query<{ table_name: string }>(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()",
   )).rows.map((row) => row.table_name));
-  for (const table of [...PREVIEW_FINANCIAL_DATA_TABLES, ...MANUAL_ASSET_TABLES, ...CASH_FLOW_TRANSFER_TABLES]) {
+  for (const table of [...MANUAL_ASSET_TABLES, ...CASH_FLOW_TRANSFER_TABLES]) {
     assert.equal(tables.has(table), baseline === "full", `${baseline} ${baseline === "full" ? "must" : "must not"} carry ${table}`);
   }
-  for (const table of CAPTURE_MANIFEST_TABLES) {
+  for (const table of [...CAPTURE_MANIFEST_TABLES, ...PREVIEW_FINANCIAL_DATA_TABLES]) {
     const ledger = baseline !== "operational";
     assert.equal(tables.has(table), ledger, `${baseline} ${ledger ? "must" : "must not"} carry ${table}`);
   }

@@ -4,6 +4,7 @@ import { isInstitutionKey } from "../../lib/institutions/institutions.ts";
 import { PREVIEW_SOURCE_ID } from "../../lib/preview-sources/source-id.ts";
 import {
   amount,
+  amountKey,
   currency,
   instant,
   list,
@@ -34,8 +35,10 @@ import {
   PREVIEW_CREDIT_TABLES,
   readPreviewCreditAccounts,
   readPreviewPurchases,
+  readPreviewStatementFigures,
   readPreviewStatements,
   writePreviewCreditAccount,
+  type PreviewStatementFigure,
   type PreviewCreditAccountView,
   type PreviewCreditCollection,
   type PreviewPurchaseView,
@@ -51,6 +54,7 @@ import {
   type PreviewLoanCollection,
 } from "./preview-loan.ts";
 import { applyOperationalMigrations } from "./operational-migrations.ts";
+import { refreshPGliteStatementFigureKinds } from "./projection.ts";
 import type { PGliteStore, PGliteTransaction } from "./transaction.ts";
 
 export type {
@@ -268,6 +272,19 @@ INSERT INTO preview_data_revision(singleton, revision) VALUES (TRUE, 0);
 
 export const PREVIEW_DATA_REVISION_SQL = "SELECT revision FROM preview_data_revision";
 
+/**
+ * The Preview visibility the ledger last applied, as (source, product) pairs.
+ * Visibility lives in settings, but a visible Preview card statement can decide
+ * a canonical Kind (ADR 0171), so the Kind derivation reads it from here.
+ */
+export const PGLITE_PREVIEW_FINANCIAL_DATA_V5_SQL = String.raw`
+CREATE TABLE preview_visibility (
+  source_id TEXT NOT NULL,
+  product TEXT NOT NULL,
+  PRIMARY KEY (source_id, product)
+);
+`;
+
 export const PREVIEW_FINANCIAL_DATA_TABLES = [
   "preview_accounts",
   "preview_balance_observations",
@@ -275,6 +292,7 @@ export const PREVIEW_FINANCIAL_DATA_TABLES = [
   ...PREVIEW_CREDIT_TABLES,
   ...PREVIEW_LOAN_TABLES,
   "preview_data_revision",
+  "preview_visibility",
 ] as const;
 
 const PREVIEW_MIGRATIONS = [
@@ -282,6 +300,7 @@ const PREVIEW_MIGRATIONS = [
   { id: "preview-financial-data-v2", sql: PGLITE_PREVIEW_FINANCIAL_DATA_V2_SQL },
   { id: "preview-financial-data-v3", sql: PGLITE_PREVIEW_FINANCIAL_DATA_V3_SQL },
   { id: "preview-financial-data-v4", sql: PGLITE_PREVIEW_FINANCIAL_DATA_V4_SQL },
+  { id: "preview-financial-data-v5", sql: PGLITE_PREVIEW_FINANCIAL_DATA_V5_SQL },
 ] as const;
 
 export function applyPglitePreviewFinancialDataSchema(store: PGliteStore): Promise<void> {
@@ -639,6 +658,53 @@ export async function readPreviewBalanceHistory(
 
 async function bumpPreviewRevision(transaction: PGliteTransaction): Promise<void> {
   await transaction.query("UPDATE preview_data_revision SET revision = revision + 1");
+}
+
+const figureKey = (figure: PreviewStatementFigure) => JSON.stringify([
+  figure.previewAccountId, figure.statementKey, figure.figure, figure.from, figure.dueDate, figure.currency, amountKey(figure.amount),
+]);
+
+/**
+ * Runs `change`, then re-derives the Kinds that the visible Preview statement
+ * figures it added, changed or removed could decide, in the same transaction
+ * (ADR 0171).
+ */
+async function changingStatementFigures<T>(transaction: PGliteTransaction, change: () => Promise<T>): Promise<T> {
+  const before = await readPreviewStatementFigures(transaction);
+  const result = await change();
+  const after = await readPreviewStatementFigures(transaction);
+  const beforeKeys = new Set(before.map(figureKey));
+  const afterKeys = new Set(after.map(figureKey));
+  await refreshPGliteStatementFigureKinds(transaction, [
+    ...before.filter((figure) => !afterKeys.has(figureKey(figure))),
+    ...after.filter((figure) => !beforeKeys.has(figureKey(figure))),
+  ]);
+  return result;
+}
+
+/**
+ * Records the Preview visibility the settings now give, and re-derives the
+ * Kinds a Preview statement it shows or hides decides. Turning Preview
+ * Features off hides every statement, so those rows return to their fallback
+ * Kind (ADR 0171). Unchanged visibility writes nothing.
+ */
+export async function applyPGlitePreviewVisibility(store: PGliteStore, visibility: PreviewVisibility): Promise<void> {
+  const pairs = (entries: readonly Readonly<{ sourceId: string; product: string }>[]) =>
+    [...new Set(entries.map((entry) => JSON.stringify([entry.sourceId, entry.product])))].sort();
+  await store.transaction(async (transaction) => {
+    const applied = (await transaction.query<{ source_id: string; product: string }>(
+      "SELECT source_id, product FROM preview_visibility",
+    )).rows.map((row) => ({ sourceId: row.source_id, product: row.product }));
+    if (JSON.stringify(pairs(applied)) === JSON.stringify(pairs(visibility.visible))) return;
+    await changingStatementFigures(transaction, async () => {
+      await transaction.query("DELETE FROM preview_visibility");
+      await transaction.query(
+        `INSERT INTO preview_visibility(source_id, product)
+         SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT DO NOTHING`,
+        visibilityParams(visibility),
+      );
+    });
+  });
 }
 
 export function createPGlitePreviewFinancialData(store: PGliteStore): PGlitePreviewFinancialDataPort {

@@ -720,6 +720,64 @@ export async function readPreviewStatements(
   }));
 }
 
+/** One amount a Preview card statement asks for, and the window in which a deposit outflow equal to it pays it (ADR 0171). */
+export type PreviewStatementFigure = Readonly<{
+  previewAccountId: string;
+  statementKey: string;
+  figure: "total" | "minimum";
+  /** The closing date, or the cycle end when the source reports no closing date. */
+  from: string;
+  dueDate: string;
+  currency: PreviewCurrency;
+  amount: PreviewAmount;
+}>;
+
+type StatementFigureRow = {
+  preview_account_id: string; statement_key: string; window_start: string; due_date: string;
+  currency: string; amount: string; minimum_payment: string | null;
+};
+
+const positive = (value: string | null): value is string => {
+  if (value === null) return false;
+  const key = amountKey(value);
+  return key !== "0" && !key.startsWith("-");
+};
+
+/**
+ * The figures of every Preview card statement the applied Preview visibility
+ * shows that may be Kind evidence: its amount and its minimum payment, each
+ * only when positive, and never its paid amount, which can sum several
+ * payments. A statement that reports neither its closing date nor its cycle
+ * end has no window and gives none. A minimum equal to its own amount is that
+ * one figure.
+ */
+export async function readPreviewStatementFigures(reader: PreviewReader): Promise<readonly PreviewStatementFigure[]> {
+  const rows = (await reader.query<StatementFigureRow>(
+    `SELECT statement.preview_account_id, statement.statement_key,
+            COALESCE(statement.closing_date, statement.cycle_end) AS window_start,
+            statement.due_date, statement.currency, statement.amount, statement.minimum_payment
+       FROM preview_credit_statements statement
+       JOIN preview_credit_accounts account ON account.preview_account_id = statement.preview_account_id
+       JOIN preview_visibility visible ON visible.source_id = account.source_id AND visible.product = 'credit_card'
+      WHERE COALESCE(statement.closing_date, statement.cycle_end) IS NOT NULL
+      ORDER BY statement.preview_account_id, statement.statement_key`,
+  )).rows;
+  return rows.flatMap((row): PreviewStatementFigure[] => {
+    const statement = {
+      previewAccountId: row.preview_account_id,
+      statementKey: row.statement_key,
+      from: row.window_start,
+      dueDate: row.due_date,
+      currency: row.currency,
+    };
+    const total = positive(row.amount) ? [{ ...statement, figure: "total" as const, amount: row.amount }] : [];
+    const minimum = positive(row.minimum_payment) && amountKey(row.minimum_payment) !== amountKey(row.amount)
+      ? [{ ...statement, figure: "minimum" as const, amount: row.minimum_payment }]
+      : [];
+    return [...total, ...minimum];
+  });
+}
+
 type CreditHistoryRow = {
   preview_account_id: string; display_label: string; amount: string; currency: string; observed_at: string;
   observed_at_reported: boolean; basis: PreviewCreditBasisKind; basis_operands: string;
