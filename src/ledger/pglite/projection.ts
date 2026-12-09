@@ -12,10 +12,14 @@ import {
   derivePGliteKindCategory,
   derivePGliteTransactionKind,
   type CreditCardStatementFigureMatch,
+  type OwnAccountTransferMatch,
   type PGliteAccountEvent,
   type PGliteProjectionRelations,
   type PGliteProjectionTransaction,
 } from "./enrichment.ts";
+import { accountNumberComparisonKey, memoAccountReference } from "../canonical/memo-account-reference.ts";
+import { dayGap } from "../canonical/cash-flow-transfer-rules.ts";
+import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-source-precedence.ts";
 
 export type PGliteCanonicalProjectionContext = Readonly<{
   commitId: Uint8Array;
@@ -1003,13 +1007,174 @@ async function relationMap(
   return result;
 }
 
+const OWN_ACCOUNT_TRANSFER_WINDOW_DAYS = 3;
+const DEPOSIT_STREAMS: ReadonlySet<string> = new Set(["domestic-deposit", "foreign-currency-deposit"]);
+
+/** A posted deposit row as the own-account number match reads it. */
+type DepositLeg = Readonly<{
+  transactionId: string;
+  accountId: string;
+  direction: "inflow" | "outflow";
+  amount: string;
+  currency: string;
+  effectiveOn: string;
+  /** Another of the person's deposit accounts its note names in full. */
+  named: Readonly<{ accountId: string; contractVersion: OwnAccountTransferMatch["contractVersion"] }> | null;
+}>;
+
+type OwnAccountTransfers = Readonly<{
+  matches: ReadonlyMap<string, OwnAccountTransferMatch>;
+  /** Rows whose match the refreshed ones can change, which the refresh re-derives with them. */
+  partners: readonly string[];
+}>;
+
+/**
+ * Own-account transfers proven by a complete account number in a deposit
+ * row's note (ADR 0171). A row naming another of the person's uncovered
+ * deposit accounts is a match. On the named account, a row at most 3 days
+ * away with the same amount and currency and the opposite direction is a
+ * candidate; it is the counterpart when it is the naming row's only candidate
+ * and that naming row is the only one it is a candidate of.
+ *
+ * `refreshed` null reads every row. Otherwise it reads rows within four
+ * windows of the refreshed ones, so each naming row within two windows sees
+ * all its candidates and their other naming rows; those naming rows and their
+ * candidates are the partners. A row whose counterpart match named a
+ * refreshed row is a partner too, so it loses the match once that row no
+ * longer chooses it.
+ */
+async function ownAccountTransfers(
+  transaction: PGliteTransaction,
+  refreshed: Readonly<{ rows: readonly PGliteProjectionTransaction[]; ids: readonly Uint8Array[] }> | null,
+  cutoffSequence: number,
+): Promise<OwnAccountTransfers> {
+  const dates = refreshed?.rows.filter((row) => DEPOSIT_STREAMS.has(row.stream)).map((row) => row.effectiveOn).sort();
+  const span = dates === undefined ? null : dates.length === 0 ? undefined : { from: dates[0]!, to: dates.at(-1)! };
+  const priorCounterparts = refreshed === null || refreshed.ids.length === 0 ? [] : await query<Row>(
+    transaction,
+    `SELECT current.transaction_id
+       FROM current_transaction_enrichment current
+       JOIN enrichment_run_outputs output ON output.assertion_id = current.assertion_id
+      WHERE current.field_name = 'kind' AND output.source_field = 'naming_transaction_id'
+        AND output.source_value_text = ANY(?::text[])`,
+    [refreshed.ids.map((id) => idText(id, "Refreshed transaction"))],
+  );
+  const partners = new Set(priorCounterparts.map((row) => idText(row.transaction_id, "Prior counterpart transaction")));
+  if (span === undefined) return { matches: new Map(), partners: [...partners] };
+
+  const accounts = await query<Row>(
+    transaction,
+    `SELECT account.account_id, account.account_no
+       FROM financial_accounts account
+       JOIN canonical_commits created ON created.commit_id = account.created_commit_id
+      WHERE account.account_type = 'depository'
+        AND account.stream IN ('domestic-deposit', 'foreign-currency-deposit')
+        AND created.commit_sequence <= ?
+        AND ${COUNTED_ACCOUNT_SQL("account.account_id")}`,
+    [cutoffSequence, await readPGliteCoveredAccountIds(transaction, cutoffSequence)],
+  );
+  const accountsByNumber = new Map<string, string[]>();
+  for (const row of accounts) {
+    const key = row.account_no == null ? null : accountNumberComparisonKey(String(row.account_no));
+    if (key !== null) accountsByNumber.set(key, [...(accountsByNumber.get(key) ?? []), idText(row.account_id, "Owned deposit account")]);
+  }
+  const owned = new Set(accounts.map((row) => idText(row.account_id, "Owned deposit account")));
+  const reach = 4 * OWN_ACCOUNT_TRANSFER_WINDOW_DAYS;
+  const legRows = await query<Row>(
+    transaction,
+    `SELECT current_row.transaction_id, financial.account_id, revision.direction,
+            revision.amount_coefficient, revision.amount_scale, revision.currency,
+            revision.effective_on, revision.description,
+            connection.integration_namespace, account.stream
+       FROM current_transactions current_row
+       JOIN canonical_commits revised ON revised.commit_id = current_row.revision_commit_id
+       JOIN transaction_revisions revision ON revision.revision_id = current_row.revision_id
+       JOIN financial_transactions financial ON financial.transaction_id = current_row.transaction_id
+       JOIN financial_accounts account ON account.account_id = financial.account_id
+       JOIN source_connections connection ON connection.source_connection_id = account.source_connection_id
+      WHERE account.stream IN ('domestic-deposit', 'foreign-currency-deposit')
+        AND revised.commit_sequence <= ?
+        AND revision.posting_status = 'posted'
+        AND revision.economic_status = 'normal'
+        AND revision.administrative_state = 'active'
+        ${span === null ? "" : `AND revision.effective_on BETWEEN to_char(?::date - ${reach}, 'YYYY-MM-DD') AND to_char(?::date + ${reach}, 'YYYY-MM-DD')`}`,
+    span === null ? [cutoffSequence] : [cutoffSequence, span.from, span.to],
+  );
+  const legs = legRows.flatMap((row): DepositLeg[] => {
+    const accountId = idText(row.account_id, "Deposit leg account");
+    if (!owned.has(accountId)) return [];
+    const reference = memoAccountReference(
+      { integrationNamespace: String(row.integration_namespace), stream: String(row.stream) },
+      row.description == null ? null : String(row.description),
+    );
+    const key = reference && accountNumberComparisonKey(reference.accountDigits);
+    const namedIds = key ? accountsByNumber.get(key) : undefined;
+    const namedId = namedIds?.length === 1 ? namedIds[0]! : null;
+    return [{
+      transactionId: idText(row.transaction_id, "Deposit leg"),
+      accountId,
+      direction: String(row.direction) as "inflow" | "outflow",
+      amount: exactAmountKey(String(row.amount_coefficient), Number(row.amount_scale)),
+      currency: String(row.currency),
+      effectiveOn: String(row.effective_on),
+      named: reference && namedId !== null && namedId !== accountId
+        ? { accountId: namedId, contractVersion: reference.contractVersion }
+        : null,
+    }];
+  });
+  const opposite = (left: DepositLeg, right: DepositLeg) =>
+    left.direction !== right.direction &&
+    left.amount === right.amount &&
+    left.currency === right.currency &&
+    dayGap(left.effectiveOn, right.effectiveOn) <= OWN_ACCOUNT_TRANSFER_WINDOW_DAYS;
+  const naming = legs.filter((leg) => leg.named !== null);
+  const candidatesOf = new Map(naming.map((leg) => [
+    leg.transactionId,
+    legs.filter((candidate) => candidate.accountId === leg.named!.accountId && opposite(leg, candidate)),
+  ]));
+  const namersOf = (candidate: DepositLeg) =>
+    naming.filter((leg) => leg.named!.accountId === candidate.accountId && opposite(leg, candidate));
+
+  const matches = new Map<string, OwnAccountTransferMatch>();
+  for (const leg of naming)
+    matches.set(leg.transactionId, { evidence: "own-account-number", namedAccountId: leg.named!.accountId, contractVersion: leg.named!.contractVersion });
+  for (const leg of naming) {
+    const candidates = candidatesOf.get(leg.transactionId)!;
+    if (candidates.length !== 1 || matches.has(candidates[0]!.transactionId)) continue;
+    const namers = namersOf(candidates[0]!);
+    if (namers.length === 1)
+      matches.set(candidates[0]!.transactionId, { evidence: "own-account-number-counterpart", namingTransactionId: leg.transactionId, contractVersion: leg.named!.contractVersion });
+  }
+  if (span !== null) {
+    const near = (leg: DepositLeg) =>
+      (leg.effectiveOn >= span.from || dayGap(leg.effectiveOn, span.from) <= 2 * OWN_ACCOUNT_TRANSFER_WINDOW_DAYS) &&
+      (leg.effectiveOn <= span.to || dayGap(leg.effectiveOn, span.to) <= 2 * OWN_ACCOUNT_TRANSFER_WINDOW_DAYS);
+    for (const leg of naming.filter(near)) {
+      partners.add(leg.transactionId);
+      for (const candidate of candidatesOf.get(leg.transactionId)!) partners.add(candidate.transactionId);
+    }
+  }
+  return { matches, partners: [...partners] };
+}
+
 async function refreshCurrentEnrichment(
   transaction: PGliteTransaction,
   context: PGliteCanonicalProjectionContext,
-  rows: readonly PGliteProjectionTransaction[],
-  affected: readonly Uint8Array[],
+  refreshedRows: readonly PGliteProjectionTransaction[],
+  refreshedIds: readonly Uint8Array[],
 ): Promise<PGliteCanonicalProjectionContext> {
   const refreshAll = context.refreshEnrichmentAll === true;
+  const transfers = await ownAccountTransfers(
+    transaction,
+    refreshAll ? null : { rows: refreshedRows, ids: refreshedIds },
+    context.cutoffSequence,
+  );
+  const refreshedHex = new Set(refreshedIds.map((id) => Buffer.from(id).toString("hex")));
+  const partnerIds = transfers.partners
+    .map((id) => bytes(id.replaceAll("-", ""), "Own-account transfer partner"))
+    .filter((id) => !refreshedHex.has(Buffer.from(id).toString("hex")));
+  const rows = partnerIds.length === 0 ? refreshedRows : [...refreshedRows, ...await readCurrentTransactions(transaction, partnerIds)];
+  const affected = [...refreshedIds, ...partnerIds];
   const prior = await query<Row>(
     transaction,
     `SELECT current.transaction_id, current.assertion_id, current.value_text, current.route_id, assertion.rule_lineage
@@ -1057,6 +1222,17 @@ async function refreshCurrentEnrichment(
   );
   const sourceKindIds = new Set(sourceKinds.map((row) => idText(row.transaction_id, "Source kind transaction")));
   const relations = await relationMap(transaction, rows, context.cutoffSequence);
+  const matched = [...transfers.matches];
+  for (const [id, ownAccountTransfer] of matched)
+    if (ownAccountTransfer.evidence === "own-account-number") relations.set(id, { ...relations.get(id), ownAccountTransfer });
+  // A counterpart takes the naming row's Kind, so only a naming row the match made transfer.internal has one.
+  const rowById = new Map(rows.map((row) => [row.transactionId, row]));
+  for (const [id, ownAccountTransfer] of matched) {
+    if (ownAccountTransfer.evidence !== "own-account-number-counterpart") continue;
+    const naming = rowById.get(ownAccountTransfer.namingTransactionId);
+    if (naming && derivePGliteTransactionKind(naming, relations.get(naming.transactionId))?.evidenceKind === "own-account-number")
+      relations.set(id, { ...relations.get(id), ownAccountTransfer });
+  }
   const derived = rows.flatMap((row) => {
     if (sourceKindIds.has(row.transactionId)) return [];
     const kind = derivePGliteTransactionKind(row, relations.get(row.transactionId));

@@ -56,6 +56,13 @@ export const BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS = [
   "credit-card-statement-relation",
 ] as const;
 /**
+ * A complete account number in a deposit row's note that names another of the
+ * person's deposit accounts, and the one row on that account the naming row
+ * chose as its counterpart (ADR 0171). Both establish only transfer.internal.
+ */
+export const OWN_ACCOUNT_NUMBER_EVIDENCE_KIND = "own-account-number" as const;
+export const OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND = "own-account-number-counterpart" as const;
+/**
  * Investment and loan sources record what each row is as a structured event:
  * an investment action or a loan event kind. This producer reads the Kind from
  * that event, never from description text (ADR 0138). Its routes cover only the
@@ -632,7 +639,11 @@ const BANK_TRANSACTION_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibilit
     origin: "derived" as const,
     field: "kind" as const,
     outputCode,
-    evidenceKinds: [...BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS],
+    evidenceKinds: [
+      ...BANK_TRANSACTION_KIND_ENRICHMENT_EVIDENCE_KINDS,
+      // Stores installed before ADR 0171 keep this row without the two kinds: the table only takes inserts.
+      ...(outputCode === "transfer.internal" ? [OWN_ACCOUNT_NUMBER_EVIDENCE_KIND, OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND] : []),
+    ],
   }));
 
 const CATHAY_BANK_KIND_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] =
@@ -713,7 +724,8 @@ const CATHAY_DERIVED_COMPATIBILITY: readonly ProducerCompatibility[] = [
     origin: "derived",
     field: "kind",
     outputCode: "transfer.internal",
-    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule"],
+    // A Cathay row is only ever a counterpart: no Cathay note contract names an account.
+    evidenceKinds: ["description", "merchant", "mcc", "combined", "bank-rule", OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND],
   },
   {
     producerId: CATHAY_AUTOMATIC_ENRICHMENT_PRODUCER_ID,
