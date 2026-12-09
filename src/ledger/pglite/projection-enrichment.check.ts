@@ -89,6 +89,7 @@ function fubonCapture(captureId = "pglite-projection-fubon") {
 function cathayDepositCapture(
   captureId: string,
   includeTransaction = true,
+  accountNo = "900001",
 ): PGliteCanonicalDepositCommitRequest {
   const occurrenceKey = token("projection-cathay-transaction");
   const records = includeTransaction
@@ -128,10 +129,10 @@ function cathayDepositCapture(
         stream: "domestic-deposit",
         recordKind: "projection-check-deposit",
         subjectDigest: token("projection-cathay-subject"),
-        accountNo: "900001",
-        sourceAccountKey: "900001",
+        accountNo,
+        sourceAccountKey: accountNo,
         accountNumber: {
-          value: "900001",
+          value: accountNo,
           kind: "depository-account",
           evidenceVersion: "synthetic-v1",
           sourceField: "accountNumber",
@@ -690,6 +691,37 @@ test("a Fubon card-payment label proven later by a Statement records the Stateme
       [proven?.kind, proven?.evidence, proven?.sourceField, proven?.sourceValue.replaceAll("-", "")],
       ["payment.credit_card", "credit-card-statement-relation", "canonical_credit_card_statement_revision", revision],
     );
+  } finally {
+    await fixture.close();
+  }
+});
+
+const kindsOf = (fixture: StatementFixture, ids: readonly string[]) =>
+  Promise.all(ids.map(async (id) => (await kindWithEvidence(fixture, id))?.kind));
+
+test("admitting an account that earlier notes name, with its first rows months later, makes those notes own-account transfers (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const naming = [
+      await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`, { date: "2026-03-10" }),
+      await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`, { date: "2026-06-10" }),
+    ];
+    assert.deepEqual(await kindsOf(fixture, naming), ["purchase", "purchase"], "the named account is not the person's yet");
+    await sinopacInflow(fixture, "2026-12-20", { refreshAlone: true });
+    assert.deepEqual(await kindsOf(fixture, naming), ["transfer.internal", "transfer.internal"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("admitting an account that an earlier note names, from a first capture with no rows, makes that note an own-account transfer (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const cathayAccount = "11122233344455";
+    const naming = await fubonOutflow(fixture, `網銀支出 · ${cathayAccount}`, { date: "2026-04-10" });
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["purchase"], "the named account is not the person's yet");
+    await commitPGliteCanonicalDepositCapture(fixture.store, cathayDepositCapture("projection-empty-named-account", false, cathayAccount));
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["transfer.internal"]);
   } finally {
     await fixture.close();
   }

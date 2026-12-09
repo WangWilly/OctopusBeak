@@ -23,6 +23,7 @@ import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-sourc
 import { parseExactDecimalLexeme } from "../canonical/exact-decimal-lexeme.ts";
 import { amountKey } from "./preview-core.ts";
 import { readPreviewStatementFigures } from "./preview-credit.ts";
+import { sourceInstitution } from "../../lib/institutions/institutions.ts";
 
 export type PGliteCanonicalProjectionContext = Readonly<{
   commitId: Uint8Array;
@@ -1190,6 +1191,48 @@ async function ownAccountTransfers(
   return { matches, partners: [...partners] };
 }
 
+/**
+ * Whether a deposit account a note can name in full (ADR 0171) is owned at
+ * the cutoff but was not at the last projection: it was created since, or it
+ * is an intermediary-source account a direct source no longer covers. Notes
+ * naming it can lie anywhere in time, so the caller then re-derives every Kind.
+ */
+async function ownsNewNameableAccount(transaction: PGliteTransaction, cutoffSequence: number): Promise<boolean> {
+  const last = await first<Row>(
+    transaction,
+    `SELECT projected.commit_sequence
+       FROM current_projection_state state
+       JOIN canonical_commits projected ON projected.commit_id = state.commit_id
+      WHERE state.generation = 1`,
+  );
+  if (!last) return false;
+  const lastSequence = Number(last.commit_sequence);
+  const numbered = (await query<Row>(
+    transaction,
+    `SELECT encode(account.account_id, 'hex') AS account_id, account.account_no,
+            connection.integration_namespace, created.commit_sequence
+       FROM financial_accounts account
+       JOIN source_connections connection ON connection.source_connection_id = account.source_connection_id
+       JOIN canonical_commits created ON created.commit_id = account.created_commit_id
+      WHERE account.account_type = 'depository'
+        AND account.stream IN ('domestic-deposit', 'foreign-currency-deposit')
+        AND account.account_no IS NOT NULL
+        AND created.commit_sequence <= ?`,
+    [cutoffSequence],
+  )).filter((row) => accountNumberComparisonKey(String(row.account_no)) !== null);
+  const created = numbered.filter((row) => Number(row.commit_sequence) > lastSequence);
+  // Only an intermediary-source account is ever covered, so only one can stop being covered.
+  const coverable = numbered.filter((row) =>
+    Number(row.commit_sequence) <= lastSequence && sourceInstitution(String(row.integration_namespace))?.kind === "intermediary");
+  if (created.length === 0 && coverable.length === 0) return false;
+  const coveredNow = new Set(await readPGliteCoveredAccountIds(transaction, cutoffSequence));
+  if (created.some((row) => !coveredNow.has(String(row.account_id)))) return true;
+  const uncovered = coverable.filter((row) => !coveredNow.has(String(row.account_id)));
+  if (uncovered.length === 0) return false;
+  const coveredBefore = new Set(await readPGliteCoveredAccountIds(transaction, lastSequence));
+  return uncovered.some((row) => coveredBefore.has(String(row.account_id)));
+}
+
 async function refreshCurrentEnrichment(
   transaction: PGliteTransaction,
   context: PGliteCanonicalProjectionContext,
@@ -1735,13 +1778,12 @@ export async function refreshPGliteCurrentProjectionInTransaction(
   await refreshCurrentFields(transaction, context, affected);
   await syncGenerationTransactions(transaction, generationId, affected, context.commitId);
   await refreshCurrentAccountsAndBalances(transaction, generationId, context, affectedAccounts);
-  const current = await readCurrentTransactions(
-    transaction,
-    context.refreshEnrichmentAll ? undefined : affected,
-  );
+  const refreshEnrichmentAll = context.refreshEnrichmentAll === true ||
+    await ownsNewNameableAccount(transaction, context.cutoffSequence);
+  const current = await readCurrentTransactions(transaction, refreshEnrichmentAll ? undefined : affected);
   const projectionContext = await refreshCurrentEnrichment(
     transaction,
-    { ...context, affectedTransactionIds: affected },
+    { ...context, refreshEnrichmentAll, affectedTransactionIds: affected },
     current,
     affected,
   );
