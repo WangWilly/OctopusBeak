@@ -10,6 +10,7 @@
   import { absoluteExact, type ExactAmount } from "$lib/shared-money/exact-money.ts";
   import { displaysAsZero } from "$lib/shared-money/money.ts";
   import { NOTE_MAX_LENGTH, normalizeTagLabel, noteProblem, noteText, tagLabelProblem } from "$lib/financial/transaction-detail.ts";
+  import type { MatchKind } from "../../../ledger/pglite/match-evidence-rejection.ts";
   import { cashFlowDirection, type CashFlowRow, type CashFlowUserTag } from "../model.ts";
   import { accountLabel, exclusionText, rowCategoryText, rowTitle, signedAmount } from "../display.ts";
   import CashFlowAccountMark from "./CashFlowAccountMark.svelte";
@@ -20,9 +21,12 @@
     detailRefusal,
     editableRow,
     initialAllocationLines,
+    matchRejectRequest,
+    matchWithdrawRequest,
     noteRequest,
     noteSaveEnabled,
     plainAmount,
+    rejectableMatch,
     tagAddRequest,
     tagRemoveRequest,
     type AllocationDraftLine,
@@ -41,7 +45,7 @@
   /** Close this detail and pair the row by hand in the transfer panel; null when the row cannot start a manual pair. */
   export let pairAsTransfer: (() => void) | null = null;
 
-  type Section = "category" | "allocation" | "note" | "tags";
+  type Section = "category" | "allocation" | "note" | "tags" | "match";
 
   let busy: Section | null = null;
   let error: Readonly<{ section: Section; text: string }> | null = null;
@@ -53,6 +57,7 @@
   let tagDraft = "";
 
   $: edit = editableRow(row) ? row.details.edit : null;
+  $: rejectable = editableRow(row) ? rejectableMatch(row) : null;
   $: currency = row.amount.currency;
   $: categorization = edit?.categorization ?? null;
   $: currentCode = categorization?.mode === "single" ? categorization.categoryCode : null;
@@ -146,6 +151,11 @@
     void run("tags", tagRemoveRequest(row, tagId, dataVersion));
   }
 
+  function decideMatch(matchKind: MatchKind, withdraw: boolean) {
+    if (!editableRow(row)) return;
+    void run("match", (withdraw ? matchWithdrawRequest : matchRejectRequest)(row, matchKind, dataVersion));
+  }
+
   function remainderText(..._inputs: unknown[]): string {
     const copy = $t.cashFlow.detail;
     if (draft.balance === 0) return copy.remainderExact;
@@ -179,8 +189,25 @@
           <span class="tag-line">{#each edit.tags as tag (tag.tagId)}<span class="chip small">#{tag.label}</span>{/each}</span>
         {/if}
       </div>
-      {#if row.details.exclusion}
-        <p class="muted exclusion" data-detail-exclusion={row.details.exclusion.cause}>{exclusionText($t, row.details.exclusion)}</p>
+      {#if row.details.exclusion || edit?.rejections.length}
+        <div class="evidence">
+          {#if row.details.exclusion}
+            <p class="line">
+              <span class="muted" data-detail-exclusion={row.details.exclusion.cause}>{exclusionText($t, row.details.exclusion)}</span>
+              {#if rejectable}
+                <button type="button" class="text-link" disabled={busy !== null} data-detail-match-reject={rejectable} onclick={() => decideMatch(rejectable, false)}>{$t.cashFlow.detail.matchRejection.reject[rejectable]}</button>
+              {/if}
+            </p>
+          {/if}
+          {#each edit?.rejections ?? [] as match (match)}
+            <p class="line">
+              <span class="muted" data-detail-match-rejected={match}>{$t.cashFlow.detail.matchRejection.rejected[match]}</span>
+              <button type="button" class="text-link" disabled={busy !== null} data-detail-match-undo={match} onclick={() => decideMatch(match, true)}>{$t.cashFlow.detail.matchRejection.undo}</button>
+            </p>
+          {/each}
+          {@render status("match")}
+          {@render errorLine("match")}
+        </div>
       {/if}
     </header>
 
@@ -385,8 +412,44 @@
     gap: 4px;
   }
 
-  .exclusion {
+  .evidence {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px var(--space-3);
     grid-column: 2 / -1;
+  }
+
+  .evidence .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--space-2);
+  }
+
+  .evidence .status {
+    margin-left: 0;
+  }
+
+  .text-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .text-link:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .text-link:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 
   .money {
