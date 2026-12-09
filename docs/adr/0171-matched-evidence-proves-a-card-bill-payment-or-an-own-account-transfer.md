@@ -32,5 +32,6 @@ Fees need no rule. Every source observed so far books an interbank fee as its ow
 ## Consequences
 
 - A rent payment that happens to equal a card's total or minimum inside the statement window reads as a card bill payment. [ADR 0172](./0172-a-person-may-reject-matched-kind-evidence.md) lets the person reject that match.
-- A Preview statement change, or Preview Features being turned off, changes canonical Kinds. The Kind refresh must run when Preview statements change, not only after a canonical commit.
+- A Preview statement change, or Preview Features being turned off, changes canonical Kinds. The Kind refresh must run when Preview statements change, not only after a canonical commit. Such a refresh records a derived projection commit for each Kind it changes. A Preview write still never writes a canonical fact, a Source Capture or the source contract catalog, which is what ADR 0047 protects.
+- Visibility, not only the Preview Features setting, decides which Preview statements take part. A Preview product that a verified source covers is hidden, so it is never a second candidate beside the canonical statement.
 - Each source that exposes a counterparty account number needs its own normalization contract before its numbers are evidence. Fubon and SinoPac come first, because only they show complete numbers in practice.
