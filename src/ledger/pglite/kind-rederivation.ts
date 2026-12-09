@@ -32,6 +32,9 @@ const KIND_REDERIVATIONS = [
   // A deposit fee line whose label names a transfer, such as 跨行手續費, reads
   // as a fee rather than transfer.external.
   "kind-rederivation-bank-fee-labels-v1",
+  // A Cathay deposit that a card statement or loan repayment relation names
+  // reads that relation's Kind before its passbook label (ADR 0171).
+  "kind-rederivation-cathay-relations-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

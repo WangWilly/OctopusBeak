@@ -157,10 +157,11 @@ function accountEventKind(transaction: PGliteProjectionTransaction): PGliteDeriv
   };
 }
 
-function bankClassification(
+/** A deposit row's Kind from a relation the ledger holds, which outranks any reading of its description. */
+function relationClassification(
   transaction: PGliteProjectionTransaction,
   relations: PGliteProjectionRelations,
-): { value: string; evidenceKind: PGliteDerivedKind["evidenceKind"]; sourceField: string; sourceValue: string } {
+): { value: string; evidenceKind: PGliteDerivedKind["evidenceKind"]; sourceField: string; sourceValue: string } | null {
   if (relations.investmentFundingDirection) {
     return {
       value: relations.investmentFundingDirection === "outflow" ? "transfer.investment_contribution" : "transfer.investment_withdrawal",
@@ -175,14 +176,7 @@ function bankClassification(
   if (relations.creditCardStatementRevisionId) {
     return { value: "payment.credit_card", evidenceKind: "credit-card-statement-relation", sourceField: "canonical_credit_card_statement_revision", sourceValue: relations.creditCardStatementRevisionId };
   }
-  const classified = classifyBankTransactionKind({
-    direction: transaction.direction,
-    description: transaction.description,
-    sourcePayload: transaction.sourcePayload,
-    institutionKey: transaction.institutionKey,
-    stream: transaction.stream,
-  });
-  return { ...classified, sourceValue: transaction.description ?? transaction.sourcePayload ?? "" };
+  return null;
 }
 
 /**
@@ -193,10 +187,6 @@ export function derivePGliteTransactionKind(
   transaction: PGliteProjectionTransaction,
   relations: PGliteProjectionRelations = {},
 ): PGliteDerivedKind | null {
-  if (
-    transaction.integrationNamespace === "cathay" &&
-    transaction.stream === "domestic-deposit"
-  ) return derivePGliteCathayDescriptionKind(transaction);
   const event = accountEventKind(transaction);
   if (event !== undefined) return event;
   const card = creditCardRoute(transaction);
@@ -221,8 +211,18 @@ export function derivePGliteTransactionKind(
   }
   const route = bankRoute(transaction);
   if (!route) return null;
-  const classification = bankClassification(transaction, relations);
-  return { ...classification, ...route };
+  const related = relationClassification(transaction, relations);
+  if (related) return { ...related, ...route };
+  if (transaction.integrationNamespace === "cathay" && transaction.stream === "domestic-deposit")
+    return derivePGliteCathayDescriptionKind(transaction);
+  const classified = classifyBankTransactionKind({
+    direction: transaction.direction,
+    description: transaction.description,
+    sourcePayload: transaction.sourcePayload,
+    institutionKey: transaction.institutionKey,
+    stream: transaction.stream,
+  });
+  return { ...classified, sourceValue: transaction.description ?? transaction.sourcePayload ?? "", ...route };
 }
 
 /**

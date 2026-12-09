@@ -105,6 +105,35 @@ test("a Cathay passbook label gets its Kind on Cathay's route", () => {
   assert.deepEqual([kind?.value, kind?.outputState, kind?.routeId], ["cash.withdrawal", "supported", "cathay/domestic-deposit/automatic-enrichment/v1/kind"]);
 });
 
+test("a matching card statement or loan repayment decides a Cathay deposit's Kind before its passbook label", () => {
+  const row = deposit("cathay", "cathay", "outflow", "網銀轉帳");
+  const statement = derivePGliteTransactionKind(row, { creditCardStatementRevisionId: "00000000-0000-4000-8000-0000000000aa" });
+  assert.deepEqual(
+    [statement?.value, statement?.evidenceKind, statement?.sourceValue, statement?.routeId],
+    ["payment.credit_card", "credit-card-statement-relation", "00000000-0000-4000-8000-0000000000aa", "cathay/domestic-deposit/automatic-enrichment/v1/kind"],
+  );
+  const loan = derivePGliteTransactionKind(row, { activeLoanRepayment: true });
+  assert.deepEqual([loan?.value, loan?.evidenceKind], ["payment.loan", "loan-relation"]);
+});
+
+test("a Cathay deposit no relation names keeps its passbook label's Kind", () => {
+  for (const [direction, description, value, outputState] of [
+    ["outflow", "網銀轉帳", "transfer", "supported"],
+    ["outflow", "跨行提款", "cash.withdrawal", "supported"],
+    ["outflow", "測試商店", "", "unsupported"],
+    ["inflow", "網銀轉帳", "transfer", "supported"],
+  ] as const) {
+    // A loan repayment relation names only an outflow.
+    const relations = direction === "inflow" ? { activeLoanRepayment: true } : {};
+    const kind = derivePGliteTransactionKind(deposit("cathay", "cathay", direction, description), relations);
+    assert.deepEqual(
+      [kind?.value, kind?.outputState, kind?.evidenceKind, kind?.ruleLineage, kind?.routeId],
+      [value, outputState, "bank-rule", "cathay/domestic-deposit/v1/description-taxonomy", "cathay/domestic-deposit/automatic-enrichment/v1/kind"],
+      `${direction} ${description}`,
+    );
+  }
+});
+
 test("interest charged and a bank, card or loan fee derive the interest-and-fees category from the Kind, and no other Kind derives one (ADR 0141)", () => {
   const derived = TRANSACTION_KIND_CODES.flatMap((kind) => {
     const category = derivePGliteKindCategory(kind);

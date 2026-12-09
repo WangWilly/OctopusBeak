@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import test from "node:test";
 import { createTestPGlite } from "./baseline-test-template.ts";
@@ -37,6 +37,7 @@ import {
 import { FUBON_HUMAN_ATTESTED_V1_MANIFEST } from "../canonical/fubon-human-attestation-contract.ts";
 import { classifyCathayDescription } from "../canonical/cathay-description-classifier.ts";
 import { deriveSourceConnectionIdentityKey } from "../canonical/source-connection-identity.ts";
+import { createSpendingCategoryFixture } from "./spending-test-fixture.ts";
 
 const token = (value: string): string => `sha256:${createHash("sha256").update(value).digest("base64url")}`;
 
@@ -395,5 +396,49 @@ test("PGlite Fubon deposit and card commands refresh kind rows and rollback a fa
     assert.equal(Number((await store.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM source_captures")).rows[0]?.count), before);
   } finally {
     await store.close();
+  }
+});
+
+test("a Cathay deposit outflow equal to a card statement's total inside its issue-to-due window is a card bill payment (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const [card] = (await fixture.store.query<{ account_id: Uint8Array; capture_id: Uint8Array }>(
+      `SELECT account.account_id, capture.capture_id
+         FROM financial_accounts account, source_captures capture
+        WHERE account.stream = 'credit-card' AND capture.capture_key = 'fixture-bank'`,
+    )).rows;
+    const statementId = randomBytes(16);
+    await fixture.store.query(
+      "INSERT INTO canonical_credit_card_statements(statement_id, integration_namespace, account_id, statement_key) VALUES ($1, 'fubon', $2, '2026-09')",
+      [statementId, card!.account_id],
+    );
+    await fixture.store.query(
+      `INSERT INTO canonical_credit_card_statement_revisions(
+         statement_revision_id, statement_id, revision_key, revision_number, created_capture_id,
+         cycle_start, cycle_end, issue_date, due_date, currency, balance_coefficient, balance_scale,
+         minimum_coefficient, minimum_scale, evidence_source_record_key
+       ) VALUES ($1, $2, '2026-09:1', 1, $3, '2026-08-21', '2026-09-20', '2026-09-25', '2026-10-10', 'TWD', '12345', 0, '1235', 0, 'fixture-statement')`,
+      [randomBytes(16), statementId, card!.capture_id],
+    );
+    const cathay = { namespace: "cathay", stream: "domestic-deposit", accountType: "depository", institutionKey: "cathay" } as const;
+    const pay = (amount: string, date: string) => fixture.addTransaction({
+      amount, direction: "outflow", date, description: "網銀轉帳", account: "cathay-twd", accountStream: cathay,
+    });
+    const paid = await pay("12345", "2026-10-03");
+    const afterDue = await pay("12345", "2026-10-11");
+    const otherAmount = await pay("12346", "2026-10-03");
+    const kindOf = async (id: string) => {
+      const row = (await fixture.store.query<{ value_text: string; route_id: string }>(
+        "SELECT value_text, route_id FROM current_transaction_enrichment WHERE field_name = 'kind' AND transaction_id = $1",
+        [Buffer.from(id.replaceAll("-", ""), "hex")],
+      )).rows[0];
+      return [row?.value_text, row?.route_id];
+    };
+    const route = "cathay/domestic-deposit/automatic-enrichment/v1/kind";
+    assert.deepEqual(await kindOf(paid), ["payment.credit_card", route], "the statement total inside the window");
+    assert.deepEqual(await kindOf(afterDue), ["transfer", route], "after the due date, the passbook label's Kind");
+    assert.deepEqual(await kindOf(otherAmount), ["transfer", route], "another amount, the passbook label's Kind");
+  } finally {
+    await fixture.close();
   }
 });
