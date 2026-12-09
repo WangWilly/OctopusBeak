@@ -44,6 +44,7 @@ import { applyPgliteManualAssetsSchema } from "./manual-assets.ts";
 import { queryCurrentSpending } from "./purchase-report.ts";
 import {
   applyPGlitePreviewVisibility,
+  applyPglitePreviewFinancialDataSchema,
   createPGlitePreviewFinancialData,
   NO_PREVIEW_VISIBILITY,
   type PreviewVisibility,
@@ -684,6 +685,13 @@ const PREVIEW_CARD = { sourceId: "hncb", institution: "hncb" } as const;
 const PREVIEW_CARD_VISIBLE: PreviewVisibility = { visible: [{ sourceId: "hncb", product: "credit_card" }] };
 const PREVIEW_CARD_STATEMENT = (key: string) => `${previewCreditAccountId("hncb", "card")}/${key}`;
 
+/** The Spending fixture's ledger with the Preview tables the app installs beside it. */
+async function createPreviewFixture() {
+  const fixture = await createSpendingCategoryFixture();
+  await applyPglitePreviewFinancialDataSchema(fixture.store);
+  return fixture;
+}
+
 type PreviewStatementInput = Pick<PreviewStatement, "statementKey" | "dueDate" | "amount"> & Partial<PreviewStatement>;
 
 /** Write Preview card statements on one synthetic HNCB card account through the preview port. */
@@ -709,7 +717,7 @@ const fubonPayment = (fixture: StatementFixture, amount: string, date: string) =
   fixture.addTransaction({ amount, direction: "outflow", date, description: "網銀支出 · 備註", account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
 
 test("a deposit outflow equal to a visible Preview statement's amount or minimum, from its closing date or cycle end through its due date, is a card bill payment from Preview evidence (ADR 0171)", async () => {
-  const fixture = await createSpendingCategoryFixture();
+  const fixture = await createPreviewFixture();
   try {
     await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
     await writePreviewStatements(
@@ -743,7 +751,7 @@ test("a deposit outflow equal to a visible Preview statement's amount or minimum
 });
 
 test("a debit equal to a canonical Statement figure and a Preview statement figure in their windows matches neither (ADR 0171)", async () => {
-  const fixture = await createSpendingCategoryFixture();
+  const fixture = await createPreviewFixture();
   try {
     await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
     await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "2000", minimum: "300" });
@@ -757,7 +765,7 @@ test("a debit equal to a canonical Statement figure and a Preview statement figu
 });
 
 test("a Preview statement decides no Kind while Preview Features are off or its product is hidden (ADR 0171)", async () => {
-  const fixture = await createSpendingCategoryFixture();
+  const fixture = await createPreviewFixture();
   try {
     await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-25", dueDate: "2026-10-10", amount: "12345" });
     assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, "12345", "2026-10-01")))?.kind, "purchase", "Preview Features off");
@@ -769,7 +777,7 @@ test("a Preview statement decides no Kind while Preview Features are off or its 
 });
 
 test("writing, changing or deleting a Preview statement, or turning Preview Features off, re-derives an existing deposit outflow's Kind (ADR 0171)", async () => {
-  const fixture = await createSpendingCategoryFixture();
+  const fixture = await createPreviewFixture();
   try {
     await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
     const paid = await fubonPayment(fixture, "12345", "2026-10-01");
@@ -803,7 +811,7 @@ test("writing, changing or deleting a Preview statement, or turning Preview Feat
 });
 
 test("a deposit outflow a Preview statement pays leaves Spending's purchases and Cash flow's outflows (ADR 0171)", async () => {
-  const fixture = await createSpendingCategoryFixture();
+  const fixture = await createPreviewFixture();
   try {
     await applyPgliteManualAssetsSchema(fixture.store);
     await applyPgliteCashFlowTransferSchema(fixture.store);

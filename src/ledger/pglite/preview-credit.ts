@@ -749,9 +749,14 @@ const positive = (value: string | null): value is string => {
  * only when positive, and never its paid amount, which can sum several
  * payments. A statement that reports neither its closing date nor its cycle
  * end has no window and gives none. A minimum equal to its own amount is that
- * one figure.
+ * one figure. A ledger store without the Preview tables has none.
  */
 export async function readPreviewStatementFigures(reader: PreviewReader): Promise<readonly PreviewStatementFigure[]> {
+  const present = (await reader.query<{ table_name: string }>(
+    `SELECT table_name FROM information_schema.tables
+      WHERE table_schema = current_schema() AND table_name IN ('preview_credit_statements', 'preview_visibility')`,
+  )).rows;
+  if (present.length < 2) return [];
   const rows = (await reader.query<StatementFigureRow>(
     `SELECT statement.preview_account_id, statement.statement_key,
             COALESCE(statement.closing_date, statement.cycle_end) AS window_start,
