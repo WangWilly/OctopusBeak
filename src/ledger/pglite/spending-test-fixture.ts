@@ -237,7 +237,8 @@ export async function createSpendingCategoryFixture() {
     }
     return found;
   }
-  async function accountFor(transaction: Pick<PGliteStore, "query">, key: string | undefined, where: FixtureTransactionInput["accountStream"]): Promise<Uint8Array> {
+  /** A new account is created by `commitId`, the commit of the capture that first carries it. */
+  async function accountFor(transaction: Pick<PGliteStore, "query">, key: string | undefined, where: FixtureTransactionInput["accountStream"], commitId: Uint8Array): Promise<Uint8Array> {
     if (key === undefined) return account;
     let id = accounts.get(key);
     if (!id) {
@@ -249,7 +250,7 @@ export async function createSpendingCategoryFixture() {
         `INSERT INTO financial_accounts(
            account_id, source_connection_id, identity_epoch_id, stream, source_account_key, account_no, account_type, currency, institution_key, created_commit_id
          ) VALUES ($1, $2, $3, $6, $4, $4, $7, 'TWD', $8, $5)`,
-        [id, owner.connection, owner.epoch, key, sourceCommit, placed.stream, placed.accountType, where?.institutionKey ?? "fubon"],
+        [id, owner.connection, owner.epoch, key, commitId, placed.stream, placed.accountType, where?.institutionKey ?? "fubon"],
       );
       if (placed.accountType === "investment")
         await transaction.query(
@@ -353,12 +354,12 @@ export async function createSpendingCategoryFixture() {
     const ordinal = ++captureCount;
     const date = input.date ?? "2026-09-01";
     await store.transaction(async (transaction) => {
-      const accountId = await accountFor(transaction, input.account, input.accountStream);
       const sequence = Number((await transaction.query<{ value: number | string }>("SELECT COALESCE(MAX(commit_sequence), 0) + 1 AS value FROM canonical_commits")).rows[0]?.value ?? 1);
       await transaction.query(
         "INSERT INTO canonical_commits(commit_id, commit_sequence, recorded_at_utc_us, authority_route, commit_kind) VALUES ($1, $2, $3, $4, 'source_capture')",
         [commitId, sequence, sequence, BANK_ROUTE],
       );
+      const accountId = await accountFor(transaction, input.account, input.accountStream, commitId);
       await transaction.query(
         `INSERT INTO source_records(
            source_record_id, capture_id, source_subject_id, commit_id, record_kind, sequence_lexeme, provider_key,

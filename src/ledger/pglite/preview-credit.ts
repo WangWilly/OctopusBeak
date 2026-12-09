@@ -724,6 +724,8 @@ export async function readPreviewStatements(
 export type PreviewStatementFigure = Readonly<{
   previewAccountId: string;
   statementKey: string;
+  /** The institution that issued the card. */
+  institution: InstitutionKey;
   figure: "total" | "minimum";
   /** The closing date, or the cycle end when the source reports no closing date. */
   from: string;
@@ -733,7 +735,7 @@ export type PreviewStatementFigure = Readonly<{
 }>;
 
 type StatementFigureRow = {
-  preview_account_id: string; statement_key: string; window_start: string; due_date: string;
+  preview_account_id: string; statement_key: string; institution_key: InstitutionKey; window_start: string; due_date: string;
   currency: string; amount: string; minimum_payment: string | null;
 };
 
@@ -749,11 +751,17 @@ const positive = (value: string | null): value is string => {
  * only when positive, and never its paid amount, which can sum several
  * payments. A statement that reports neither its closing date nor its cycle
  * end has no window and gives none. A minimum equal to its own amount is that
- * one figure.
+ * one figure. A ledger store without the Preview tables has none.
  */
 export async function readPreviewStatementFigures(reader: PreviewReader): Promise<readonly PreviewStatementFigure[]> {
+  const present = (await reader.query<{ table_name: string }>(
+    `SELECT table_name FROM information_schema.tables
+      WHERE table_schema = current_schema()
+        AND table_name IN ('preview_credit_statements', 'preview_credit_accounts', 'preview_visibility')`,
+  )).rows;
+  if (present.length < 3) return [];
   const rows = (await reader.query<StatementFigureRow>(
-    `SELECT statement.preview_account_id, statement.statement_key,
+    `SELECT statement.preview_account_id, statement.statement_key, account.institution_key,
             COALESCE(statement.closing_date, statement.cycle_end) AS window_start,
             statement.due_date, statement.currency, statement.amount, statement.minimum_payment
        FROM preview_credit_statements statement
@@ -766,6 +774,7 @@ export async function readPreviewStatementFigures(reader: PreviewReader): Promis
     const statement = {
       previewAccountId: row.preview_account_id,
       statementKey: row.statement_key,
+      institution: row.institution_key,
       from: row.window_start,
       dueDate: row.due_date,
       currency: row.currency,

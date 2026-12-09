@@ -23,6 +23,7 @@ import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-sourc
 import { parseExactDecimalLexeme } from "../canonical/exact-decimal-lexeme.ts";
 import { amountKey } from "./preview-core.ts";
 import { readPreviewStatementFigures } from "./preview-credit.ts";
+import { sourceInstitution } from "../../lib/institutions/institutions.ts";
 
 export type PGliteCanonicalProjectionContext = Readonly<{
   commitId: Uint8Array;
@@ -901,16 +902,19 @@ type StatementFigure = Readonly<{
  * minimum of each Credit Card Billing Statement's latest revision, from its
  * issue date, and the figures of each visible Preview card statement, from its
  * closing date or cycle end. They form one candidate set. A minimum equal to
- * its own total is that one candidate, not a second.
+ * its own total is that one candidate, not a second. A Preview figure with the
+ * institution, amount, currency and due date of a canonical one is the same
+ * card's statement seen twice, so the canonical figure alone is the candidate.
  */
 async function readStatementFigures(transaction: PGliteTransaction): Promise<StatementFigure[]> {
   const statementRows = await query<Row>(
     transaction,
-    `SELECT statement.statement_id, revision.statement_revision_id,
+    `SELECT statement.statement_id, revision.statement_revision_id, account.institution_key,
             revision.issue_date, revision.due_date, revision.currency,
             revision.balance_coefficient, revision.balance_scale,
             revision.minimum_coefficient, revision.minimum_scale
        FROM canonical_credit_card_statements statement
+       JOIN financial_accounts account ON account.account_id = statement.account_id
        JOIN canonical_credit_card_statement_revisions revision
          ON revision.statement_id = statement.statement_id
       WHERE revision.revision_number = (
@@ -919,6 +923,9 @@ async function readStatementFigures(transaction: PGliteTransaction): Promise<Sta
          WHERE latest.statement_id = revision.statement_id
       )`,
   );
+  const sameBill = (institution: string, figure: Pick<StatementFigure, "amount" | "currency" | "dueDate">) =>
+    JSON.stringify([institution, figure.amount, figure.currency, figure.dueDate]);
+  const canonicalBills = new Set<string>();
   const canonical = statementRows.flatMap((row): StatementFigure[] => {
     const revisionId = idText(row.statement_revision_id, "Credit-card statement revision");
     const window = { from: String(row.issue_date), dueDate: String(row.due_date), currency: String(row.currency) };
@@ -926,18 +933,22 @@ async function readStatementFigures(transaction: PGliteTransaction): Promise<Sta
     const minimum = row.minimum_coefficient == null
       ? null
       : exactAmountKey(String(row.minimum_coefficient), Number(row.minimum_scale));
-    return [
+    const figures: StatementFigure[] = [
       { ...window, match: { origin: "canonical", revisionId, figure: "total" }, amount: total },
       ...(minimum === null || minimum === total ? [] : [{ ...window, match: { origin: "canonical" as const, revisionId, figure: "minimum" as const }, amount: minimum }]),
     ];
+    for (const figure of figures) canonicalBills.add(sameBill(String(row.institution_key), figure));
+    return figures;
   });
-  const preview = (await readPreviewStatementFigures(transaction)).map((figure): StatementFigure => ({
-    match: { origin: "preview", previewAccountId: figure.previewAccountId, statementKey: figure.statementKey, figure: figure.figure },
-    from: figure.from,
-    dueDate: figure.dueDate,
-    currency: figure.currency,
-    amount: decimalAmountKey(figure.amount),
-  }));
+  const preview = (await readPreviewStatementFigures(transaction))
+    .filter((figure) => !canonicalBills.has(sameBill(figure.institution, { ...figure, amount: decimalAmountKey(figure.amount) })))
+    .map((figure): StatementFigure => ({
+      match: { origin: "preview", previewAccountId: figure.previewAccountId, statementKey: figure.statementKey, figure: figure.figure },
+      from: figure.from,
+      dueDate: figure.dueDate,
+      currency: figure.currency,
+      amount: decimalAmountKey(figure.amount),
+    }));
   return [...canonical, ...preview];
 }
 
@@ -1076,12 +1087,18 @@ async function ownAccountTransfers(
 ): Promise<OwnAccountTransfers> {
   const dates = refreshed?.rows.filter((row) => DEPOSIT_STREAMS.has(row.stream)).map((row) => row.effectiveOn).sort();
   const span = dates === undefined ? null : dates.length === 0 ? undefined : { from: dates[0]!, to: dates.at(-1)! };
-  const priorCounterparts = refreshed === null || refreshed.ids.length === 0 ? [] : await query<Row>(
+  // Only a deposit row names a counterpart. A refreshed id with no current row,
+  // such as a withdrawn one, may have been one.
+  const mayHaveNamed = refreshed !== null && ((dates?.length ?? 0) > 0 || refreshed.ids.length > refreshed.rows.length);
+  const priorCounterparts = !mayHaveNamed ? [] : await query<Row>(
     transaction,
     `SELECT current.transaction_id
        FROM current_transaction_enrichment current
-       JOIN enrichment_run_outputs output ON output.assertion_id = current.assertion_id
-      WHERE current.field_name = 'kind' AND output.source_field = 'naming_transaction_id'
+       JOIN enrichment_run_outputs output
+         ON output.transaction_id = current.transaction_id AND output.field_name = 'kind'
+        AND output.assertion_id = current.assertion_id
+      WHERE current.field_name = 'kind' AND current.value_text = 'transfer.internal'
+        AND output.source_field = 'naming_transaction_id'
         AND output.source_value_text = ANY(?::text[])`,
     [refreshed.ids.map((id) => idText(id, "Refreshed transaction"))],
   );
@@ -1154,12 +1171,23 @@ async function ownAccountTransfers(
     left.currency === right.currency &&
     dayGap(left.effectiveOn, right.effectiveOn) <= OWN_ACCOUNT_TRANSFER_WINDOW_DAYS;
   const naming = legs.filter((leg) => leg.named !== null);
+  const byAccount = (rows: readonly DepositLeg[], accountOf: (leg: DepositLeg) => string) => {
+    const grouped = new Map<string, DepositLeg[]>();
+    for (const leg of rows) {
+      const group = grouped.get(accountOf(leg));
+      if (group) group.push(leg);
+      else grouped.set(accountOf(leg), [leg]);
+    }
+    return grouped;
+  };
+  const legsByAccount = byAccount(legs, (leg) => leg.accountId);
+  const namingByNamedAccount = byAccount(naming, (leg) => leg.named!.accountId);
   const candidatesOf = new Map(naming.map((leg) => [
     leg.transactionId,
-    legs.filter((candidate) => candidate.accountId === leg.named!.accountId && opposite(leg, candidate)),
+    (legsByAccount.get(leg.named!.accountId) ?? []).filter((candidate) => opposite(leg, candidate)),
   ]));
   const namersOf = (candidate: DepositLeg) =>
-    naming.filter((leg) => leg.named!.accountId === candidate.accountId && opposite(leg, candidate));
+    (namingByNamedAccount.get(candidate.accountId) ?? []).filter((leg) => opposite(leg, candidate));
 
   const matches = new Map<string, OwnAccountTransferMatch>();
   for (const leg of naming)
@@ -1183,6 +1211,48 @@ async function ownAccountTransfers(
   return { matches, partners: [...partners] };
 }
 
+/**
+ * Whether a deposit account a note can name in full (ADR 0171) is owned at
+ * the cutoff but was not at the last projection: it was created since, or it
+ * is an intermediary-source account a direct source no longer covers. Notes
+ * naming it can lie anywhere in time, so the caller then re-derives every Kind.
+ */
+async function ownsNewNameableAccount(transaction: PGliteTransaction, cutoffSequence: number): Promise<boolean> {
+  const last = await first<Row>(
+    transaction,
+    `SELECT projected.commit_sequence
+       FROM current_projection_state state
+       JOIN canonical_commits projected ON projected.commit_id = state.commit_id
+      WHERE state.generation = 1`,
+  );
+  if (!last) return false;
+  const lastSequence = Number(last.commit_sequence);
+  const numbered = (await query<Row>(
+    transaction,
+    `SELECT encode(account.account_id, 'hex') AS account_id, account.account_no,
+            connection.integration_namespace, created.commit_sequence
+       FROM financial_accounts account
+       JOIN source_connections connection ON connection.source_connection_id = account.source_connection_id
+       JOIN canonical_commits created ON created.commit_id = account.created_commit_id
+      WHERE account.account_type = 'depository'
+        AND account.stream IN ('domestic-deposit', 'foreign-currency-deposit')
+        AND account.account_no IS NOT NULL
+        AND created.commit_sequence <= ?`,
+    [cutoffSequence],
+  )).filter((row) => accountNumberComparisonKey(String(row.account_no)) !== null);
+  const created = numbered.filter((row) => Number(row.commit_sequence) > lastSequence);
+  // Only an intermediary-source account is ever covered, so only one can stop being covered.
+  const coverable = numbered.filter((row) =>
+    Number(row.commit_sequence) <= lastSequence && sourceInstitution(String(row.integration_namespace))?.kind === "intermediary");
+  if (created.length === 0 && coverable.length === 0) return false;
+  const coveredNow = new Set(await readPGliteCoveredAccountIds(transaction, cutoffSequence));
+  if (created.some((row) => !coveredNow.has(String(row.account_id)))) return true;
+  const uncovered = coverable.filter((row) => !coveredNow.has(String(row.account_id)));
+  if (uncovered.length === 0) return false;
+  const coveredBefore = new Set(await readPGliteCoveredAccountIds(transaction, lastSequence));
+  return uncovered.some((row) => coveredBefore.has(String(row.account_id)));
+}
+
 async function refreshCurrentEnrichment(
   transaction: PGliteTransaction,
   context: PGliteCanonicalProjectionContext,
@@ -1203,9 +1273,13 @@ async function refreshCurrentEnrichment(
   const affected = [...refreshedIds, ...partnerIds];
   const prior = await query<Row>(
     transaction,
-    `SELECT current.transaction_id, current.assertion_id, current.value_text, current.route_id, assertion.rule_lineage
+    `SELECT current.transaction_id, current.assertion_id, current.value_text, current.route_id, assertion.rule_lineage,
+            output.source_field, output.source_value_text, output.provenance_json::jsonb ->> 'evidenceKind' AS evidence_kind
        FROM current_transaction_enrichment current
        JOIN assertions assertion ON assertion.assertion_id = current.assertion_id
+       LEFT JOIN enrichment_run_outputs output
+         ON output.transaction_id = current.transaction_id AND output.field_name = 'kind'
+        AND output.assertion_id = current.assertion_id
       WHERE current.field_name = 'kind' AND current.origin = 'derived'
         ${refreshAll ? "" : `AND current.transaction_id IN (${inList(affected)})`}`,
     refreshAll ? [] : affected,
@@ -1302,11 +1376,16 @@ async function refreshCurrentEnrichment(
         String(last.rule_lineage) === kind.ruleLineage
       );
     }
+    // The evidence is compared too: a Kind kept on new evidence, such as another
+    // Statement figure or another naming row, records that evidence.
     return !(
       previous &&
       String(previous.value_text) === kind.value &&
       String(previous.route_id) === kind.routeId &&
-      String(previous.rule_lineage) === kind.ruleLineage
+      String(previous.rule_lineage) === kind.ruleLineage &&
+      previous.evidence_kind === kind.evidenceKind &&
+      previous.source_field === kind.sourceField &&
+      previous.source_value_text === kind.sourceValue
     );
   });
 
@@ -1719,13 +1798,12 @@ export async function refreshPGliteCurrentProjectionInTransaction(
   await refreshCurrentFields(transaction, context, affected);
   await syncGenerationTransactions(transaction, generationId, affected, context.commitId);
   await refreshCurrentAccountsAndBalances(transaction, generationId, context, affectedAccounts);
-  const current = await readCurrentTransactions(
-    transaction,
-    context.refreshEnrichmentAll ? undefined : affected,
-  );
+  const refreshEnrichmentAll = context.refreshEnrichmentAll === true ||
+    await ownsNewNameableAccount(transaction, context.cutoffSequence);
+  const current = await readCurrentTransactions(transaction, refreshEnrichmentAll ? undefined : affected);
   const projectionContext = await refreshCurrentEnrichment(
     transaction,
-    { ...context, affectedTransactionIds: affected },
+    { ...context, refreshEnrichmentAll, affectedTransactionIds: affected },
     current,
     affected,
   );
