@@ -213,8 +213,8 @@ const en = {
       matchRejection: {
         reject: {
           "statement-figure": "Not a card bill payment",
-          "account-number": "Not a transfer between my accounts",
-          "account-number-counterpart": "Not a transfer between my accounts",
+          "account-number": "Not a transfer between your accounts",
+          "account-number-counterpart": "Not a transfer between your accounts",
         } satisfies Record<MatchKind, string>,
         rejected: {
           "statement-figure": "You said this is not a card bill payment",

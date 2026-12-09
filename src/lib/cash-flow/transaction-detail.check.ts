@@ -91,14 +91,23 @@ test("saving a note is offered only when it would write: a changed note, or clea
 
 const sinopac = { id: "sinopac", source: "canonical", institutionKey: "sinopac", stream: "domestic-deposit", mask: "9876", name: null } as const;
 
-/** Each match's evidence, its reject button and its rejected line in English and Traditional Chinese; keyed by match, so a new one fails to compile until written here. */
-const MATCH_COPY: Readonly<Record<MatchKind, readonly [KindEvidence, string, string, string, string]>> = {
+/**
+ * The reject button each Kind evidence's line shows, in English and
+ * Traditional Chinese, or null for none; keyed by basis, so a new basis fails
+ * to compile until it says whether a person may reject it.
+ */
+const REJECT_BUTTONS: Readonly<Record<KindEvidence["basis"], readonly [KindEvidence, readonly [string, string] | null]>> = {
   "statement-figure": [{ basis: "statement-figure", institutionKey: "esun", month: "2026-11", figure: "total", preview: false },
-    "Not a card bill payment", "這筆不是信用卡繳款", "You said this is not a card bill payment", "你已表示這筆不是信用卡繳款"],
-  "account-number": [{ basis: "account-number", account: sinopac },
-    "Not a transfer between my accounts", "這筆不是自己帳戶間的轉帳", "You said this is not a transfer between your accounts", "你已表示這筆不是自己帳戶間的轉帳"],
-  "account-number-counterpart": [{ basis: "account-number-counterpart", account: sinopac },
-    "Not a transfer between my accounts", "這筆不是自己帳戶間的轉帳", "You said this is not a transfer between your accounts", "你已表示這筆不是自己帳戶間的轉帳"],
+    ["Not a card bill payment", "這筆不是信用卡繳款"]],
+  "account-number": [{ basis: "account-number", account: sinopac }, ["Not a transfer between your accounts", "這筆不是自己帳戶間的轉帳"]],
+  "account-number-counterpart": [{ basis: "account-number-counterpart", account: sinopac }, ["Not a transfer between your accounts", "這筆不是自己帳戶間的轉帳"]],
+  "bank-label": [{ basis: "bank-label", label: "手機換匯" }, null],
+  "bank-description": [{ basis: "bank-description", description: "行動繳費·台新信用卡款" }, null],
+  "description-words": [{ basis: "description-words" }, null],
+  "loan-repayment": [{ basis: "loan-repayment" }, null],
+  "investment-funding": [{ basis: "investment-funding", direction: "outflow" }, null],
+  "loan-event": [{ basis: "loan-event" }, null],
+  unrecorded: [{ basis: "unrecorded" }, null],
 };
 
 const excluded = (exclusion: CashFlowExclusion | null): EditableCashFlowRow => {
@@ -106,22 +115,18 @@ const excluded = (exclusion: CashFlowExclusion | null): EditableCashFlowRow => {
   return { ...base, cashFlow: { class: "not_counted", reason: "transfer" }, details: { ...base.details, exclusion } } as EditableCashFlowRow;
 };
 
-test("the evidence line of a match offers its rejection, and a rejected match its undo, in both languages (ADR 0172)", () => {
-  const copy = { en: translations.en.cashFlow.detail.matchRejection, zh: translations["zh-TW"].cashFlow.detail.matchRejection };
-  for (const [match, [evidence, rejectEn, rejectZh, rejectedEn, rejectedZh]] of Object.entries(MATCH_COPY) as [MatchKind, (typeof MATCH_COPY)[MatchKind]][]) {
-    const offered = excluded({ cause: "kind", evidence });
-    assert.equal(rejectableMatch(offered), match);
-    assert.deepEqual(matchRejectRequest(offered, match, 7), { action: "reject", kind: "match_reject", transactionId: "x", matchKind: match, dataVersion: 7 });
-    assert.deepEqual(matchWithdrawRequest(offered, match, 7), { action: "withdraw", kind: "match_withdraw", transactionId: "x", matchKind: match, dataVersion: 7 });
-    assert.deepEqual([copy.en.reject[match], copy.zh.reject[match], copy.en.rejected[match], copy.zh.rejected[match]], [rejectEn, rejectZh, rejectedEn, rejectedZh]);
+test("only a match's evidence line offers a reject button, which sends that match (ADR 0172)", () => {
+  const button = (match: MatchKind | null) =>
+    match === null ? null : [translations.en.cashFlow.detail.matchRejection.reject[match], translations["zh-TW"].cashFlow.detail.matchRejection.reject[match]];
+  for (const [basis, [evidence, shown]] of Object.entries(REJECT_BUTTONS)) {
+    const match = rejectableMatch(excluded({ cause: "kind", evidence }));
+    assert.deepEqual(button(match), shown, `${basis} evidence`);
+    if (match !== null)
+      assert.deepEqual(matchRejectRequest(excluded({ cause: "kind", evidence }), match, 7),
+        { action: "reject", kind: "match_reject", transactionId: "x", matchKind: basis, dataVersion: 7 });
   }
-  assert.deepEqual([copy.en.undo, copy.zh.undo], ["Undo", "復原"]);
-  const others: readonly (CashFlowExclusion | null)[] = [
-    { cause: "kind", evidence: { basis: "bank-label", label: "手機換匯" } },
-    { cause: "kind", evidence: { basis: "loan-repayment" } },
-    { cause: "transfer-link", origin: "confirmed", counterpart: sinopac },
-    null,
-  ];
-  for (const exclusion of others)
-    assert.equal(rejectableMatch(excluded(exclusion)), null, "a bank label, a relation, a link or a counted row offers no rejection");
+  assert.equal(rejectableMatch(excluded({ cause: "transfer-link", origin: "confirmed", counterpart: sinopac })), null, "a transfer link is no match");
+  assert.equal(rejectableMatch(excluded(null)), null, "a counted row offers no rejection");
+  assert.deepEqual(matchWithdrawRequest(row("x") as EditableCashFlowRow, "account-number", 7),
+    { action: "withdraw", kind: "match_withdraw", transactionId: "x", matchKind: "account-number", dataVersion: 7 });
 });

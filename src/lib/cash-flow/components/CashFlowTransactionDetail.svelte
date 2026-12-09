@@ -55,6 +55,7 @@
   let noteDraft = row.details.note ?? "";
   let shownNote = row.details.note;
   let tagDraft = "";
+  let evidenceBlock: HTMLElement | null = null;
 
   $: edit = editableRow(row) ? row.details.edit : null;
   $: rejectable = editableRow(row) ? rejectableMatch(row) : null;
@@ -151,9 +152,13 @@
     void run("tags", tagRemoveRequest(row, tagId, dataVersion));
   }
 
-  function decideMatch(matchKind: MatchKind, withdraw: boolean) {
+  async function decideMatch(matchKind: MatchKind, withdraw: boolean) {
     if (!editableRow(row)) return;
-    void run("match", (withdraw ? matchWithdrawRequest : matchRejectRequest)(row, matchKind, dataVersion));
+    await run("match", (withdraw ? matchWithdrawRequest : matchRejectRequest)(row, matchKind, dataVersion));
+    if (saved !== "match") return;
+    // The pressed button is gone once the page is read again; its opposite takes focus so it does not fall to the page.
+    await tick();
+    evidenceBlock?.querySelector<HTMLElement>(withdraw ? "[data-detail-match-reject]" : `[data-detail-match-undo='${matchKind}']`)?.focus();
   }
 
   function remainderText(..._inputs: unknown[]): string {
@@ -189,20 +194,20 @@
           <span class="tag-line">{#each edit.tags as tag (tag.tagId)}<span class="chip small">#{tag.label}</span>{/each}</span>
         {/if}
       </div>
-      {#if row.details.exclusion || edit?.rejections.length}
-        <div class="evidence">
+      {#if row.details.exclusion || edit?.rejections.length || busy === "match" || error?.section === "match"}
+        <div class="evidence" bind:this={evidenceBlock}>
           {#if row.details.exclusion}
             <p class="line">
               <span class="muted" data-detail-exclusion={row.details.exclusion.cause}>{exclusionText($t, row.details.exclusion)}</span>
               {#if rejectable}
-                <button type="button" class="text-link" disabled={busy !== null} data-detail-match-reject={rejectable} onclick={() => decideMatch(rejectable, false)}>{$t.cashFlow.detail.matchRejection.reject[rejectable]}</button>
+                <button type="button" class="text-link" disabled={busy !== null} data-detail-match-reject={rejectable} onclick={() => void decideMatch(rejectable, false)}>{$t.cashFlow.detail.matchRejection.reject[rejectable]}</button>
               {/if}
             </p>
           {/if}
           {#each edit?.rejections ?? [] as match (match)}
             <p class="line">
-              <span class="muted" data-detail-match-rejected={match}>{$t.cashFlow.detail.matchRejection.rejected[match]}</span>
-              <button type="button" class="text-link" disabled={busy !== null} data-detail-match-undo={match} onclick={() => decideMatch(match, true)}>{$t.cashFlow.detail.matchRejection.undo}</button>
+              <span class="muted" id="cash-flow-detail-rejected-{match}" data-detail-match-rejected={match}>{$t.cashFlow.detail.matchRejection.rejected[match]}</span>
+              <button type="button" class="text-link" disabled={busy !== null} aria-describedby="cash-flow-detail-rejected-{match}" data-detail-match-undo={match} onclick={() => void decideMatch(match, true)}>{$t.cashFlow.detail.matchRejection.undo}</button>
             </p>
           {/each}
           {@render status("match")}
