@@ -46,6 +46,7 @@ type CaptchaSourceFingerprint = {
   frameUrl: string;
   frameIdentity: string;
   sourceMarker: string;
+  /** In the image's own frame's viewport, so not comparable with contract rectangles. */
   rect: HumanVerificationRect;
   naturalWidth?: number;
   naturalHeight?: number;

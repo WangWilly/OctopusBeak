@@ -79,7 +79,7 @@ test("an unsized image is current at its loaded size, not the alt-text box it sh
     const page = await browser.newPage();
     await page.setContent(`
       <img id="captcha" alt="CAPTCHA">
-      <script>setTimeout(() => { document.getElementById("captcha").src = "${solidPngDataUrl(10)}"; }, 300);</script>
+      <script>window.assignSource = () => { document.getElementById("captcha").src = "${solidPngDataUrl(10)}"; };</script>
     `, { waitUntil: "load" });
     const altBox = await page.locator("#captcha").boundingBox();
     assert.ok(altBox && altBox.width > 0 && altBox.width !== 120, "the alt text renders a box of another size before the source loads");
@@ -94,7 +94,11 @@ test("an unsized image is current at its loaded size, not the alt-text box it sh
         scope: page,
       }),
     });
-    const capture = await owner.capture("session", {} as HumanAssistanceContract);
+    const pending = owner.capture("session", {} as HumanAssistanceContract);
+    const timer = setTimeout(() => {
+      void page.evaluate(() => (window as unknown as { assignSource(): void }).assignSource()).catch(() => undefined);
+    }, 100);
+    const capture = await pending.finally(() => clearTimeout(timer));
     assert.ok(capture, "the capture waits for the source's pixels");
     assert.equal(await owner.isCurrent("session", {} as HumanAssistanceContract, capture), true, "the loaded image is still the captured one");
     assert.deepEqual([capture.fingerprint.rect.width, capture.fingerprint.rect.height], [120, 40], "the capture records the loaded size");
