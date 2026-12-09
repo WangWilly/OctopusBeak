@@ -29,6 +29,9 @@ const KIND_REDERIVATIONS = [
   // A card outflow whose issuer label names the card's interest or fee reads
   // interest.charged or fee.card, and so takes the interest-and-fees category.
   "kind-rederivation-credit-card-charge-kinds-v1",
+  // A deposit fee line whose label names a transfer, such as 跨行手續費, reads
+  // as a fee rather than transfer.external.
+  "kind-rederivation-bank-fee-labels-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

@@ -133,3 +133,34 @@ test("a card's interest or fee line projected as a purchase gets its Kind and th
     await fixture.close();
   }
 });
+
+test("a deposit fee line projected as a transfer gets its fee Kind and the interest-and-fees category when the store next opens, once", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const fee = await fixture.addTransaction({
+      amount: "15", direction: "outflow", date: "2026-09-12", description: "跨行轉帳", account: "salary-account",
+      accountStream: { namespace: "fubon", stream: "domestic-deposit", accountType: "depository" },
+    });
+    await installFinancialStore(fixture.database);
+    // Projected before fee labels were read first: the label's 跨行 made it a transfer.
+    await fixture.store.query("ALTER TABLE transaction_revisions DISABLE TRIGGER USER");
+    await fixture.store.query(
+      `UPDATE transaction_revisions SET description = $2
+        WHERE revision_id = (SELECT revision_id FROM current_transactions WHERE transaction_id = $1)`,
+      [idBytes(fee), "跨行手續費"],
+    );
+    await fixture.store.query("ALTER TABLE transaction_revisions ENABLE TRIGGER USER");
+    await fixture.store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["kind-rederivation-bank-fee-labels-v1"]);
+    const read = async (field: string) => (await fixture.store.query<{ taxonomy_code: string }>(
+      "SELECT taxonomy_code FROM current_transaction_enrichment WHERE transaction_id = $1 AND field_name = $2", [idBytes(fee), field])).rows[0]?.taxonomy_code ?? null;
+    assert.deepEqual([await read("kind"), await read("category")], ["transfer.external", null]);
+
+    await installFinancialStore(fixture.database);
+    assert.deepEqual([await read("kind"), await read("category")], ["fee.bank", "interest_and_fees"]);
+    const before = await fixture.knowledgeAt();
+    await installFinancialStore(fixture.database);
+    assert.equal(await fixture.knowledgeAt(), before, "a second open re-derives nothing");
+  } finally {
+    await fixture.close();
+  }
+});
