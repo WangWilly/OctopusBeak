@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Accepted amendment: [ADR 0173](./0173-fubon-and-hncb-labels-and-bill-payments-in-spending.md) adds Fubon's and HNCB's fixed transfer and bill labels, read whole by the account's Institution in one direction, and adds `transfer` and `payment.bill` to the bank producer's outputs.
+Accepted amendment: [ADR 0173](./0173-fubon-and-hncb-labels-and-bill-payments-in-spending.md) adds Fubon's and HNCB's fixed transfer and bill labels, read whole by the account's Institution in one direction after every other rule and only to refine a fallback or a weak transfer, and adds `transfer` and `payment.bill` to the bank producer's outputs.
 
 The bank Kind classifier joined a row's description with its raw source payload JSON and ran keyword rules over the result. Every foreign-currency payload has a `feeAmount` key, so the fee rule matched every foreign-currency row the earlier rules missed, and Sinopac and Cathay exchange and settlement rows became `fee.bank` (#478). The same text also holds base64 digests, which can contain `fee`, `ach` or `atm` by chance.
 
