@@ -201,6 +201,9 @@ function mapPosition(position: CanonicalOverviewPosition): AssetPositionDto {
     valueExact: position.amount ? { ...position.amount.exact } : null,
     ...(position.amount ? { valueAvailability: "available" as const } : { valueAvailability: "awaiting" as const }),
     currency: position.currency,
+    cost: position.cost
+      ? { currency: position.cost.currency, value: exactToNumber(position.cost.exact), exact: { ...position.cost.exact } }
+      : null,
   };
 }
 

@@ -7,7 +7,9 @@
   import { downloadCsv } from "$lib/shared-accounts/download-csv.ts";
   import { accountModalTitle } from "$lib/shared-accounts/localize-account.ts";
   import {
+    formatPositionReturn,
     positionPrice,
+    positionReturn,
     positionShares,
     positionsCsv,
     recentDividends,
@@ -63,6 +65,8 @@
       units: $t.positions.units,
       price: $t.positions.price,
       value: $t.positions.value,
+      cost: $t.positions.cost,
+      return: $t.positions.unrealizedReturn,
       currency: $t.positions.currency,
       share: $t.positions.share,
     }));
@@ -103,12 +107,21 @@
               <th class="right">{$t.positions.units}</th>
               <th class="right">{$t.positions.price}</th>
               <th class="right">{$t.positions.value}</th>
+              <th class="right return-head">
+                {$t.positions.cost}
+                <span class="qualifier stacked-return">{$t.positions.unrealizedReturn}</span>
+              </th>
+              <th class="right return-head return-column" aria-label={$t.positions.unrealizedReturn}>
+                {$t.positions.returnHeading}
+                <span class="qualifier">{$t.positions.returnQualifier}</span>
+              </th>
               <th>{$t.positions.share}</th>
             </tr>
           </thead>
           <tbody>
             {#each sortedRows as row}
               {@const share = shares.get(row.symbol)}
+              {@const ratio = positionReturn(row)}
               <tr>
                 <td class="symbol num">{row.symbol}</td>
                 <td class="name">{row.name}</td>
@@ -119,6 +132,23 @@
                     <span class="awaiting-value">{$t.positions.valueAwaiting}</span>
                   {:else}
                     <span data-sensitive>{formatPositionValue(row)}</span>
+                  {/if}
+                </td>
+                <td class="right money" data-position-cost>
+                  {#if row.cost}
+                    <span data-sensitive>{formatMoney(row.cost, { locale: $locale })}</span>
+                  {:else}
+                    <span class="muted">—</span>
+                  {/if}
+                  {#if ratio !== null}
+                    <span class="stacked-return" class:positive={ratio > 0} class:negative={ratio < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
+                  {/if}
+                </td>
+                <td class="right money return-column" data-position-return>
+                  {#if ratio === null}
+                    <span class="muted">—</span>
+                  {:else}
+                    <span class:positive={ratio > 0} class:negative={ratio < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
                   {/if}
                 </td>
                 <td>
@@ -133,7 +163,7 @@
                 </td>
               </tr>
             {:else}
-              <tr><td class="empty" colspan="6">{$t.positions.noRows}</td></tr>
+              <tr><td class="empty" colspan="8">{$t.positions.noRows}</td></tr>
             {/each}
           </tbody>
         </table>
@@ -190,6 +220,24 @@
   .symbol { color: var(--muted); font-size: 12px; }
   .name { font-size: 13px; font-weight: 700; }
   .value { font-weight: 750; }
+  .return-head { white-space: normal; }
+  .qualifier {
+    display: block;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .positive { color: var(--success); font-weight: 750; }
+  .negative { color: var(--danger); font-weight: 750; }
+  .stacked-return { display: none; }
+
+  /* A narrow panel keeps every column in view by showing the return under the cost. */
+  @media (max-width: 900px) {
+    .positions-table th,
+    .positions-table td { padding-inline: var(--space-3); }
+    .return-column { display: none; }
+    .stacked-return { display: block; }
+  }
 
   .share {
     display: flex;
