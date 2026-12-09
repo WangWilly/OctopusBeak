@@ -17,6 +17,7 @@ function row(id: string, account: string, coefficient: string): CashFlowRow {
       description: null, counterparty: null, note: null, time: null,
       account: { id: account, source: "canonical", institutionKey: null, stream: null, mask: null, name: null },
       edit: null,
+      exclusion: null,
     },
     transferLinkId: null,
     exchangeLabel: false,

@@ -38,6 +38,7 @@ function row(id: string, direction: "inflow" | "outflow", overrides: Partial<Cas
       description: null, counterparty: null, note: null, time: null,
       account: { id: "bank-a", source: "canonical", institutionKey: null, stream: null, mask: null, name: null },
       edit: null,
+      exclusion: null,
     },
     transferLinkId: null,
     exchangeLabel: false,
@@ -209,7 +210,7 @@ test("an exchange states both amounts and the rate they imply, and evidence as t
   const exchangeRow = (id: string, direction: "outflow" | "inflow", amount: CashFlowRow["amount"], institutionKey = "bank", exchangeLabel = true) =>
     row(id, direction, {
       amount, exchangeLabel, kind: evidence("transfer.internal"), cashFlow: TRANSFER,
-      details: { description: null, counterparty: null, note: null, time: null, account: account(institutionKey), edit: null },
+      details: { description: null, counterparty: null, note: null, time: null, account: account(institutionKey), edit: null, exclusion: null },
     });
   const twd = { coefficient: "3270360", scale: 2, currency: "TWD" };
   const usd = { coefficient: "1000", scale: 0, currency: "USD" };
