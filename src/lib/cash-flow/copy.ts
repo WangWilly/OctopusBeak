@@ -211,6 +211,7 @@ const en = {
       pairAsTransfer: "Pair as a transfer…",
       exclusion: {
         bankLabel: (label: string) => `Bank label: ${label}`,
+        bankDescription: (description: string) => `Bank description: ${description}`,
         descriptionWords: "Read from words in the bank's description",
         statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
           `Amount equals the ${figure === "total" ? "total due" : "minimum payment"} on the ${institution} ${EN_MONTHS[month - 1]} statement${preview ? " (preview statement)" : ""}`,
@@ -567,6 +568,7 @@ const zh: typeof en = {
       pairAsTransfer: "配對成轉帳…",
       exclusion: {
         bankLabel: (label: string) => `銀行標籤：${label}`,
+        bankDescription: (description: string) => `銀行說明：${description}`,
         descriptionWords: "依銀行說明中的字詞判定",
         statementFigure: (institution: string, month: number, figure: StatementFigureName, preview: boolean) =>
           `金額等於${institution} ${month} 月帳單的${figure === "total" ? "應繳總額" : "最低應繳金額"}${preview ? "（預覽帳單）" : ""}`,

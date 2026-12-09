@@ -96,6 +96,8 @@ function kindEvidenceText(t: Translation, evidence: KindEvidence): string {
   switch (evidence.basis) {
     case "bank-label":
       return copy.bankLabel(evidence.label);
+    case "bank-description":
+      return copy.bankDescription(evidence.description);
     case "description-words":
       return copy.descriptionWords;
     case "statement-figure":

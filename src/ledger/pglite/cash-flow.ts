@@ -37,7 +37,7 @@ import {
   OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND,
   OWN_ACCOUNT_NUMBER_EVIDENCE_KIND,
 } from "../canonical/transaction-taxonomy.ts";
-import { carriesCurrencyExchangeLabel } from "../canonical/transaction-kind-classifier.ts";
+import { carriesCurrencyExchangeLabel, WHOLE_DESCRIPTION_KINDS } from "../canonical/transaction-kind-classifier.ts";
 import { isCathayLedgerLabel } from "../canonical/cathay-description-classifier.ts";
 import { STATEMENT_FIGURE_EVIDENCE, type CreditCardStatementFigureMatch, type StatementFigureName } from "./enrichment.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
@@ -86,8 +86,10 @@ export type CashFlowTransactionDetails = Readonly<{
  * `statement-figure`, `account-number` and `account-number-counterpart`.
  */
 export type KindEvidence =
-  /** The bank's own label for the row: the first part of its description. */
+  /** The bank's own label for the row: the first part of its description, or a Cathay passbook label. */
   | Readonly<{ basis: "bank-label"; label: string }>
+  /** The whole description, when a rule proved the Kind from all of it; a long digit run shows only its last four. */
+  | Readonly<{ basis: "bank-description"; description: string }>
   /** Words anywhere in the description or the source record, not its label. */
   | Readonly<{ basis: "description-words" }>
   /** `month` is the Statement's `YYYY-MM`: its cycle end, or a Preview statement's closing date or cycle end. */
@@ -283,19 +285,27 @@ const storedId = (value: string): string | null => UUID.test(value) ? value.toLo
  * bank's label. Cathay's producer records its description match as
  * `description`, and only a whole passbook label there is a label.
  */
-function bankRuleEvidence(sourceField: string | null, description: string): StoredKindEvidence {
+function bankRuleEvidence(sourceField: string | null, description: string, kind: string | null): StoredKindEvidence {
   if (sourceField === "description")
     return isCathayLedgerLabel(description) ? { basis: "bank-label", label: description.trim() } : { basis: "description-words" };
-  const label = sourceField === "source_description" ? shownBankLabel(description) : "";
+  if (sourceField !== "source_description") return { basis: "description-words" };
+  if (kind !== null && WHOLE_DESCRIPTION_KINDS.has(kind) && description.trim() !== "")
+    return { basis: "bank-description", description: maskAccountNumbers(description.trim()) };
+  const label = maskAccountNumbers(shownBankLabel(description));
   return label === "" ? { basis: "description-words" } : { basis: "bank-label", label };
 }
 
-/** Parse a Kind's stored evidence. */
-function parseKindEvidence({ evidenceKind, sourceField, sourceValue }: KindSource): StoredKindEvidence {
+/** A description with each run of eight or more digits, which may be an account number, cut to its last four. */
+function maskAccountNumbers(text: string): string {
+  return text.replace(/\d{8,}/gu, (digits) => `****${lastFour(digits)}`);
+}
+
+/** Parse the stored evidence of a transaction's current Kind, `kind`. */
+function parseKindEvidence({ evidenceKind, sourceField, sourceValue }: KindSource, kind: string | null): StoredKindEvidence {
   const value = sourceValue ?? "";
   switch (evidenceKind) {
     case "bank-rule":
-      return bankRuleEvidence(sourceField, value);
+      return bankRuleEvidence(sourceField, value, kind);
     case "loan-relation":
       return { basis: "loan-repayment" };
     case "investment-relation":
@@ -402,7 +412,7 @@ async function accountsByTransaction(reader: PGliteSpendingReader, transactionId
  * is gone reads as unrecorded.
  */
 async function readKindEvidence(reader: PGliteSpendingReader, rows: readonly DatedCashFlowTransaction[]): Promise<ReadonlyMap<string, KindEvidence>> {
-  const stored = new Map(rows.map((row) => [row.transactionId, row.kindSource === null ? UNRECORDED : parseKindEvidence(row.kindSource)]));
+  const stored = new Map(rows.map((row) => [row.transactionId, row.kindSource === null ? UNRECORDED : parseKindEvidence(row.kindSource, row.spending.kind)]));
   const all = [...stored.values()];
   const distinct = (values: readonly string[]) => [...new Set(values)];
   const canonical = await canonicalStatements(reader, distinct(all.flatMap((entry) =>

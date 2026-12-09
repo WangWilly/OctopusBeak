@@ -103,10 +103,26 @@ test("the evidence line shows the bank text that proved the Kind (ADR 0172)", as
   await withFixture(async (fixture) => {
     const cathay = (description: string) =>
       fixture.addTransaction({ amount: "600", direction: "outflow", date: "2026-10-08", description, account: "cathay-twd", accountStream: CATHAY_DEPOSIT });
+    const fubon = (description: string) =>
+      fixture.addTransaction({ amount: "700", direction: "outflow", date: "2026-10-09", description, account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT });
     const ledgerLabel = await cathay("跨行提款");
     const cathayWords = await cathay("CREDIT CARD AUTOPAY");
+    const cardBill = await fubon("行動繳費·台新信用卡款");
+    const loanLabel = await fubon("放款繳款 · 房貸");
+    const subscription = await fixture.addTransaction({
+      amount: "3000", direction: "outflow", date: "2026-10-10",
+      description: "轉帳支取 · 1234567890123456 YT01 FS12345678 約定申購 12345 174 FISB",
+      account: "yuanta-twd", accountStream: { namespace: "yuanta", stream: "domestic-deposit", accountType: "depository", institutionKey: "yuanta-bank" },
+    });
     const report = await readPGliteCashFlow(fixture.store, OCTOBER);
     const exclusionOf = (id: string) => report.transactions.find((row) => row.transactionId === id)?.details.exclusion;
+    assert.deepEqual(exclusionOf(cardBill), { cause: "kind", evidence: { basis: "bank-description", description: "行動繳費·台新信用卡款" } },
+      "Fubon's card-bill rule reads the whole line, not its 行動繳費 label");
+    assert.deepEqual(exclusionOf(subscription), {
+      cause: "kind", evidence: { basis: "bank-description", description: "轉帳支取 · ****3456 YT01 FS****5678 約定申購 12345 174 FISB" },
+    }, "Yuanta's subscription rule reads the whole line, and no full account number is shown");
+    assert.deepEqual(exclusionOf(loanLabel), { cause: "kind", evidence: { basis: "bank-label", label: "放款繳款" } },
+      "a label rule shows its label alone");
     assert.deepEqual(exclusionOf(ledgerLabel), { cause: "kind", evidence: { basis: "bank-label", label: "跨行提款" } },
       "a Cathay passbook label is the bank's label");
     assert.deepEqual(exclusionOf(cathayWords), { cause: "kind", evidence: { basis: "description-words" } },

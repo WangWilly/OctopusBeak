@@ -92,6 +92,8 @@ const kind = (evidence: KindEvidence): CashFlowExclusion => ({ cause: "kind", ev
 /** Every Kind evidence's line; keyed by basis, so a new basis fails to compile until its text is written here. */
 const KIND_EVIDENCE_LINES: Readonly<Record<KindEvidence["basis"], readonly ExclusionCase[]>> = {
   "bank-label": [[kind({ basis: "bank-label", label: "手機換匯" }), "Bank label: 手機換匯", "銀行標籤：手機換匯"]],
+  "bank-description": [[kind({ basis: "bank-description", description: "行動繳費·台新信用卡款" }),
+    "Bank description: 行動繳費·台新信用卡款", "銀行說明：行動繳費·台新信用卡款"]],
   "description-words": [[kind({ basis: "description-words" }), "Read from words in the bank's description", "依銀行說明中的字詞判定"]],
   "statement-figure": [
     [kind({ basis: "statement-figure", institutionKey: "esun", month: "2026-11", figure: "total", preview: false }),
