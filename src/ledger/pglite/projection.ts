@@ -1084,12 +1084,18 @@ async function ownAccountTransfers(
 ): Promise<OwnAccountTransfers> {
   const dates = refreshed?.rows.filter((row) => DEPOSIT_STREAMS.has(row.stream)).map((row) => row.effectiveOn).sort();
   const span = dates === undefined ? null : dates.length === 0 ? undefined : { from: dates[0]!, to: dates.at(-1)! };
-  const priorCounterparts = refreshed === null || refreshed.ids.length === 0 ? [] : await query<Row>(
+  // Only a deposit row names a counterpart. A refreshed id with no current row,
+  // such as a withdrawn one, may have been one.
+  const mayHaveNamed = refreshed !== null && ((dates?.length ?? 0) > 0 || refreshed.ids.length > refreshed.rows.length);
+  const priorCounterparts = !mayHaveNamed ? [] : await query<Row>(
     transaction,
     `SELECT current.transaction_id
        FROM current_transaction_enrichment current
-       JOIN enrichment_run_outputs output ON output.assertion_id = current.assertion_id
-      WHERE current.field_name = 'kind' AND output.source_field = 'naming_transaction_id'
+       JOIN enrichment_run_outputs output
+         ON output.transaction_id = current.transaction_id AND output.field_name = 'kind'
+        AND output.assertion_id = current.assertion_id
+      WHERE current.field_name = 'kind' AND current.value_text = 'transfer.internal'
+        AND output.source_field = 'naming_transaction_id'
         AND output.source_value_text = ANY(?::text[])`,
     [refreshed.ids.map((id) => idText(id, "Refreshed transaction"))],
   );
@@ -1162,12 +1168,23 @@ async function ownAccountTransfers(
     left.currency === right.currency &&
     dayGap(left.effectiveOn, right.effectiveOn) <= OWN_ACCOUNT_TRANSFER_WINDOW_DAYS;
   const naming = legs.filter((leg) => leg.named !== null);
+  const byAccount = (rows: readonly DepositLeg[], accountOf: (leg: DepositLeg) => string) => {
+    const grouped = new Map<string, DepositLeg[]>();
+    for (const leg of rows) {
+      const group = grouped.get(accountOf(leg));
+      if (group) group.push(leg);
+      else grouped.set(accountOf(leg), [leg]);
+    }
+    return grouped;
+  };
+  const legsByAccount = byAccount(legs, (leg) => leg.accountId);
+  const namingByNamedAccount = byAccount(naming, (leg) => leg.named!.accountId);
   const candidatesOf = new Map(naming.map((leg) => [
     leg.transactionId,
-    legs.filter((candidate) => candidate.accountId === leg.named!.accountId && opposite(leg, candidate)),
+    (legsByAccount.get(leg.named!.accountId) ?? []).filter((candidate) => opposite(leg, candidate)),
   ]));
   const namersOf = (candidate: DepositLeg) =>
-    naming.filter((leg) => leg.named!.accountId === candidate.accountId && opposite(leg, candidate));
+    (namingByNamedAccount.get(candidate.accountId) ?? []).filter((leg) => opposite(leg, candidate));
 
   const matches = new Map<string, OwnAccountTransferMatch>();
   for (const leg of naming)
