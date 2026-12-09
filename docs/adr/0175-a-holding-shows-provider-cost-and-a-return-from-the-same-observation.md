@@ -10,13 +10,13 @@ The holdings modal listed each position's units, price, value and share, but not
 
 **Yuanta Fund is the first source.** Each lot carries its 投資金額 as `cost`, in the lot's 投資幣別. A fund's cost is the sum of its lots' costs, summed as its value is. A fund with a lot that reports no 投資金額, or whose lot costs are in more than one currency, has no cost. A malformed 投資金額 fails the capture, as a malformed value already does. Admission checks that a grouped holding's cost equals the sum of its lots' costs, and that a holding has a cost exactly when every lot carries one in a single currency.
 
-**Every other source shows no cost.** Yuanta Trade keeps its capture as it is until a structure probe of a live page confirms its cost columns. TDCC securities and funds, Binance and MaiCoin report no cost, so their cost and return show 「—」.
+**Every other source shows no cost.** Yuanta Trade keeps its capture as it is until a structure probe of a live page confirms its cost columns. TDCC securities and funds, Binance and MaiCoin report no cost, so their cost and return show 「—」. The MaiCoin adapter used to pass any `cost` field on a MAX account row to the holding. MAX returns no cost in that shape, so the adapter now drops it.
 
-**Cost and return stay in the holding's own currency.** No rate is applied. The return is 「—」 when the cost is missing, is zero or negative, the value is awaited, or the cost and value are in different currencies.
+**Cost and return stay in the holding's own currency.** No rate is applied. The return is 「—」 when the cost is missing, is zero or negative, the value is awaited, or the cost and value are in different currencies. The page and the CSV round the return to 0.1%, half away from zero, and its sign follows the rounded value, so a return that rounds to zero reads 0.0% with no sign in both.
 
 **The contract version does not change.** `yuanta-fund/investment/canonical-v1` stays the installed contract, so [ADR 0085](0085-opening-a-store-installs-newly-registered-contracts.md) has nothing to install. The route declares `cost` and `sourceLots[].cost` as revisable payload fields ([ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.md)), as MaiCoin did for the fields it added in [ADR 0158](0158-the-max-commit-carries-row-type-state-and-twd-valuation.md). A holding record admitted before this decision has no cost in its payload. A same-day recapture repeats its record key, and without the declaration the store would refuse the new payload as `occurrence-conflict` and fail the whole Yuanta Fund commit. A revisable field name of the form `list[].member` names one member of every element of a top-level list. Declaring only each lot's cost keeps every other lot field under the occurrence comparison.
 
-Cost never feeds the holding record key, which is the collision key's only input, so the declaration can never re-key a record or continue one occurrence under another's key. A check asserts this.
+ADR 0055 kept investment routes from declaring revisable fields until their callers could translate a continued occurrence key. That restriction does not bite here. For every investment record, `recordEnvelope` in `investment.ts` derives the collision key one-to-one from the occurrence key, which is the record key. Continuation acts only when a collision key names a different admitted occurrence key, so for an investment record it never acts and never re-keys. The declaration only relaxes the comparison of payloads stored under the same key. Cost never feeds the holding record key, and a check asserts this.
 
 ## Considered options
 
@@ -30,6 +30,6 @@ Cost never feeds the holding record key, which is the collision key's only input
 
 - Only captures made after this decision carry cost ([ADR 0008](0008-source-scoped-lineage-and-strict-canonical-admission.md)). An earlier observation is not rewritten, so its holding shows 「—」 until the next Yuanta Fund sync.
 - The first sync after upgrade stores one new source record for each held fund whose record key repeats, because its payload gains `cost`. Later unchanged syncs store none.
-- The holdings modal and its CSV export show a cost and an 未實現報酬率（不含配息） column. A gain is green and a loss red, as elsewhere in the App. In a narrow window the return moves under the cost, so the table still fits without scrolling.
+- The holdings modal and its CSV export show a cost and an 未實現報酬率（不含息） column, using Yuanta's own wording for "excluding distributions". A gain is green and a loss red, as elsewhere in the App. In a narrow window the return moves under the cost, so the table still fits without scrolling.
 - Yuanta Trade follows once a live page confirms which column is its cost.
 - TDCC, Binance and MaiCoin holdings show 「—」 for cost and return.
