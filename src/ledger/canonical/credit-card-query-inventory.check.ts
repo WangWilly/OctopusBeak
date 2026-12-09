@@ -177,6 +177,20 @@ test("a statement grid counts the zero-value rows a capture leaves out against t
     assert.match(statementGridProblem(pagedShape, counted(zeroValueRowCounts), rows) ?? "complete", expected, name);
 });
 
+test("each billed period's count matches its own records and zero-value rows, not only the total", () => {
+  // Two billed grids of one and two rows; the totals match in every case below.
+  const grids = [declared("billed", "2026/09", 1), declared("billed", "2026/08", 2), noRecord];
+  const counted = (zeroValueRowCounts: readonly number[], recordCount: number) =>
+    completeness(grids, { periodRowCounts: [1, 2], recordCount, zeroValueRowCounts });
+  assert.equal(statementGridProblem(pagedShape, counted([0, 1, 0], 2), [billedIn("2026/09"), billedIn("2026/08")]), undefined);
+  const cases: readonly (readonly [string, readonly number[], readonly Row[]])[] = [
+    ["a record counted against another period", [0, 0, 0], [billedIn("2026/09"), billedIn("2026/09"), billedIn("2026/08")]],
+    ["a zero-value row counted against another period", [1, 0, 0], [billedIn("2026/09"), billedIn("2026/08")]],
+  ];
+  for (const [name, zeroValueRowCounts, rows] of cases)
+    assert.match(statementGridProblem(pagedShape, counted(zeroValueRowCounts, rows.length), rows) ?? "complete", /drifted from records/u, name);
+});
+
 test("a left-out zero-value row is counted against its grid and held to an admitted row's bucket rules", () => {
   const periods = ["2026/09", "2026/08"];
   assert.deepEqual(statementGridZeroValueRowCounts(pagedShape, periods, []), [0, 0, 0]);
