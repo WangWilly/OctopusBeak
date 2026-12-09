@@ -20,7 +20,7 @@ A preview product is `deposit`, `credit_card`, `time_deposit`, `foreign_currency
 
 ## Invariants
 
-- Preview data is written only to the tables in the Products table above. They live in the App's PGlite database and are created by the `preview-financial-data-v1` through `-v4` operational migrations (`PREVIEW_FINANCIAL_DATA_TABLES`).
+- Preview data is written only to the tables in the Products table above. They live in the App's PGlite database and are created by the `preview-financial-data-v1` through `-v5` operational migrations (`PREVIEW_FINANCIAL_DATA_TABLES`). Every ledger shape carries them, because the Kind projection reads Preview card statements.
 - Every write goes through the port's `write` or `deleteAll`, which advance the one `preview_data_revision` row in the same transaction. The live views watch that row, so a new preview table needs no change to them (ADR 0088).
 - A row without an ISO 4217 currency is refused. Amounts are exact decimal strings such as `"1234.50"`, never numbers. Both the port and the table `CHECK` constraints enforce this. A card purchase with a zero amount is refused, so a source leaves a zero-value card row out before it writes (ADR 0169).
 - A direction is `inflow`, `outflow`, or `unknown`. Use `unknown` when the source does not say. Never infer a direction from the sign, except for a card purchase whose bank section states that assumption and whose collection holds both signs.
@@ -33,6 +33,7 @@ A preview product is `deposit`, `credit_card`, `time_deposit`, `foreign_currency
 - A preview workflow never receives `financialCommit`. Its context has a `preview` writer bound to its own source, and a verified workflow with Attached Preview Products receives `previewWrite` beside its canonical commit port and binds it through `collectAttachedPreviewProducts`.
 - When the Preview features setting is off, preview sources are absent from sign-in settings, Sync all, Scheduled Collection, and direct runs, and attached products leave their verified source's Statement Selection. All preview data is excluded from every read and is retained.
 - Visibility is per Institution and product. While an enabled verified source covers the same Institution and product, that product is hidden from Statement Selection, is not collected, and its data is not read; the source's other products are unaffected.
+- A Preview card statement is the one Preview fact a canonical Kind reads (ADR 0171). The Kind projection reads statements through `preview_visibility`, the visibility the ledger last applied. `applyPGlitePreviewVisibility` records it when the worker opens the ledger and on `financial.preview.visibilityChanged`. It, `write`, and `deleteAll` re-derive in the same transaction the Kinds of the deposit outflows that the statement figures they add, change, or remove could match.
 - A product failure stays with that product: earlier products' writes are kept and later products still run. A session loss (`sign-in-rejected`, `session-conflict`, a verification or device-registration failure, or a failing `assertSession`) ends the run with the remaining products `skipped` (`not_attempted`).
 
 ## The seam

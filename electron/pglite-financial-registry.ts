@@ -1,4 +1,4 @@
-import { NO_PREVIEW_VISIBILITY, type PreviewVisibility } from "../src/ledger/pglite/preview-financial-data.ts";
+import { applyPGlitePreviewVisibility, NO_PREVIEW_VISIBILITY, type PreviewVisibility } from "../src/ledger/pglite/preview-financial-data.ts";
 import {
   createPGliteSpendingQuery,
 } from "../src/ledger/pglite/spending-query.ts";
@@ -189,7 +189,9 @@ export function createPGliteFinancialRegistry(
       previewVisibilityListeners.add(listener);
       return () => previewVisibilityListeners.delete(listener);
     },
+    // A visible Preview card statement can decide a canonical Kind (ADR 0171), so the Kinds follow before the views read again.
     async "financial.preview.visibilityChanged"() {
+      await applyPGlitePreviewVisibility(store, previewVisibility());
       for (const listener of previewVisibilityListeners) listener();
     },
     financialPageActions,

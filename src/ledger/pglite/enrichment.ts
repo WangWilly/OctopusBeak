@@ -22,6 +22,7 @@ import {
   KIND_DERIVED_CATEGORIES,
   OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND,
   OWN_ACCOUNT_NUMBER_EVIDENCE_KIND,
+  PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND,
 } from "../canonical/transaction-taxonomy.ts";
 import { classifyBankTransactionKind, classifyCreditCardInflowKind, classifyCreditCardOutflowKind } from "../canonical/transaction-kind-classifier.ts";
 import { classifyCathayDescription } from "../canonical/cathay-description-classifier.ts";
@@ -58,16 +59,38 @@ export type PGliteProjectionRelations = Readonly<{
   ownAccountTransfer?: OwnAccountTransferMatch;
 }>;
 
-/** The one Statement figure a deposit outflow's amount equals inside that Statement's issue-to-due window (ADR 0171). */
-export type CreditCardStatementFigureMatch = Readonly<{
-  revisionId: string;
-  figure: "total" | "minimum";
-}>;
+/**
+ * The one Statement figure a deposit outflow's amount equals inside that
+ * Statement's window (ADR 0171): a Credit Card Billing Statement from its issue
+ * date, or a visible Preview card statement from its closing date or cycle end.
+ */
+export type CreditCardStatementFigureMatch =
+  | Readonly<{ origin: "canonical"; revisionId: string; figure: StatementFigureName }>
+  | Readonly<{ origin: "preview"; previewAccountId: string; statementKey: string; figure: StatementFigureName }>;
 
-const STATEMENT_FIGURE_SOURCE_FIELDS = {
-  total: "canonical_credit_card_statement_revision",
-  minimum: "canonical_credit_card_statement_revision.minimum",
-} as const satisfies Record<CreditCardStatementFigureMatch["figure"], string>;
+type StatementFigureName = "total" | "minimum";
+
+/**
+ * What each origin's match records as the Kind's evidence. A Preview match
+ * also extends the rule lineage, so a refresh rewrites a Kind whose evidence
+ * moved between a canonical and a Preview statement.
+ */
+const STATEMENT_FIGURE_EVIDENCE = {
+  canonical: {
+    evidenceKind: "credit-card-statement-relation",
+    sourceFields: { total: "canonical_credit_card_statement_revision", minimum: "canonical_credit_card_statement_revision.minimum" },
+    lineage: null,
+  },
+  preview: {
+    evidenceKind: PREVIEW_CREDIT_CARD_STATEMENT_EVIDENCE_KIND,
+    sourceFields: { total: "preview_credit_statement.amount", minimum: "preview_credit_statement.minimum" },
+    lineage: "preview-credit-statement",
+  },
+} as const satisfies Record<CreditCardStatementFigureMatch["origin"], Readonly<{
+  evidenceKind: string;
+  sourceFields: Record<StatementFigureName, string>;
+  lineage: string | null;
+}>>;
 
 /**
  * A complete account number in a deposit row's note that names another of the
@@ -88,7 +111,7 @@ export type PGliteDerivedKind = Readonly<{
     | "bank-rule"
     | "investment-relation"
     | "loan-relation"
-    | "credit-card-statement-relation"
+    | (typeof STATEMENT_FIGURE_EVIDENCE)[CreditCardStatementFigureMatch["origin"]]["evidenceKind"]
     | OwnAccountTransferMatch["evidence"]
     | "direction"
     | AccountEventEvidenceKind;
@@ -189,7 +212,7 @@ function accountEventKind(transaction: PGliteProjectionTransaction): PGliteDeriv
 function relationClassification(
   transaction: PGliteProjectionTransaction,
   relations: PGliteProjectionRelations,
-): { value: string; evidenceKind: PGliteDerivedKind["evidenceKind"]; sourceField: string; sourceValue: string } | null {
+): { value: string; evidenceKind: PGliteDerivedKind["evidenceKind"]; sourceField: string; sourceValue: string; lineage?: string | null } | null {
   if (relations.investmentFundingDirection) {
     return {
       value: relations.investmentFundingDirection === "outflow" ? "transfer.investment_contribution" : "transfer.investment_withdrawal",
@@ -201,9 +224,17 @@ function relationClassification(
   if (relations.activeLoanRepayment && transaction.direction === "outflow") {
     return { value: "payment.loan", evidenceKind: "loan-relation", sourceField: "source_kind", sourceValue: "active-loan-repayment-relation" };
   }
-  if (relations.creditCardStatementFigure) {
-    const { revisionId, figure } = relations.creditCardStatementFigure;
-    return { value: "payment.credit_card", evidenceKind: "credit-card-statement-relation", sourceField: STATEMENT_FIGURE_SOURCE_FIELDS[figure], sourceValue: revisionId };
+  const statement = relations.creditCardStatementFigure;
+  if (statement) {
+    const evidence = STATEMENT_FIGURE_EVIDENCE[statement.origin];
+    return {
+      value: "payment.credit_card",
+      evidenceKind: evidence.evidenceKind,
+      sourceField: evidence.sourceFields[statement.figure],
+      // A preview account id is fixed-length hex, so the statement key after it is unambiguous.
+      sourceValue: statement.origin === "canonical" ? statement.revisionId : `${statement.previewAccountId}/${statement.statementKey}`,
+      lineage: evidence.lineage,
+    };
   }
   return null;
 }
@@ -241,7 +272,10 @@ export function derivePGliteTransactionKind(
   const route = bankRoute(transaction);
   if (!route) return null;
   const related = relationClassification(transaction, relations);
-  if (related) return { ...related, ...route };
+  if (related) {
+    const { lineage, ...evidence } = related;
+    return { ...evidence, ...route, ...(lineage ? { ruleLineage: `${route.contractVersion}/${lineage}` } : {}) };
+  }
   const described = transaction.integrationNamespace === "cathay" && transaction.stream === "domestic-deposit"
     ? derivePGliteCathayDescriptionKind(transaction)
     : {

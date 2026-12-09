@@ -107,12 +107,12 @@ test("a Cathay passbook label gets its Kind on Cathay's route", () => {
 
 test("a matching card statement or loan repayment decides a Cathay deposit's Kind before its passbook label", () => {
   const row = deposit("cathay", "cathay", "outflow", "網銀轉帳");
-  const statement = derivePGliteTransactionKind(row, { creditCardStatementFigure: { revisionId: "00000000-0000-4000-8000-0000000000aa", figure: "total" } });
+  const statement = derivePGliteTransactionKind(row, { creditCardStatementFigure: { origin: "canonical", revisionId: "00000000-0000-4000-8000-0000000000aa", figure: "total" } });
   assert.deepEqual(
     [statement?.value, statement?.evidenceKind, statement?.sourceValue, statement?.routeId],
     ["payment.credit_card", "credit-card-statement-relation", "00000000-0000-4000-8000-0000000000aa", "cathay/domestic-deposit/automatic-enrichment/v1/kind"],
   );
-  const minimum = derivePGliteTransactionKind(row, { creditCardStatementFigure: { revisionId: "00000000-0000-4000-8000-0000000000aa", figure: "minimum" } });
+  const minimum = derivePGliteTransactionKind(row, { creditCardStatementFigure: { origin: "canonical", revisionId: "00000000-0000-4000-8000-0000000000aa", figure: "minimum" } });
   assert.deepEqual(
     [minimum?.value, minimum?.sourceField, statement?.sourceField],
     ["payment.credit_card", "canonical_credit_card_statement_revision.minimum", "canonical_credit_card_statement_revision"],

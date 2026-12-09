@@ -93,7 +93,7 @@ test("a bank's fee line is a fee even when its label names the transfer it charg
 });
 
 test("a transfer that waives or notes a fee stays a transfer", () => {
-  for (const description of ["跨行轉帳免手續費", "跨行匯款 · 免手續費", "跨行轉帳 · 手續費", "匯款 · 含手續費15元"])
+  for (const description of ["跨行轉帳免手續費", "跨行匯款 · 免手續費", "跨行轉帳 · 手續費", "匯款 · 含手續費15元", "跨行轉帳 含手續費", "跨行轉帳含手續費"])
     assert.equal(deposit("outflow", description), "transfer.external", description);
 });
 

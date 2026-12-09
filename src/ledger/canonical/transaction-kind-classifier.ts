@@ -73,9 +73,10 @@ const DEPOSIT_INTEREST_LABEL = /^(?:存款|活存)息$/u;
 /**
  * A bank's own fee line, such as 跨行手續費 or 匯款手續費. Its label names the
  * transfer it charged for, so it is read before the transfer keywords. A
- * label that waives the fee, such as 跨行轉帳免手續費, is the transfer.
+ * label that waives or includes the fee, such as 跨行轉帳免手續費 or
+ * 跨行轉帳 含手續費, is the transfer.
  */
-const FEE_LABEL = /(?<!免)(?:手續費|服務費)$/u;
+const FEE_LABEL = /(?<![免含])(?:手續費|服務費)$/u;
 
 const feeKind = (text: string) =>
   /投資|證券|股票|基金|複委託|commission/iu.test(text) ? "fee.investment"
