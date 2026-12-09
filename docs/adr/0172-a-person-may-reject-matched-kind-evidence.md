@@ -10,6 +10,8 @@ Amends [ADR 0138](./0138-investment-and-loan-accounts-decide-their-own-cash-flow
 
 **A person may reject one match on one transaction.** A Match evidence rejection is a User Assertion that a Statement figure match, an own-account number match, or the counterpart that such a match chose does not hold for that transaction. The transaction then takes the Kind its remaining evidence gives: its bank label's, or the direction fallback. It counts again wherever that Kind counts, and the same match never applies to it again unless the person withdraws the rejection. Rejecting the counterpart a number match chose leaves the row that carries the number as it is.
 
+**A rejection holds for the transaction, not for one Statement or one pairing.** Rejecting a Statement figure match means that no Statement figure, canonical or Preview, proves that transaction a card bill payment until the person withdraws the rejection: not the figure it matched, another card's, or a later Statement's. Rejecting an own-account number match, or the counterpart one chose, means that transaction is neither a row whose note names an account nor any row's counterpart until the person withdraws it. A withdrawal makes the transaction eligible again; it does not restore a particular pairing. A naming row that chose another counterpart in the meantime may then have two candidates and choose neither.
+
 **A rejection removes evidence. It never sets a Kind.** A bank's fixed label and a provider-verified grammar are facts about the row, not matches, and cannot be rejected. The person cannot choose a Kind, so a Kind still comes only from evidence. A rejection is stored and revoked like other User Assertions, and it survives a re-sync of the same transaction.
 
 ## Considered options
