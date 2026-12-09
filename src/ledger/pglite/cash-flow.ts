@@ -41,6 +41,7 @@ import { carriesCurrencyExchangeLabel, WHOLE_DESCRIPTION_KINDS } from "../canoni
 import { isCathayLedgerLabel } from "../canonical/cathay-description-classifier.ts";
 import { STATEMENT_FIGURE_EVIDENCE, type CreditCardStatementFigureMatch, type StatementFigureName } from "./enrichment.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
+import { readMatchEvidenceRejections, type MatchKind } from "./match-evidence-rejection.ts";
 import { readMaicoinCashFlowIncome } from "./maicoin-cash-flow-income.ts";
 import { currentTransactionIdsByFinancialDate, querySpendingReport } from "./spending-facts.ts";
 import { byChunk, idString, ISO_DATE, nullableString, pgliteQuery, UUID, type PGliteSpendingReader } from "./spending-sql.ts";
@@ -150,6 +151,8 @@ export type CashFlowRowEdit = Readonly<{
   /** Whether the shown note is the person's own, so clearing it changes something. */
   userNote: boolean;
   tags: readonly Readonly<{ tagId: string; label: string }>[];
+  /** The matches the person rejected on this transaction (ADR 0172), which a counted row still offers to withdraw. */
+  rejections: readonly MatchKind[];
 }>;
 
 /**
@@ -550,6 +553,7 @@ type CanonicalFacts = Readonly<{
   linkEventId: string | null;
   /** Whether Spending lists the row's purchase id as a purchase record, so a category written here shows there. */
   spendingPurchase: boolean;
+  rejections: readonly MatchKind[];
 }>;
 
 /** The counterparty display and note of each current transaction revision. */
@@ -576,6 +580,7 @@ async function canonicalFacts(
   const linkOf = new Map(links.filter((row) => row.invoice_state === "active")
     .map((row) => [idString(row.transaction_id, "Linked transaction"), idString(row.confirmed_event_id, "Spending link")]));
   const purchases = await spendingPurchaseIds(reader, knowledgeAt, transactions, new Set(linkOf.keys()));
+  const rejections = await readMatchEvidenceRejections(reader, knowledgeAt, ids);
   const text = (found: readonly { transaction_id: unknown; value_text: unknown }[]) => new Map(found
     .filter((row) => typeof row.value_text === "string" && row.value_text.trim() !== "")
     .map((row) => [idString(row.transaction_id, "Transaction"), (row.value_text as string).trim()]));
@@ -587,6 +592,7 @@ async function canonicalFacts(
     userNote: userNotes.has(id) && noteOf.has(id),
     linkEventId: linkOf.get(id) ?? null,
     spendingPurchase: purchases.has(id),
+    rejections: rejections.get(id) ?? [],
   }]));
 }
 
@@ -646,6 +652,7 @@ function canonicalDetails(
       categorization: rowCategorization(transaction.categorization),
       userNote: facts?.userNote ?? false,
       tags: transaction.tags.map((tag) => ({ tagId: tag.tagId, label: tag.label })),
+      rejections: facts?.rejections ?? [],
     },
   };
 }

@@ -8,6 +8,7 @@ import { applyPgliteKindDuplicateCleanup } from "./kind-duplicate-cleanup.ts";
 import { applyPgliteKindRederivation } from "./kind-rederivation.ts";
 import { applyPgliteMaicoinTwdTransferPass } from "./maicoin-twd-transfer-pass.ts";
 import { applyPgliteManualAssetsSchema } from "./manual-assets.ts";
+import { applyPgliteMatchEvidenceRejectionSchema } from "./match-evidence-rejection.ts";
 import { applyPgliteOperationalBaseline } from "./operational.ts";
 import { applyPglitePreviewFinancialDataSchema } from "./preview-financial-data.ts";
 import { applyPgliteReadIndexes } from "./read-indexes.ts";
@@ -18,8 +19,9 @@ import { PGliteStore } from "./transaction.ts";
  * Install everything a financial store holds, in order, and return the store.
  * Every store the app opens has the canonical ledger with its capture
  * manifests (ADR 0152) and investment statement facts (ADR 0158), and the
- * operational, preview, Manual Asset
- * and Cash-flow transfer tables, so a page reads all of them (ADR 0102).
+ * operational, preview, Manual Asset,
+ * Cash-flow transfer and Match evidence rejection tables, so a page reads all
+ * of them (ADR 0102, ADR 0172).
  * Each step verifies its manifest and is safe to repeat on an existing store.
  */
 export async function installFinancialStore(db: PGlite): Promise<PGliteStore> {
@@ -31,6 +33,7 @@ export async function installFinancialStore(db: PGlite): Promise<PGliteStore> {
   await applyPglitePreviewFinancialDataSchema(store);
   await applyPgliteManualAssetsSchema(store);
   await applyPgliteCashFlowTransferSchema(store);
+  await applyPgliteMatchEvidenceRejectionSchema(store);
   await applyPgliteCardIdentitySecretSchema(store);
   await applyPgliteTaxonomySeed(store);
   await applyPgliteReadIndexes(store);

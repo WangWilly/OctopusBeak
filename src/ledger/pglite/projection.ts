@@ -23,6 +23,7 @@ import { COUNTED_ACCOUNT_SQL, readPGliteCoveredAccountIds } from "./direct-sourc
 import { parseExactDecimalLexeme } from "../canonical/exact-decimal-lexeme.ts";
 import { amountKey } from "./preview-core.ts";
 import { readPreviewStatementFigures } from "./preview-credit.ts";
+import { readMatchEvidenceRejections, type MatchEvidenceRejections } from "./match-evidence-rejection.ts";
 import { sourceInstitution } from "../../lib/institutions/institutions.ts";
 
 export type PGliteCanonicalProjectionContext = Readonly<{
@@ -969,6 +970,7 @@ async function relationMap(
   transaction: PGliteTransaction,
   rows: readonly PGliteProjectionTransaction[],
   cutoffSequence: number,
+  rejections: MatchEvidenceRejections,
 ): Promise<Map<string, PGliteProjectionRelations>> {
   const result = new Map<string, PGliteProjectionRelations>();
   const add = (id: string, update: Partial<PGliteProjectionRelations>) => {
@@ -1039,6 +1041,8 @@ async function relationMap(
     add(idText(row.transaction_id, "Loan repayment transaction"), { activeLoanRepayment: true });
   const figures = await readStatementFigures(transaction);
   for (const row of rows) {
+    // A row whose Statement match the person rejected pays no figure (ADR 0172).
+    if (rejections.get(row.transactionId)?.includes("statement-figure")) continue;
     const matching = figures.filter((figure) => paysFigure(row, figure));
     if (matching.length === 1) add(row.transactionId, { creditCardStatementFigure: matching[0]!.match });
   }
@@ -1079,11 +1083,15 @@ type OwnAccountTransfers = Readonly<{
  * candidates are the partners. A row whose counterpart match named a
  * refreshed row is a partner too, so it loses the match once that row no
  * longer chooses it.
+ *
+ * A row whose number match the person rejected names no account, and a row
+ * with either own-account match rejected is no row's candidate (ADR 0172).
  */
 async function ownAccountTransfers(
   transaction: PGliteTransaction,
   refreshed: Readonly<{ rows: readonly PGliteProjectionTransaction[]; ids: readonly Uint8Array[] }> | null,
   cutoffSequence: number,
+  rejections: MatchEvidenceRejections,
 ): Promise<OwnAccountTransfers> {
   const dates = refreshed?.rows.filter((row) => DEPOSIT_STREAMS.has(row.stream)).map((row) => row.effectiveOn).sort();
   const span = dates === undefined ? null : dates.length === 0 ? undefined : { from: dates[0]!, to: dates.at(-1)! };
@@ -1152,9 +1160,10 @@ async function ownAccountTransfers(
     );
     const key = reference && accountNumberComparisonKey(reference.accountDigits);
     const namedIds = key ? accountsByNumber.get(key) : undefined;
-    const namedId = namedIds?.length === 1 ? namedIds[0]! : null;
+    const transactionId = idText(row.transaction_id, "Deposit leg");
+    const namedId = namedIds?.length === 1 && !rejections.get(transactionId)?.includes("account-number") ? namedIds[0]! : null;
     return [{
-      transactionId: idText(row.transaction_id, "Deposit leg"),
+      transactionId,
       accountId,
       direction: String(row.direction) as "inflow" | "outflow",
       amount: exactAmountKey(String(row.amount_coefficient), Number(row.amount_scale)),
@@ -1165,6 +1174,10 @@ async function ownAccountTransfers(
         : null,
     }];
   });
+  const eligible = (leg: DepositLeg) => {
+    const rejected = rejections.get(leg.transactionId) ?? [];
+    return !rejected.includes("account-number") && !rejected.includes("account-number-counterpart");
+  };
   const opposite = (left: DepositLeg, right: DepositLeg) =>
     left.direction !== right.direction &&
     left.amount === right.amount &&
@@ -1184,7 +1197,7 @@ async function ownAccountTransfers(
   const namingByNamedAccount = byAccount(naming, (leg) => leg.named!.accountId);
   const candidatesOf = new Map(naming.map((leg) => [
     leg.transactionId,
-    (legsByAccount.get(leg.named!.accountId) ?? []).filter((candidate) => opposite(leg, candidate)),
+    (legsByAccount.get(leg.named!.accountId) ?? []).filter((candidate) => eligible(candidate) && opposite(leg, candidate)),
   ]));
   const namersOf = (candidate: DepositLeg) =>
     (namingByNamedAccount.get(candidate.accountId) ?? []).filter((leg) => opposite(leg, candidate));
@@ -1209,6 +1222,27 @@ async function ownAccountTransfers(
     }
   }
   return { matches, partners: [...partners] };
+}
+
+/**
+ * Every row whose own-account match a rejection on `transactionId`, or its
+ * withdrawal, can move (ADR 0172): the row and the partners a refresh of it
+ * re-derives, read as if the row carried no rejection. A rejected row names
+ * nothing and is no candidate, so that reading holds the rows of both sides
+ * of the decision: the naming rows within reach, all their candidates, and
+ * the rows whose counterpart match names the row.
+ */
+export async function readPGliteOwnAccountTransferPartners(
+  transaction: PGliteTransaction,
+  transactionId: string,
+  cutoffSequence: number,
+): Promise<readonly string[]> {
+  const id = bytes(transactionId.replaceAll("-", ""), "Own-account transfer row");
+  const rows = await readCurrentTransactions(transaction, [id]);
+  const rejections = new Map(await readMatchEvidenceRejections(transaction, cutoffSequence));
+  rejections.delete(transactionId);
+  const { partners } = await ownAccountTransfers(transaction, { rows, ids: [id] }, cutoffSequence, rejections);
+  return [...new Set([transactionId, ...partners])];
 }
 
 /**
@@ -1260,10 +1294,12 @@ async function refreshCurrentEnrichment(
   refreshedIds: readonly Uint8Array[],
 ): Promise<PGliteCanonicalProjectionContext> {
   const refreshAll = context.refreshEnrichmentAll === true;
+  const rejections = await readMatchEvidenceRejections(transaction, context.cutoffSequence);
   const transfers = await ownAccountTransfers(
     transaction,
     refreshAll ? null : { rows: refreshedRows, ids: refreshedIds },
     context.cutoffSequence,
+    rejections,
   );
   const refreshedHex = new Set(refreshedIds.map((id) => Buffer.from(id).toString("hex")));
   const partnerIds = transfers.partners
@@ -1321,7 +1357,7 @@ async function refreshCurrentEnrichment(
     ],
   );
   const sourceKindIds = new Set(sourceKinds.map((row) => idText(row.transaction_id, "Source kind transaction")));
-  const relations = await relationMap(transaction, rows, context.cutoffSequence);
+  const relations = await relationMap(transaction, rows, context.cutoffSequence, rejections);
   const matched = [...transfers.matches];
   for (const [id, ownAccountTransfer] of matched)
     if (ownAccountTransfer.evidence === "own-account-number") relations.set(id, { ...relations.get(id), ownAccountTransfer });

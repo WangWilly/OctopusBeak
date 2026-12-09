@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { CashFlowExclusion, KindEvidence } from "../../ledger/pglite/cash-flow.ts";
+import type { MatchKind } from "../../ledger/pglite/match-evidence-rejection.ts";
+import { translations } from "../i18n/i18n.ts";
 import type { CashFlowRow } from "./model.ts";
-import { allocationDraftState, detailRefusal, editableRow, initialAllocationLines, noteSaveEnabled, plainAmount, type EditableCashFlowRow } from "./transaction-detail.ts";
+import {
+  allocationDraftState,
+  detailRefusal,
+  editableRow,
+  initialAllocationLines,
+  matchRejectRequest,
+  matchWithdrawRequest,
+  noteSaveEnabled,
+  plainAmount,
+  rejectableMatch,
+  type EditableCashFlowRow,
+} from "./transaction-detail.ts";
 
 const account = { id: "card", source: "canonical", institutionKey: null, stream: null, mask: null, name: null } as const;
 
@@ -17,7 +31,8 @@ function row(id: string, overrides: Partial<CashFlowRow> = {}): CashFlowRow {
     cashFlow: { class: "outflow", categories: [{ category: "dining", group: "dining", amount: { coefficient: "125050", scale: 2 } }] },
     details: {
       description: "Costco", counterparty: null, note: null, time: null, account,
-      edit: { purchaseId: `transaction:${id}`, categorizable: true, spendingPurchase: true, categorization: { mode: "single", origin: "derived", categoryCode: "dining" }, userNote: false, tags: [] },
+      edit: { purchaseId: `transaction:${id}`, categorizable: true, spendingPurchase: true, categorization: { mode: "single", origin: "derived", categoryCode: "dining" }, userNote: false, tags: [], rejections: [] },
+      exclusion: null,
     },
     transferLinkId: null,
     ...overrides,
@@ -72,4 +87,46 @@ test("saving a note is offered only when it would write: a changed note, or clea
   assert.equal(noteSaveEnabled("", withNote("店家備註", false)), false, "a Derived note cannot be cleared, so an empty draft writes nothing");
   assert.equal(noteSaveEnabled("", withNote(null, false)), false);
   assert.equal(noteSaveEnabled("長".repeat(501), withNote(null, false)), false);
+});
+
+const sinopac = { id: "sinopac", source: "canonical", institutionKey: "sinopac", stream: "domestic-deposit", mask: "9876", name: null } as const;
+
+/**
+ * The reject button each Kind evidence's line shows, in English and
+ * Traditional Chinese, or null for none; keyed by basis, so a new basis fails
+ * to compile until it says whether a person may reject it.
+ */
+const REJECT_BUTTONS: Readonly<Record<KindEvidence["basis"], readonly [KindEvidence, readonly [string, string] | null]>> = {
+  "statement-figure": [{ basis: "statement-figure", institutionKey: "esun", month: "2026-11", figure: "total", preview: false },
+    ["Not a card bill payment", "這筆不是信用卡繳款"]],
+  "account-number": [{ basis: "account-number", account: sinopac }, ["Not a transfer between your accounts", "這筆不是自己帳戶間的轉帳"]],
+  "account-number-counterpart": [{ basis: "account-number-counterpart", account: sinopac }, ["Not a transfer between your accounts", "這筆不是自己帳戶間的轉帳"]],
+  "bank-label": [{ basis: "bank-label", label: "手機換匯" }, null],
+  "bank-description": [{ basis: "bank-description", description: "行動繳費·台新信用卡款" }, null],
+  "description-words": [{ basis: "description-words" }, null],
+  "loan-repayment": [{ basis: "loan-repayment" }, null],
+  "investment-funding": [{ basis: "investment-funding", direction: "outflow" }, null],
+  "loan-event": [{ basis: "loan-event" }, null],
+  unrecorded: [{ basis: "unrecorded" }, null],
+};
+
+const excluded = (exclusion: CashFlowExclusion | null): EditableCashFlowRow => {
+  const base = row("x");
+  return { ...base, cashFlow: { class: "not_counted", reason: "transfer" }, details: { ...base.details, exclusion } } as EditableCashFlowRow;
+};
+
+test("only a match's evidence line offers a reject button, which sends that match (ADR 0172)", () => {
+  const button = (match: MatchKind | null) =>
+    match === null ? null : [translations.en.cashFlow.detail.matchRejection.reject[match], translations["zh-TW"].cashFlow.detail.matchRejection.reject[match]];
+  for (const [basis, [evidence, shown]] of Object.entries(REJECT_BUTTONS)) {
+    const match = rejectableMatch(excluded({ cause: "kind", evidence }));
+    assert.deepEqual(button(match), shown, `${basis} evidence`);
+    if (match !== null)
+      assert.deepEqual(matchRejectRequest(excluded({ cause: "kind", evidence }), match, 7),
+        { action: "reject", kind: "match_reject", transactionId: "x", matchKind: basis, dataVersion: 7 });
+  }
+  assert.equal(rejectableMatch(excluded({ cause: "transfer-link", origin: "confirmed", counterpart: sinopac })), null, "a transfer link is no match");
+  assert.equal(rejectableMatch(excluded(null)), null, "a counted row offers no rejection");
+  assert.deepEqual(matchWithdrawRequest(row("x") as EditableCashFlowRow, "account-number", 7),
+    { action: "withdraw", kind: "match_withdraw", transactionId: "x", matchKind: "account-number", dataVersion: 7 });
 });

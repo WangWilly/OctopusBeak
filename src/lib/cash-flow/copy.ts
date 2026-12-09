@@ -4,6 +4,7 @@ import type { CashFlowTransferLinkOrigin, CashFlowTransferSuspension } from "../
 import type { CashFlowTransferRefusal } from "../../ledger/canonical/cash-flow-transfer-rules.ts";
 import type { CashFlowExclusion, KindEvidence } from "../../ledger/pglite/cash-flow.ts";
 import type { StatementFigureName } from "../../ledger/pglite/enrichment.ts";
+import type { MatchKind } from "../../ledger/pglite/match-evidence-rejection.ts";
 import type { CashFlowUnpairedReason } from "./model.ts";
 
 /** The exclusions and Kind evidence whose line is fixed text. */
@@ -209,6 +210,19 @@ const en = {
       },
       failed: "Not saved. The page has been read again; try once more.",
       pairAsTransfer: "Pair as a transfer…",
+      matchRejection: {
+        reject: {
+          "statement-figure": "Not a card bill payment",
+          "account-number": "Not a transfer between your accounts",
+          "account-number-counterpart": "Not a transfer between your accounts",
+        } satisfies Record<MatchKind, string>,
+        rejected: {
+          "statement-figure": "You said this is not a card bill payment",
+          "account-number": "You said this is not a transfer between your accounts",
+          "account-number-counterpart": "You said this is not a transfer between your accounts",
+        } satisfies Record<MatchKind, string>,
+        undo: "Undo",
+      },
       exclusion: {
         bankLabel: (label: string) => `Bank label: ${label}`,
         bankDescription: (description: string) => `Bank description: ${description}`,
@@ -567,6 +581,19 @@ const zh: typeof en = {
       },
       failed: "沒有儲存：頁面已重新讀取，請再試一次。",
       pairAsTransfer: "配對成轉帳…",
+      matchRejection: {
+        reject: {
+          "statement-figure": "這筆不是信用卡繳款",
+          "account-number": "這筆不是自己帳戶間的轉帳",
+          "account-number-counterpart": "這筆不是自己帳戶間的轉帳",
+        },
+        rejected: {
+          "statement-figure": "你已表示這筆不是信用卡繳款",
+          "account-number": "你已表示這筆不是自己帳戶間的轉帳",
+          "account-number-counterpart": "你已表示這筆不是自己帳戶間的轉帳",
+        },
+        undo: "復原",
+      },
       exclusion: {
         bankLabel: (label: string) => `銀行標籤：${label}`,
         bankDescription: (description: string) => `銀行說明：${description}`,

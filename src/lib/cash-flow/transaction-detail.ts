@@ -1,4 +1,5 @@
 import type { FinancialPageActionRequest } from "../financial/page-actions.ts";
+import type { MatchKind } from "../../ledger/pglite/match-evidence-rejection.ts";
 import {
   allocationRemainder,
   categoryAllocationProblem,
@@ -12,7 +13,9 @@ import { compareExact, type ExactAmount } from "../shared-money/exact-money.ts";
 import type { CashFlowRow, CashFlowRowEdit } from "./model.ts";
 
 /** The transaction detail's writes, each a Financial page action (ADR 0136). */
-export type CashFlowDetailRequest = Extract<FinancialPageActionRequest, Readonly<{ kind: "category" | "allocation" | "note" | "tag_add" | "tag_remove" }>>;
+export type CashFlowDetailRequest = Extract<FinancialPageActionRequest, Readonly<{
+  kind: "category" | "allocation" | "note" | "tag_add" | "tag_remove" | "match_reject" | "match_withdraw";
+}>>;
 
 /** A canonical row the detail can write to; a Manual Account row has no `edit`. */
 export type EditableCashFlowRow = CashFlowRow & Readonly<{ details: CashFlowRow["details"] & Readonly<{ edit: CashFlowRowEdit }> }>;
@@ -39,6 +42,32 @@ export function tagAddRequest(row: EditableCashFlowRow, label: string, dataVersi
 
 export function tagRemoveRequest(row: EditableCashFlowRow, tagId: string, dataVersion: number): CashFlowDetailRequest {
   return { action: "remove", kind: "tag_remove", transactionId: row.transactionId, tagId, dataVersion };
+}
+
+/**
+ * The match the row's evidence line names that the person may reject
+ * (ADR 0172), or null: a bank label, a relation or a transfer link is no
+ * match.
+ */
+export function rejectableMatch(row: EditableCashFlowRow): MatchKind | null {
+  const exclusion = row.details.exclusion;
+  if (exclusion?.cause !== "kind") return null;
+  switch (exclusion.evidence.basis) {
+    case "statement-figure":
+    case "account-number":
+    case "account-number-counterpart":
+      return exclusion.evidence.basis;
+    default:
+      return null;
+  }
+}
+
+export function matchRejectRequest(row: EditableCashFlowRow, matchKind: MatchKind, dataVersion: number): CashFlowDetailRequest {
+  return { action: "reject", kind: "match_reject", transactionId: row.transactionId, matchKind, dataVersion };
+}
+
+export function matchWithdrawRequest(row: EditableCashFlowRow, matchKind: MatchKind, dataVersion: number): CashFlowDetailRequest {
+  return { action: "withdraw", kind: "match_withdraw", transactionId: row.transactionId, matchKind, dataVersion };
 }
 
 /**
