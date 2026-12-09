@@ -103,6 +103,20 @@ test("a MAX record key ignores state and valuation, so revisable fields can neve
   assert.deepEqual([processing.transactions[0]?.rowType, processing.transactions[0]?.state], ["deposit", "processing"]);
 });
 
+test("a MAX account row's raw cost never reaches its holding, because MAX reports no cost (ADR 0175)", () => {
+  const account = { currency: "BTC", balance: "1", locked: "0", cost: { amount: "100", currency: "TWD" } };
+  const holding = buildMaicoinInvestmentCapture({
+    captureId: "raw-cost",
+    providerEmail: "owner@example.test",
+    subAccount: "main",
+    accountBatches: [{ walletType: "spot", providerDate, accounts: [account] }],
+    statementBatches: batches([]),
+    statementValuations: new Map(),
+  }).holdings[0];
+  assert.ok(holding, "the account still yields a holding");
+  assert.equal("cost" in holding, false);
+});
+
 test("a processing deposit that MAX completes writes a second revision and no conflict", async () => {
   await withStore(async (store) => {
     await commitPGliteCanonicalInvestmentCapture(store, { capture: capture("state-1", [{ ...BTC_DEPOSIT, state: "processing" }]) });
