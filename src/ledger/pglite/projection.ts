@@ -1225,6 +1225,27 @@ async function ownAccountTransfers(
 }
 
 /**
+ * Every row whose own-account match a rejection on `transactionId`, or its
+ * withdrawal, can move (ADR 0172): the row and the partners a refresh of it
+ * re-derives, read as if the row carried no rejection. A rejected row names
+ * nothing and is no candidate, so that reading holds the rows of both sides
+ * of the decision: the naming rows within reach, all their candidates, and
+ * the rows whose counterpart match names the row.
+ */
+export async function readPGliteOwnAccountTransferPartners(
+  transaction: PGliteTransaction,
+  transactionId: string,
+  cutoffSequence: number,
+): Promise<readonly string[]> {
+  const id = bytes(transactionId.replaceAll("-", ""), "Own-account transfer row");
+  const rows = await readCurrentTransactions(transaction, [id]);
+  const rejections = new Map(await readMatchEvidenceRejections(transaction, cutoffSequence));
+  rejections.delete(transactionId);
+  const { partners } = await ownAccountTransfers(transaction, { rows, ids: [id] }, cutoffSequence, rejections);
+  return [...new Set([transactionId, ...partners])];
+}
+
+/**
  * Whether a deposit account a note can name in full (ADR 0171) is owned at
  * the cutoff but was not at the last projection: it was created since, or it
  * is an intermediary-source account a direct source no longer covers. Notes

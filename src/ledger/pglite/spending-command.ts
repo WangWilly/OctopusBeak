@@ -14,7 +14,11 @@ import { bytes, idString, pgliteQuery, type Row } from "./spending-sql.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { decidePGliteCashFlowTransfer } from "./cash-flow-transfer.ts";
 import { createFinancialPageActions, type FinancialPageActions } from "./financial-page-actions.ts";
-import { admitPGliteMatchEvidenceDecision, writePGliteMatchEvidenceDecision } from "./match-evidence-rejection-command.ts";
+import {
+  admitPGliteMatchEvidenceDecision,
+  pgliteMatchEvidenceSubject,
+  writePGliteMatchEvidenceDecision,
+} from "./match-evidence-rejection-command.ts";
 import type {
   SpendingCandidateInput,
   SpendingDecisionInput,
@@ -611,9 +615,9 @@ const PAGE_ACTIONS: PageActionTable = Object.freeze({
 type MatchEvidenceRequest = Extract<FinancialPageActionRequest, Readonly<{ kind: `match_${string}` }>>;
 
 /**
- * A Match evidence rejection or its withdrawal (ADR 0172). The Kind it moves
- * decides whether Spending lists the transaction, so the transaction is the
- * subject and Spending gets its delta.
+ * A Match evidence rejection or its withdrawal (ADR 0172). The Kinds it moves
+ * decide whether Spending lists those transactions, so every one it can move
+ * is the subject and Spending gets their delta.
  */
 function matchEvidenceEntry<R extends MatchEvidenceRequest>(): PageActionEntry<R, ExactAdmission> {
   const decision = (input: R) => ({ decision: input.action, transactionId: input.transactionId, matchKind: input.matchKind });
@@ -623,9 +627,9 @@ function matchEvidenceEntry<R extends MatchEvidenceRequest>(): PageActionEntry<R
       await admitPGliteMatchEvidenceDecision(transaction, decision(input));
       return admitted;
     },
-    subject: (_transaction, input) => Object.freeze({
+    subject: async (transaction, input) => Object.freeze({
       invoiceIds: Object.freeze([]),
-      transactionIds: Object.freeze([idString(bytes(input.transactionId, "Transaction identity"))]),
+      transactionIds: Object.freeze([...await pgliteMatchEvidenceSubject(transaction, decision(input))]),
     }),
     write: (tx, input) => writePGliteMatchEvidenceDecision(tx, decision(input)),
     postcondition: () => {},

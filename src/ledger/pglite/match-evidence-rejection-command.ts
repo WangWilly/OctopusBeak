@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { insertPGliteCanonicalCommit } from "./canonical-commit.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { isMatchKind, matchKindOfEvidence, readMatchEvidenceRejections, type MatchKind } from "./match-evidence-rejection.ts";
-import { refreshPGliteCurrentProjectionInTransaction } from "./projection.ts";
+import { readPGliteOwnAccountTransferPartners, refreshPGliteCurrentProjectionInTransaction } from "./projection.ts";
 import { bytes, idString, pgliteQuery } from "./spending-sql.ts";
 import type { PGliteTransaction } from "./transaction.ts";
 
@@ -39,6 +39,17 @@ export async function admitPGliteMatchEvidenceDecision(transaction: PGliteTransa
     [bytes(id, "Transaction identity")]);
   if (matchKindOfEvidence(evidence.rows[0]?.evidence_kind ?? null) !== input.matchKind)
     throw new Error("Only the match that proves the transaction's current Kind can be rejected.");
+}
+
+/**
+ * The transactions whose Kind a decision can move, which Spending reads
+ * before and after it: the transaction alone for a Statement match, and for
+ * an own-account match every row whose own-account match it can change.
+ */
+export async function pgliteMatchEvidenceSubject(transaction: PGliteTransaction, input: MatchEvidenceDecision): Promise<readonly string[]> {
+  const id = idString(bytes(input.transactionId, "Transaction identity"));
+  if (input.matchKind === "statement-figure") return [id];
+  return readPGliteOwnAccountTransferPartners(transaction, id, await readKnowledgePoint(transaction));
 }
 
 /**

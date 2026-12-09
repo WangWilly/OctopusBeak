@@ -205,6 +205,40 @@ test("rejecting the counterpart a number match chose returns that row alone, and
   });
 });
 
+/** The dates and amounts of Spending summary lines, sorted. */
+const lines = (delta: FinancialPageActionResult["summaryDelta"]["before"]) =>
+  delta.map((line) => `${line.date} ${line.amount?.coefficient}`).sort();
+
+test("Spending's delta carries every row an own-account rejection or withdrawal moves, not only the one acted on (ADR 0172)", async () => {
+  await withFixture(async (fixture) => {
+    const sinopacOutflow = (date: string) => fixture.addTransaction({
+      amount: "5000", direction: "outflow", date, description: "網銀支出 · 備註", account: SINOPAC_ACCOUNT, accountStream: SINOPAC_DEPOSIT,
+    });
+    const counterpart = await sinopacOutflow("2026-10-09");
+    const naming = await fixture.addTransaction({
+      amount: "5000", direction: "inflow", date: "2026-10-10", description: `網銀存入 · ${SINOPAC_ACCOUNT}`, account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT,
+    });
+    assert.deepEqual([(await kindOf(fixture, naming))[0], (await kindOf(fixture, counterpart))[0]], ["transfer.internal", "transfer.internal"],
+      "an inflow names the account whose outflow it received");
+
+    const rejected = await decide(fixture, "reject", naming, "account-number");
+    assert.deepEqual((await kindOf(fixture, counterpart))[0], "purchase");
+    assert.deepEqual([lines(rejected.summaryDelta.before), lines(rejected.summaryDelta.after)], [[], ["2026-10-09 5000"]],
+      "the counterpart outflow the naming row released enters Spending");
+    const withdrawn = await decide(fixture, "withdraw", naming, "account-number");
+    assert.deepEqual([lines(withdrawn.summaryDelta.before), lines(withdrawn.summaryDelta.after)], [["2026-10-09 5000"], []]);
+
+    await decide(fixture, "reject", counterpart, "account-number-counterpart");
+    const later = await sinopacOutflow("2026-10-11");
+    assert.deepEqual((await kindOf(fixture, later))[0], "transfer.internal", "a later outflow is the naming row's one candidate now");
+    const restored = await decide(fixture, "withdraw", counterpart, "account-number-counterpart");
+    assert.deepEqual([(await kindOf(fixture, counterpart))[0], (await kindOf(fixture, later))[0]], ["purchase", "purchase"],
+      "with two candidates again, the naming row chooses neither");
+    assert.deepEqual([lines(restored.summaryDelta.before), lines(restored.summaryDelta.after)], [[], ["2026-10-11 5000"]],
+      "the row the withdrawal released enters Spending though the withdrawal named another row");
+  });
+});
+
 test("a rejection needs the match that proves the current Kind, and a withdrawal needs a rejection (ADR 0172)", async () => {
   await withFixture(async (fixture) => {
     await addCardStatement(fixture);
