@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TRANSACTION_TAXONOMY_PACKAGE_V1 } from "../canonical/transaction-taxonomy.ts";
 import { createTestPGlite } from "./baseline-test-template.ts";
+import { derivedEnrichmentEmissions, undeclaredEmissions } from "./derived-enrichment-emissions-fixture.ts";
+import { BANK, CATHAY, rewindToPreviousProducerVersions, storeDeclarations } from "./previous-producer-versions-fixture.ts";
 import { installFinancialStore } from "./store-layout.ts";
 
 test("a store holds every producer compatibility row the package defines, and reopening adds none", async () => {
@@ -189,6 +191,26 @@ test("a store installed before card interest and fee Kinds gains their compatibi
       { output_code: "fee.card", evidence_kinds_json: '["bank-rule"]' },
       { output_code: "interest.charged", evidence_kinds_json: '["bank-rule"]' },
     ]);
+  } finally {
+    await store.close();
+  }
+});
+
+test("a store with no commits, installed before bank v5 and Cathay v2, hands their Kind routes over at commit 2 (issue #601)", async () => {
+  const database = await createTestPGlite("ledger");
+  const store = await installFinancialStore(database);
+  try {
+    await rewindToPreviousProducerVersions(store);
+    const kindRoutes = async () => new Set((await store.query<{ producer_version: string; valid_from: string; valid_to: string | null }>(
+      `SELECT producer_version, valid_from_commit_sequence::text AS valid_from, valid_to_commit_sequence::text AS valid_to
+         FROM automatic_enrichment_authority_routes WHERE field_name = 'kind' AND producer_id IN ($1, $2)`,
+      [BANK, CATHAY])).rows.map((row) => `${row.producer_version}:${row.valid_from}-${row.valid_to ?? ""}`));
+    assert.deepEqual(await kindRoutes(), new Set(["v4:1-", "v1:1-"]));
+    assert.equal((await store.query("SELECT 1 FROM canonical_commits")).rows.length, 0);
+
+    await installFinancialStore(database);
+    assert.deepEqual(await kindRoutes(), new Set(["v4:1-2", "v1:1-2", "v5:2-", "v2:2-"]));
+    assert.deepEqual(undeclaredEmissions(derivedEnrichmentEmissions(), await storeDeclarations(store)), []);
   } finally {
     await store.close();
   }
