@@ -724,6 +724,8 @@ export async function readPreviewStatements(
 export type PreviewStatementFigure = Readonly<{
   previewAccountId: string;
   statementKey: string;
+  /** The institution that issued the card. */
+  institution: InstitutionKey;
   figure: "total" | "minimum";
   /** The closing date, or the cycle end when the source reports no closing date. */
   from: string;
@@ -733,7 +735,7 @@ export type PreviewStatementFigure = Readonly<{
 }>;
 
 type StatementFigureRow = {
-  preview_account_id: string; statement_key: string; window_start: string; due_date: string;
+  preview_account_id: string; statement_key: string; institution_key: InstitutionKey; window_start: string; due_date: string;
   currency: string; amount: string; minimum_payment: string | null;
 };
 
@@ -758,7 +760,7 @@ export async function readPreviewStatementFigures(reader: PreviewReader): Promis
   )).rows;
   if (present.length < 2) return [];
   const rows = (await reader.query<StatementFigureRow>(
-    `SELECT statement.preview_account_id, statement.statement_key,
+    `SELECT statement.preview_account_id, statement.statement_key, account.institution_key,
             COALESCE(statement.closing_date, statement.cycle_end) AS window_start,
             statement.due_date, statement.currency, statement.amount, statement.minimum_payment
        FROM preview_credit_statements statement
@@ -771,6 +773,7 @@ export async function readPreviewStatementFigures(reader: PreviewReader): Promis
     const statement = {
       previewAccountId: row.preview_account_id,
       statementKey: row.statement_key,
+      institution: row.institution_key,
       from: row.window_start,
       dueDate: row.due_date,
       currency: row.currency,

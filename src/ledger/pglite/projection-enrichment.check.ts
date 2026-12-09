@@ -852,9 +852,20 @@ async function createPreviewFixture() {
 type PreviewStatementInput = Pick<PreviewStatement, "statementKey" | "dueDate" | "amount"> & Partial<PreviewStatement>;
 
 /** Write Preview card statements on one synthetic HNCB card account through the preview port. */
-async function writePreviewStatements(fixture: StatementFixture, ...statements: PreviewStatementInput[]) {
+function writePreviewStatements(fixture: StatementFixture, ...statements: PreviewStatementInput[]) {
+  return writePreviewCardStatements(fixture, PREVIEW_CARD, ...statements);
+}
+
+/** A Preview card that the fixture's canonical card Statements also cover: the same institution, Fubon. */
+const FUBON_PREVIEW_CARD = { sourceId: "fubon-preview", institution: "fubon" } as const;
+
+async function writePreviewCardStatements(
+  fixture: StatementFixture,
+  card: Readonly<{ sourceId: string; institution: "hncb" | "fubon" }>,
+  ...statements: PreviewStatementInput[]
+) {
   await createPGlitePreviewFinancialData(fixture.store).write({
-    ...PREVIEW_CARD,
+    ...card,
     product: "credit_card",
     collection: {
       collectedAt: "2026-10-01T00:00:00.000Z",
@@ -921,12 +932,12 @@ test("a debit equal to a canonical Statement figure and a Preview statement figu
   }
 });
 
-test("a visible Preview statement with a canonical Statement's amount and due date is that Statement, not a second candidate (ADR 0171)", async () => {
+test("a visible Preview statement of the same institution with a canonical Statement's amount and due date is that Statement, not a second candidate (ADR 0171)", async () => {
   const fixture = await createPreviewFixture();
   try {
-    await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+    await applyPGlitePreviewVisibility(fixture.store, { visible: [{ sourceId: FUBON_PREVIEW_CARD.sourceId, product: "credit_card" }] });
     const revision = await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1235" });
-    await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-20", dueDate: "2026-10-10", amount: "12345", minimumPayment: "1235" });
+    await writePreviewCardStatements(fixture, FUBON_PREVIEW_CARD, { statementKey: "2026-09", closingDate: "2026-09-20", dueDate: "2026-10-10", amount: "12345", minimumPayment: "1235" });
     for (const [amount, sourceField] of [["12345", "canonical_credit_card_statement_revision"], ["1235", "canonical_credit_card_statement_revision.minimum"]] as const) {
       const evidence = await kindWithEvidence(fixture, await fubonPayment(fixture, amount, "2026-10-01"));
       assert.deepEqual(
@@ -935,6 +946,37 @@ test("a visible Preview statement with a canonical Statement's amount and due da
         `the canonical figure ${amount} proves the payment`,
       );
     }
+  } finally {
+    await fixture.close();
+  }
+});
+
+/** A Fubon canonical Statement and an HNCB Preview statement asking for the same amounts by the same due date. */
+async function twoBanksSameBill(fixture: StatementFixture) {
+  await applyPGlitePreviewVisibility(fixture.store, PREVIEW_CARD_VISIBLE);
+  await addCardStatement(fixture, { key: "2026-09", issueDate: "2026-09-25", dueDate: "2026-10-10", total: "12345", minimum: "1000" });
+  await writePreviewStatements(fixture, { statementKey: "2026-09", closingDate: "2026-09-20", dueDate: "2026-10-10", amount: "12345", minimumPayment: "1000" });
+}
+
+test("another institution's Preview statement with a canonical Statement's amount and due date is a second candidate, so neither matches (ADR 0171)", async () => {
+  const fixture = await createPreviewFixture();
+  try {
+    await twoBanksSameBill(fixture);
+    for (const amount of ["12345", "1000"])
+      assert.equal((await kindWithEvidence(fixture, await fubonPayment(fixture, amount, "2026-10-01")))?.kind, "purchase", `both bills ask for ${amount}`);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("another institution's Preview statement matches alone before the canonical Statement's issue date (ADR 0171)", async () => {
+  const fixture = await createPreviewFixture();
+  try {
+    await twoBanksSameBill(fixture);
+    assert.equal(
+      (await kindWithEvidence(fixture, await fubonPayment(fixture, "12345", "2026-09-22")))?.evidence,
+      "preview-credit-card-statement-relation",
+    );
   } finally {
     await fixture.close();
   }
