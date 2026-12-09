@@ -596,6 +596,14 @@ try {
   assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
     lineage: { ...holding.lineage, sourceLots: holding.lineage.sourceLots!.map(({ cost: _cost, ...lot }) => lot) },
   }] }), /cost does not equal/u, "a fund cost needs every lot's cost");
+  const lotCostsIn = (...currencies: string[]) => holding.lineage.sourceLots!.map((lot, index) =>
+    ({ ...lot, cost: { ...lot.cost!, currency: currencies[index]! } }));
+  assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
+    lineage: { ...holding.lineage, sourceLots: lotCostsIn("TWD", "USD") },
+  }] }), /cost does not equal/u, "lot costs in two currencies never add up to a fund cost");
+  assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
+    lineage: { ...holding.lineage, sourceLots: lotCostsIn("USD", "USD") },
+  }] }), /cost does not equal/u, "a fund cost is in its lots' currency");
   assert.throws(() => admitCanonicalInvestmentCapture({ ...groupedCapture, holdings: [{ ...holding,
     quantity: { coefficient: "1", scale: 0 },
   }] }), /aggregate does not equal/u);
