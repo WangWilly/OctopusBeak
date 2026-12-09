@@ -90,6 +90,8 @@ function cathayDepositCapture(
   captureId: string,
   includeTransaction = true,
   accountNo = "900001",
+  /** False admits the account without the provider's account number, as a source that shows none does. */
+  showsAccountNumber = true,
 ): PGliteCanonicalDepositCommitRequest {
   const occurrenceKey = token("projection-cathay-transaction");
   const records = includeTransaction
@@ -131,12 +133,14 @@ function cathayDepositCapture(
         subjectDigest: token("projection-cathay-subject"),
         accountNo,
         sourceAccountKey: accountNo,
-        accountNumber: {
-          value: accountNo,
-          kind: "depository-account",
-          evidenceVersion: "synthetic-v1",
-          sourceField: "accountNumber",
-        },
+        ...(showsAccountNumber ? {
+          accountNumber: {
+            value: accountNo,
+            kind: "depository-account" as const,
+            evidenceVersion: "synthetic-v1",
+            sourceField: "accountNumber",
+          },
+        } : {}),
         accountType: "depository",
         currency: "TWD",
       },
@@ -754,6 +758,20 @@ test("admitting an account that an earlier note names, from a first capture with
     const naming = await fubonOutflow(fixture, `網銀支出 · ${cathayAccount}`, { date: "2026-04-10" });
     assert.deepEqual(await kindsOf(fixture, [naming]), ["purchase"], "the named account is not the person's yet");
     await commitPGliteCanonicalDepositCapture(fixture.store, cathayDepositCapture("projection-empty-named-account", false, cathayAccount));
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["transfer.internal"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("an account that gains its account number in a later capture makes the earlier notes naming it own-account transfers (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const cathayAccount = "11122233344455";
+    await commitPGliteCanonicalDepositCapture(fixture.store, cathayDepositCapture("projection-unnumbered-account", false, cathayAccount, false));
+    const naming = await fubonOutflow(fixture, `網銀支出 · ${cathayAccount}`, { date: "2026-04-10" });
+    assert.deepEqual(await kindsOf(fixture, [naming]), ["purchase"], "the person's account shows no number yet");
+    await commitPGliteCanonicalDepositCapture(fixture.store, cathayDepositCapture("projection-numbered-account", false, cathayAccount));
     assert.deepEqual(await kindsOf(fixture, [naming]), ["transfer.internal"]);
   } finally {
     await fixture.close();
