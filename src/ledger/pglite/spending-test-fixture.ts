@@ -41,6 +41,8 @@ export type FixtureTransactionInput = Readonly<{
   posting?: "posted" | "pending" | "canceled";
   /** Where a new `account` lives; omitted means a card of the fixture's own source. */
   accountStream?: Readonly<{ namespace: string; stream: string; accountType: "depository" | "investment" | "loan"; institutionKey?: string }>;
+  /** Refresh only this transaction, as another source's commit would; omitted refreshes every fixture row. */
+  refreshAlone?: true;
   /** The investment action or loan event kind its writer records beside the transaction. */
   event?: Readonly<{ investment: "buy" | "sell" | "corporate_action_in" | "corporate_action_out" | "dividend" }>
     | Readonly<{ loan: "disbursement" | "payment" | "interest" | "fee" }>
@@ -453,7 +455,7 @@ export async function createSpendingCategoryFixture() {
       await refreshPGliteCurrentProjectionInTransaction(transaction, {
         commitId,
         cutoffSequence: sequence,
-        captureIds: [bankCapture],
+        captureIds: input.refreshAlone ? [] : [bankCapture],
         transactionIds: [transactionId],
       });
     });

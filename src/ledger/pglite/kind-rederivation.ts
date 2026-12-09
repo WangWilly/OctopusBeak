@@ -39,6 +39,10 @@ const KIND_REDERIVATIONS = [
   // issue-to-due window, and to no other statement figure, reads
   // payment.credit_card (ADR 0171).
   "kind-rederivation-statement-minimum-v1",
+  // A Fubon or SinoPac deposit whose note names another of the person's
+  // deposit accounts in full, and that account's one matching row, read
+  // transfer.internal (ADR 0171).
+  "kind-rederivation-own-account-number-v1",
 ] as const;
 
 const signature = (id: string) => createHash("sha256").update(id).digest("hex");

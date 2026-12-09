@@ -20,9 +20,12 @@ import {
   KIND_CATEGORY_ENRICHMENT_PRODUCER_VERSION,
   KIND_CATEGORY_ENRICHMENT_ROUTE_ID,
   KIND_DERIVED_CATEGORIES,
+  OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND,
+  OWN_ACCOUNT_NUMBER_EVIDENCE_KIND,
 } from "../canonical/transaction-taxonomy.ts";
 import { classifyBankTransactionKind, classifyCreditCardInflowKind, classifyCreditCardOutflowKind } from "../canonical/transaction-kind-classifier.ts";
 import { classifyCathayDescription } from "../canonical/cathay-description-classifier.ts";
+import type { MemoAccountReferenceContractVersion } from "../canonical/memo-account-reference.ts";
 
 export type PGliteProjectionTransaction = Readonly<{
   transactionId: string;
@@ -52,6 +55,7 @@ export type PGliteProjectionRelations = Readonly<{
   investmentFundingDirection?: "inflow" | "outflow";
   activeLoanRepayment?: boolean;
   creditCardStatementFigure?: CreditCardStatementFigureMatch;
+  ownAccountTransfer?: OwnAccountTransferMatch;
 }>;
 
 /** The one Statement figure a deposit outflow's amount equals inside that Statement's issue-to-due window (ADR 0171). */
@@ -65,6 +69,18 @@ const STATEMENT_FIGURE_SOURCE_FIELDS = {
   minimum: "canonical_credit_card_statement_revision.minimum",
 } as const satisfies Record<CreditCardStatementFigureMatch["figure"], string>;
 
+/**
+ * A complete account number in a deposit row's note that names another of the
+ * person's deposit accounts, or the one row on that account that such a row
+ * chose as its counterpart (ADR 0171).
+ */
+export type OwnAccountTransferMatch =
+  | Readonly<{ evidence: typeof OWN_ACCOUNT_NUMBER_EVIDENCE_KIND; namedAccountId: string; contractVersion: MemoAccountReferenceContractVersion }>
+  | Readonly<{ evidence: typeof OWN_ACCOUNT_NUMBER_COUNTERPART_EVIDENCE_KIND; namingTransactionId: string; contractVersion: MemoAccountReferenceContractVersion }>;
+
+/** The Kinds a match may replace: the direction fallback and the weak transfer Kinds (ADR 0137). Null is a row no rule gave a Kind. */
+const OWN_ACCOUNT_TRANSFER_REPLACEABLE: ReadonlySet<string | null> = new Set([null, "purchase", "receipt", "transfer", "transfer.external"]);
+
 export type PGliteDerivedKind = Readonly<{
   value: string;
   outputState?: "supported" | "unsupported";
@@ -73,6 +89,7 @@ export type PGliteDerivedKind = Readonly<{
     | "investment-relation"
     | "loan-relation"
     | "credit-card-statement-relation"
+    | OwnAccountTransferMatch["evidence"]
     | "direction"
     | AccountEventEvidenceKind;
   sourceField: string;
@@ -225,16 +242,31 @@ export function derivePGliteTransactionKind(
   if (!route) return null;
   const related = relationClassification(transaction, relations);
   if (related) return { ...related, ...route };
-  if (transaction.integrationNamespace === "cathay" && transaction.stream === "domestic-deposit")
-    return derivePGliteCathayDescriptionKind(transaction);
-  const classified = classifyBankTransactionKind({
-    direction: transaction.direction,
-    description: transaction.description,
-    sourcePayload: transaction.sourcePayload,
-    institutionKey: transaction.institutionKey,
-    stream: transaction.stream,
-  });
-  return { ...classified, sourceValue: transaction.description ?? transaction.sourcePayload ?? "", ...route };
+  const described = transaction.integrationNamespace === "cathay" && transaction.stream === "domestic-deposit"
+    ? derivePGliteCathayDescriptionKind(transaction)
+    : {
+        ...classifyBankTransactionKind({
+          direction: transaction.direction,
+          description: transaction.description,
+          sourcePayload: transaction.sourcePayload,
+          institutionKey: transaction.institutionKey,
+          stream: transaction.stream,
+        }),
+        sourceValue: transaction.description ?? transaction.sourcePayload ?? "",
+        ...route,
+      };
+  const transfer = relations.ownAccountTransfer;
+  if (!transfer || !OWN_ACCOUNT_TRANSFER_REPLACEABLE.has(described.outputState === "unsupported" ? null : described.value))
+    return described;
+  const named = transfer.evidence === "own-account-number";
+  return {
+    value: "transfer.internal",
+    evidenceKind: transfer.evidence,
+    sourceField: named ? "named_account_id" : "naming_transaction_id",
+    sourceValue: named ? transfer.namedAccountId : transfer.namingTransactionId,
+    ...route,
+    ruleLineage: `${route.contractVersion}/${transfer.contractVersion}${named ? "" : "/counterpart"}`,
+  };
 }
 
 /**
@@ -244,11 +276,7 @@ export function derivePGliteTransactionKind(
  */
 function derivePGliteCathayDescriptionKind(
   transaction: PGliteProjectionTransaction,
-): PGliteDerivedKind | null {
-  if (
-    transaction.integrationNamespace !== "cathay" ||
-    transaction.stream !== "domestic-deposit"
-  ) return null;
+): PGliteDerivedKind {
   const classification = classifyCathayDescription(transaction.description, transaction.direction);
   const candidate = classification.candidates[0];
   return {

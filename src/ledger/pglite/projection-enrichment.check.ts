@@ -38,6 +38,10 @@ import { FUBON_HUMAN_ATTESTED_V1_MANIFEST } from "../canonical/fubon-human-attes
 import { classifyCathayDescription } from "../canonical/cathay-description-classifier.ts";
 import { deriveSourceConnectionIdentityKey } from "../canonical/source-connection-identity.ts";
 import { createSpendingCategoryFixture } from "./spending-test-fixture.ts";
+import { readPGliteCashFlow } from "./cash-flow.ts";
+import { applyPgliteCashFlowTransferSchema } from "./cash-flow-transfer.ts";
+import { applyPgliteManualAssetsSchema } from "./manual-assets.ts";
+import { queryCurrentSpending } from "./purchase-report.ts";
 
 const token = (value: string): string => `sha256:${createHash("sha256").update(value).digest("base64url")}`;
 
@@ -496,6 +500,174 @@ test("a deposit outflow equal to exactly one statement figure, a total or a mini
       { kind: ["payment.credit_card", cathayRoute], sourceField: "canonical_credit_card_statement_revision", revision: statementC },
       "a minimum equal to its own total is one figure",
     );
+  } finally {
+    await fixture.close();
+  }
+});
+
+const FUBON_DEPOSIT = { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" } as const;
+const SINOPAC_DEPOSIT = { namespace: "sinopac", stream: "domestic-deposit", accountType: "depository", institutionKey: "sinopac" } as const;
+// Synthetic account numbers; the fixture stores an account's key as its number.
+const FUBON_ACCOUNT = "12345678901234";
+const SINOPAC_ACCOUNT = "98765432109876";
+
+type FixtureRow = Partial<Parameters<StatementFixture["addTransaction"]>[0]>;
+
+const fubonOutflow = (fixture: StatementFixture, description: string, extra: FixtureRow = {}) =>
+  fixture.addTransaction({ amount: "5000", direction: "outflow", date: "2026-09-10", description, account: FUBON_ACCOUNT, accountStream: FUBON_DEPOSIT, ...extra });
+const sinopacInflow = (fixture: StatementFixture, date: string, extra: FixtureRow = {}) =>
+  fixture.addTransaction({ amount: "5000", direction: "inflow", date, description: "網銀存入", account: SINOPAC_ACCOUNT, accountStream: SINOPAC_DEPOSIT, ...extra });
+
+/** A transaction's current Kind and the evidence its enrichment recorded. */
+async function kindWithEvidence(fixture: StatementFixture, id: string) {
+  const row = (await fixture.store.query<{ value_text: string; source_field: string; source_value_text: string; provenance_json: string }>(
+    `SELECT current.value_text, output.source_field, output.source_value_text, output.provenance_json
+       FROM current_transaction_enrichment current
+       JOIN enrichment_run_outputs output ON output.assertion_id = current.assertion_id
+      WHERE current.field_name = 'kind' AND current.transaction_id = $1`,
+    [Buffer.from(id.replaceAll("-", ""), "hex")],
+  )).rows[0];
+  return row && { kind: row.value_text, evidence: JSON.parse(row.provenance_json).evidenceKind, sourceField: row.source_field, sourceValue: row.source_value_text };
+}
+
+async function accountOf(fixture: StatementFixture, transactionId: string): Promise<string> {
+  const row = (await fixture.store.query<{ account_id: Uint8Array }>(
+    "SELECT account_id FROM financial_transactions WHERE transaction_id = $1", [Buffer.from(transactionId.replaceAll("-", ""), "hex")])).rows[0]!;
+  const hex = Buffer.from(row.account_id).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+test("a Fubon outflow whose note names another of the person's accounts, and that account's one matching inflow, are own-account transfers (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const inflow = await sinopacInflow(fixture, "2026-09-12");
+    const tooLate = await sinopacInflow(fixture, "2026-09-14");
+    const outflow = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}台北分行`);
+    assert.deepEqual(await kindWithEvidence(fixture, outflow), {
+      kind: "transfer.internal", evidence: "own-account-number", sourceField: "named_account_id", sourceValue: await accountOf(fixture, inflow),
+    });
+    assert.deepEqual(await kindWithEvidence(fixture, inflow), {
+      kind: "transfer.internal", evidence: "own-account-number-counterpart", sourceField: "naming_transaction_id", sourceValue: outflow,
+    }, "the one inflow 2 days away");
+    assert.equal((await kindWithEvidence(fixture, tooLate))?.kind, "receipt", "an inflow 4 days away is no candidate");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a sixteen-digit padded Fubon note names the account it pads, and the counterpart follows whichever side is refreshed (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const firstInflow = await sinopacInflow(fixture, "2026-09-11");
+    const firstOutflow = await fubonOutflow(fixture, `網銀支出 · 00${SINOPAC_ACCOUNT}`, { refreshAlone: true });
+    assert.equal((await kindWithEvidence(fixture, firstOutflow))?.kind, "transfer.internal");
+    assert.equal((await kindWithEvidence(fixture, firstInflow))?.kind, "transfer.internal", "refreshing the naming row re-derives its counterpart");
+
+    const secondOutflow = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`, { date: "2026-10-10" });
+    const secondInflow = await sinopacInflow(fixture, "2026-10-09", { refreshAlone: true });
+    assert.equal((await kindWithEvidence(fixture, secondOutflow))?.kind, "transfer.internal");
+    assert.equal((await kindWithEvidence(fixture, secondInflow))?.kind, "transfer.internal", "a counterpart refreshed alone finds its naming row in the store");
+
+    const rival = await sinopacInflow(fixture, "2026-10-11", { refreshAlone: true });
+    assert.deepEqual(
+      [(await kindWithEvidence(fixture, secondInflow))?.kind, (await kindWithEvidence(fixture, rival))?.kind],
+      ["receipt", "receipt"],
+      "a second candidate refreshed alone takes the first one's match away",
+    );
+    assert.equal((await kindWithEvidence(fixture, secondOutflow))?.kind, "transfer.internal", "the naming row needs no counterpart");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a naming row revised to name no account takes its counterpart's match away (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const inflow = await sinopacInflow(fixture, "2026-09-11");
+    const outflow = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`);
+    assert.equal((await kindWithEvidence(fixture, inflow))?.kind, "transfer.internal");
+    await fixture.reviseTransaction(outflow, {
+      amount: "5000", direction: "outflow", date: "2026-09-10", description: "網銀支出 · 備註", accountStream: FUBON_DEPOSIT, refreshAlone: true,
+    });
+    assert.deepEqual([(await kindWithEvidence(fixture, outflow))?.kind, (await kindWithEvidence(fixture, inflow))?.kind], ["purchase", "receipt"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("two same-amount inflows on the named account leave both as they were (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const first = await sinopacInflow(fixture, "2026-09-11");
+    const second = await sinopacInflow(fixture, "2026-09-12");
+    const outflow = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`);
+    assert.equal((await kindWithEvidence(fixture, outflow))?.kind, "transfer.internal");
+    assert.deepEqual([(await kindWithEvidence(fixture, first))?.kind, (await kindWithEvidence(fixture, second))?.kind], ["receipt", "receipt"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a note naming the row's own account, a loan account or a masked number is no evidence (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const loanAccount = "55555555555555";
+    await fixture.addTransaction({ amount: "100", direction: "inflow", date: "2026-09-01", account: loanAccount, accountStream: { namespace: "fubon", stream: "loan", accountType: "loan" }, event: { loan: "payment" } });
+    const inflow = await sinopacInflow(fixture, "2026-09-11");
+    const cases = [
+      [await fubonOutflow(fixture, `網銀支出 · ${FUBON_ACCOUNT}`), "the row's own account"],
+      [await fubonOutflow(fixture, `網銀支出 · ${loanAccount}`), "a loan account"],
+      [await fubonOutflow(fixture, "網銀支出 · 9876****109876"), "a masked number"],
+    ] as const;
+    for (const [id, reason] of cases) {
+      const evidence = await kindWithEvidence(fixture, id);
+      assert.deepEqual([evidence?.kind, evidence?.evidence], ["purchase", "bank-rule"], reason);
+    }
+    assert.equal((await kindWithEvidence(fixture, inflow))?.kind, "receipt");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a label that decides a Kind keeps it, and its row chooses no counterpart (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const inflow = await sinopacInflow(fixture, "2026-09-11");
+    const loanPayment = await fubonOutflow(fixture, `放款繳款 · ${SINOPAC_ACCOUNT}`);
+    const fee = await fubonOutflow(fixture, `跨行手續費 · ${SINOPAC_ACCOUNT}`, { amount: "15" });
+    const weakTransfer = await fubonOutflow(fixture, `跨行轉出 · ${SINOPAC_ACCOUNT}`, { date: "2026-10-10" });
+    assert.equal((await kindWithEvidence(fixture, loanPayment))?.kind, "payment.loan");
+    assert.equal((await kindWithEvidence(fixture, fee))?.kind, "fee.bank");
+    assert.equal((await kindWithEvidence(fixture, inflow))?.kind, "receipt", "the payment.loan row's only candidate stays a receipt");
+    assert.deepEqual(
+      [(await kindWithEvidence(fixture, weakTransfer))?.kind, (await kindWithEvidence(fixture, weakTransfer))?.evidence],
+      ["transfer.internal", "own-account-number"],
+      "a weak transfer label gives way to the match",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("an own-account transfer leaves Spending's purchases and Cash flow's outflows (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    await applyPgliteManualAssetsSchema(fixture.store);
+    await applyPgliteCashFlowTransferSchema(fixture.store);
+    const inflow = await sinopacInflow(fixture, "2026-09-12");
+    const outflow = await fubonOutflow(fixture, `網銀支出 · ${SINOPAC_ACCOUNT}`);
+    const unrelated = await fubonOutflow(fixture, "網銀支出 · 備註", { amount: "800" });
+
+    const { purchaseReport } = await queryCurrentSpending(fixture.store);
+    const purchases = purchaseReport.records.map((record) => record.transaction?.transactionId);
+    assert.ok(purchases.includes(unrelated), "an opaque outflow stays a Spending purchase");
+    assert.ok(!purchases.includes(outflow), "the own-account transfer is no purchase");
+
+    const cashFlow = await readPGliteCashFlow(fixture.store, { startDate: "2026-09-01", endDate: "2026-09-30" });
+    const classOf = (id: string) => cashFlow.transactions.find((row) => row.transactionId === id)?.cashFlow;
+    assert.equal(classOf(unrelated)?.class, "outflow");
+    assert.deepEqual(classOf(outflow), { class: "not_counted", reason: "transfer" });
+    assert.deepEqual(classOf(inflow), { class: "not_counted", reason: "transfer" });
   } finally {
     await fixture.close();
   }

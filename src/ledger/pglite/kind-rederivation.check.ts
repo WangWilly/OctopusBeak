@@ -249,3 +249,38 @@ test("a deposit outflow equal to a card statement's minimum payment, projected w
     await fixture.close();
   }
 });
+
+test("a Fubon outflow whose note names another of the person's accounts, and that account's matching inflow, projected before the match, become transfers when the store next opens, once (ADR 0171)", async () => {
+  const fixture = await createSpendingCategoryFixture();
+  try {
+    const inflow = await fixture.addTransaction({
+      amount: "5000", direction: "inflow", date: "2026-09-11", description: "網銀存入", account: "98765432109876",
+      accountStream: { namespace: "sinopac", stream: "domestic-deposit", accountType: "depository", institutionKey: "sinopac" },
+    });
+    const outflow = await fixture.addTransaction({
+      amount: "5000", direction: "outflow", date: "2026-09-10", description: "網銀支出 · 備註", account: "12345678901234",
+      accountStream: { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" },
+    });
+    await installFinancialStore(fixture.database);
+    // Projected before notes were read: the note already named the SinoPac account.
+    await fixture.store.query("ALTER TABLE transaction_revisions DISABLE TRIGGER USER");
+    await fixture.store.query(
+      `UPDATE transaction_revisions SET description = $2
+        WHERE revision_id = (SELECT revision_id FROM current_transactions WHERE transaction_id = $1)`,
+      [idBytes(outflow), "網銀支出 · 98765432109876"],
+    );
+    await fixture.store.query("ALTER TABLE transaction_revisions ENABLE TRIGGER USER");
+    await fixture.store.query("DELETE FROM pglite_operational_migrations WHERE migration_key = $1", ["kind-rederivation-own-account-number-v1"]);
+    const kinds = async () => Promise.all([outflow, inflow].map(async (id) => (await fixture.store.query<{ value_text: string }>(
+      "SELECT value_text FROM current_transaction_enrichment WHERE transaction_id = $1 AND field_name = 'kind'", [idBytes(id)])).rows[0]?.value_text ?? null));
+    assert.deepEqual(await kinds(), ["purchase", "receipt"]);
+
+    await installFinancialStore(fixture.database);
+    assert.deepEqual(await kinds(), ["transfer.internal", "transfer.internal"]);
+    const before = await fixture.knowledgeAt();
+    await installFinancialStore(fixture.database);
+    assert.equal(await fixture.knowledgeAt(), before, "a second open re-derives nothing");
+  } finally {
+    await fixture.close();
+  }
+});
