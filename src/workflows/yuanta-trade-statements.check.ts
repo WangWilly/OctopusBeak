@@ -944,6 +944,9 @@ test("a trade whose minus sign contradicts its action fails the capture naming t
     [{ "交易類別": "賣出", "股數": "1,000", "交易價金": "-99,700" }, /Yuanta Trade trade cash is negative for a sell\./u],
     [{ "交易類別": "配息", "股數": "0", "應收付": "-1,500" }, /Yuanta Trade trade cash is negative for a dividend\./u],
     [{ "交易類別": "買進", "股數": "-1,000", "應收付": "-100,142" }, /Yuanta Trade trade quantity is negative for a buy\./u],
+    [{ "交易類別": "配息", "股數": "-10", "應收付": "1,500" }, /Yuanta Trade trade quantity is negative for a dividend\./u],
+    [{ "交易類別": "公司活動-移入", "股數": "100", "應收付": "-500" }, /Yuanta Trade trade cash is negative for a corporate action in\./u],
+    [{ "交易類別": "公司活動-移入", "股數": "-100", "應收付": "0" }, /Yuanta Trade trade quantity is negative for a corporate action in\./u],
   ] as const) {
     const staged: PGliteWorkflowRunItem[] = [];
     const trade = snapshotPage("StockTrade", { grids: [{
