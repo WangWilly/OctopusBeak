@@ -80,6 +80,7 @@ import {
   queryMonthPurchaseFacts,
   validSpendingMonth,
   type MonthPurchaseFactsReader,
+  type PendingPairSides,
 } from "./purchase-report.ts";
 import {
   bytes,
@@ -718,6 +719,14 @@ export function pendingPairInMonth(pair: PendingSpendingCandidate, month: string
   return pair.invoiceDate.startsWith(`${month}-`) || pair.transactionDate.startsWith(`${month}-`);
 }
 
+/** The invoices and payments the pending set touches, by which a search summary marks a possible duplicate. */
+export function pendingPairSides(pending: PGlitePendingSpendingCandidates): PendingPairSides {
+  return Object.freeze({
+    invoiceIds: new Set(pending.pairs.map((pair) => pair.invoiceId)),
+    transactionIds: new Set(pending.pairs.map((pair) => pair.transactionId)),
+  });
+}
+
 export function pendingPairRef(pair: PendingSpendingCandidate): SpendingCandidatePairRef {
   return Object.freeze({
     candidateId: pair.candidate.candidateId,
@@ -1098,7 +1107,7 @@ export function createPGliteSpendingQuery(store: PGliteSpendingStore) {
     summaryPage: (request?: Parameters<typeof queryCurrentSpendingSummaryPage>[1]) =>
       store.transaction((transaction) => queryCurrentSpendingSummaryPage(transaction, request)),
     recordPage: pageRead((transaction, request: SpendingRecordPageRequest) =>
-      queryCurrentSpendingRecordPage(transaction, request)),
+      queryCurrentSpendingRecordPage(transaction, request, async () => pendingPairSides(await pendingAt(transaction, request.knowledgeAt)))),
     classifyQueue: pageRead((transaction, request: SpendingClassifyQueueRequest) =>
       queryCurrentSpendingClassifyQueue(transaction, request)),
     candidatePage: pageRead(async (transaction, request: SpendingCandidatePageRequest) =>
