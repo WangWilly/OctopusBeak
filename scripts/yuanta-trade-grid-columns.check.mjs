@@ -12,9 +12,10 @@ import { installFinancialStore } from "../src/ledger/pglite/store-layout.ts";
 const run = promisify(execFile);
 const SCRIPT = new URL("./yuanta-trade-grid-columns.mjs", import.meta.url).pathname;
 
-const grid = (reportType, columns, declaredColumns, fieldDeclarations) => ({
-  reportType, gridId: `grid${reportType}`, columns, declaredColumns, fieldDeclarations,
+const grid = (reportType, columns, declaredColumns, fieldDeclarations, costRows = null) => ({
+  reportType, gridId: `grid${reportType}`, columns, declaredColumns, fieldDeclarations, costRows,
 });
+const noRefusals = { "no-currency": 0, "currency-mismatch": 0, "value-mismatch": 0, "not-decimal": 0, negative: 0, identity: 0 };
 
 async function seededStore() {
   const dataDir = await mkdtemp(join(tmpdir(), "grid-columns-store-"));
@@ -31,7 +32,8 @@ async function seededStore() {
       { field: "CostAmt", title: "投資成本", group: null },
       { field: null, title: "未實現損益", group: null },
       { field: "PnlOrig", title: "原幣", group: "未實現損益" },
-    ], 3),
+    ], 3, { considered: 4, carried: 1, refused: { ...noRefusals, "value-mismatch": 1, identity: 2 } }),
+    grid("Wealth", [], [], 0, { considered: 2, carried: 2, refused: noRefusals }),
   ];
   for (const [startedAt, grids] of [["2026-12-01T00:00:00.000Z", older], ["2026-12-08T00:00:00.000Z", newer]]) {
     const { taskRunId } = await operational.createTaskRun({
@@ -91,6 +93,11 @@ test("the read script prints the latest Yuanta Trade run's grid columns from a c
       "    2. 投資成本 [CostAmt]",
       "    3. 未實現損益 [no field]",
       "    4. 未實現損益 / 原幣 [PnlOrig]",
+      "  Cost rows: 4 considered, 1 carried a cost; refused: value-mismatch 1, identity 2.",
+      "Wealth (gridWealth): the parser matched 0 columns; the column block declares 0 column objects and 0 fields.",
+      "  Parser columns:",
+      "  Declared columns:",
+      "  Cost rows: 2 considered, 2 carried a cost; refused: none.",
       "",
     ].join("\n"));
   } finally {

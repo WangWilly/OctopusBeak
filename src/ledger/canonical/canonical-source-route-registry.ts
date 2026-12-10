@@ -463,6 +463,7 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     contractVersions: ["yuanta-trade/investment/canonical-v1"],
     ruleCombinations: [sameRuleTuple("yuanta-trade/investment/canonical-v1", "yuanta-trade/investment/canonical-v1")],
     occurrenceGroups: "required",
+    revisablePayloadFields: ["cost"],
   },
   {
     routeKey: "maicoin/investment/canonical-v1",
