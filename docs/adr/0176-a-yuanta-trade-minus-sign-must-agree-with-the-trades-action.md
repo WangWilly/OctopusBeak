@@ -8,7 +8,7 @@ Yuanta Trade used to drop a leading minus sign from every amount it read, so `-1
 
 The canonical model has no place for a sign. A trade stores its quantity and cash as unsigned magnitudes, and its action gives the direction (`investmentTransactionDirection`). So the question is which minus signs to accept, not whether to store them.
 
-Each sync records, for each trade grid, how many rows of each direction hold a negative quantity or cash cell, and never a value ([how to print them](../agents/yuanta-trade-grid-columns.md)). One live sync showed the overseas convention. Its OverseaTrade grid had buy rows and sell rows, and no quantity or cash cell in either direction carried a minus sign. A buy's settlement amount was printed positive. Every other trade grid had no rows, so the domestic convention is not yet observed.
+Each sync records, for each trade grid, how many rows of each direction hold a negative quantity or cash cell, and never a value ([how to print them](../agents/yuanta-trade-grid-columns.md)). A live sync showed the overseas convention: Yuanta prints overseas trade quantities and cash without a sign in either direction, so a buy's settlement amount is positive. The domestic convention has not been observed yet.
 
 ## Decision
 
