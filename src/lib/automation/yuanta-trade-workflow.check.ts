@@ -265,7 +265,8 @@ test("Yuanta Trade records every holding grid's columns, those the parser misses
   assert.equal(output.status, "financial-admitted");
 
   const recorded = recordedStructures(harness.events);
-  assert.equal(recorded.length, 1);
+  assert.deepEqual(recorded.map((event) => event.sourceStructure?.grids.map((grid) => grid.reportType)), [["Stock", "Oversea"], ["StockTrade"]],
+    "one record of the holding grids, then one of the trade grids");
   assert.equal(recorded[0]?.outcome, "advanced");
   const stockColumns = STOCK_COLUMNS.map((title, index) => ({ field: STOCK_FIELDS[index]!, title }));
   assert.deepEqual(recorded[0]?.sourceStructure, {
@@ -354,6 +355,87 @@ test("Yuanta Trade records how many of a cost grid's rows carried a cost and why
   }
 });
 
+const TRADE_GRID_TITLES = [
+  ["TradeDate", "交易日期"], ["Account", "交易帳號"], ["Code", "股票代號"], ["Currency", "幣別"],
+  ["Action", "交易類別"], ["Shares", "股數"], ["Net", "應收付"], ["Gross", "交易價金"],
+] as const;
+const tradeRow = (action: string, shares: string, net: string, cells: Record<string, string> = {}) => ({
+  TradeDate: "2026/07/01", Account: "984C-0123457", Code: "SYN-TRADE", Currency: "TWD", Action: action,
+  Shares: shares, Net: net, Gross: "", ...cells,
+});
+const SUPPORTED_TRADE_ROWS = [
+  tradeRow("買進", "1,000", "-100,142", { Gross: "100,000" }),
+  tradeRow("買進", "500", "-50,071", { TradeDate: "2026/07/02" }),
+  tradeRow("買進", "10", "", { Gross: "-1,500" }),
+  tradeRow("賣出", "-1,000", "99,700"),
+  tradeRow("配息", "0", "", { Gross: "1,500.50" }),
+  tradeRow("公司活動-移出", "-200", "-0.00"),
+  Object.fromEntries(TRADE_GRID_TITLES.map(([field]) => [field, ""])),
+];
+
+function tradeReportHtml(rows: readonly Record<string, string>[]): string {
+  return `<script>
+var currAssetType = 'Stock';
+var currTradeType = 'StockTrade';
+var queryDateType = '6';
+var startDate = '${dateRange.startDate}';
+var endDate = '${dateRange.endDate}';
+$('#gridStock').kendoGrid({
+  dataSource: { data: ${JSON.stringify(rows)}, serverPaging: false },
+  columns: [${TRADE_GRID_TITLES.map(([field, title]) => `{ field: '${field}', title: '${title}' }`).join(", ")}]
+});
+</script>`;
+}
+
+const tradeReport = (rows: readonly Record<string, string>[]) => parseReportPage(
+  tradeReportHtml(rows), "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/StockTrade", "StockTrade",
+);
+
+const tradeStructureOf = (events: readonly WorkflowRunEvent[]) => recordedStructures(events)
+  .flatMap((event) => event.sourceStructure?.grids ?? []).filter((grid) => grid.signRows !== undefined);
+
+test("Yuanta Trade records how many trade rows carry a negative quantity or cash amount, by direction, without a value", async () => {
+  const harness = createHarness();
+  const output = await runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) =>
+    reportType === "Stock" ? stockPage() : tradeReport(SUPPORTED_TRADE_ROWS)));
+  assert.equal(output.status, "financial-admitted", "recording the trade grids changes no run outcome");
+
+  const columns = TRADE_GRID_TITLES.map(([field, title]) => ({ field, title }));
+  assert.deepEqual(tradeStructureOf(harness.events), [{
+    reportType: "StockTrade",
+    gridId: "gridStock",
+    columns,
+    declaredColumns: columns.map((column) => ({ ...column, group: null })),
+    fieldDeclarations: TRADE_GRID_TITLES.length,
+    signRows: {
+      considered: 6,
+      byDirection: {
+        outflow: { rows: 4, negativeQuantity: 1, negativeCash: 3 },
+        inflow: { rows: 2, negativeQuantity: 1, negativeCash: 0 },
+        unsupported: { rows: 0, negativeQuantity: 0, negativeCash: 0 },
+      },
+    },
+  }], "the cash cell is the settlement amount, or the gross amount without one; a minus zero is not negative; a row without a trade date is not considered");
+  const serialized = JSON.stringify(recordedStructures(harness.events).map((event) => event.sourceStructure));
+  for (const cell of SUPPORTED_TRADE_ROWS.flatMap((row) => Object.values(row))) {
+    if (cell.length > 2) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
+  }
+  assert.doesNotMatch(serialized, /\d(?:[\s.,\/-]*\d){3,}/u);
+});
+
+test("Yuanta Trade counts a trade row whose action it does not admit, then fails the run as before", async () => {
+  const harness = createHarness();
+  const unsupported = [tradeRow("未知事件", "-10", "20", { TradeDate: "2026/07/03" }), tradeRow("", "--", "-10")];
+  await assert.rejects(
+    runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) =>
+      reportType === "Stock" ? stockPage() : tradeReport([...SUPPORTED_TRADE_ROWS, ...unsupported]))),
+    assertProductFailure("source-validation-failed", /explicit supported provider event/u),
+  );
+  assert.deepEqual(tradeStructureOf(harness.events).map((grid) => grid.signRows?.byDirection.unsupported),
+    [{ rows: 2, negativeQuantity: 1, negativeCash: 1 }], "a quantity of -- is not a decimal, so it is not negative");
+  assert.equal(harness.committed.length, 0);
+});
+
 test("Yuanta Trade records the holding columns before its first trade report and keeps them when it fails", async () => {
   const harness = createHarness();
   const requests: string[] = [];
@@ -392,6 +474,18 @@ test("Yuanta Trade typed provider rejects incomplete selected pages before first
   );
   assert.equal(harness.committed.length, 0);
   assert.ok(harness.events.some((event) => event.stage === "validation" && event.code === "source-validation-rejected"));
+});
+
+test("Yuanta Trade names a negative holding quantity a validation failure and commits nothing", async () => {
+  const harness = createHarness();
+  const holding = report("Stock");
+  const negative = { ...holding, grids: [{ ...holding.grids[0]!, rows: [{ ...holding.grids[0]!.rows[0]!, "股數": "-10" }] }] };
+  await assert.rejects(
+    runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) =>
+      reportType === "Stock" ? negative : report("StockTrade"))),
+    assertProductFailure("source-validation-failed", /Yuanta Trade holding quantity is negative\./u),
+  );
+  assert.equal(harness.committed.length, 0);
 });
 
 for (const { stop, errorCode } of STOPPED_COMMITS) {

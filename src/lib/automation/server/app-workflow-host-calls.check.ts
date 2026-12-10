@@ -148,6 +148,25 @@ test("an event's source structure crosses only when no title carries a long numb
   await settle();
   assert.equal(host.failures(), 2, "row counts that do not add up do not cross");
   assert.equal(handled.length, 1);
+
+  const { costRows: _costRows, ...columns } = grid;
+  const signCounts = { rows: 1, negativeQuantity: 0, negativeCash: 1 };
+  const tradeGrid = {
+    ...columns,
+    reportType: "StockTrade",
+    signRows: { considered: 2, byDirection: { outflow: signCounts, inflow: { ...signCounts, negativeCash: 0 }, unsupported: { ...signCounts, rows: 0, negativeCash: 0 } } },
+  };
+  const tradeStructure = { source: "yuanta-trade", grids: [tradeGrid] };
+  host.channel.receive(call("event", { event: { ...event, sourceStructure: tradeStructure } }));
+  await settle();
+  assert.deepEqual(handled.at(-1), { ...event, sourceStructure: tradeStructure });
+  host.channel.receive(call("event", { event: {
+    ...event,
+    sourceStructure: { ...tradeStructure, grids: [{ ...tradeGrid, signRows: { ...tradeGrid.signRows, considered: 3 } }] },
+  } }));
+  await settle();
+  assert.equal(host.failures(), 3, "sign counts that do not add up do not cross");
+  assert.equal(handled.length, 2);
 });
 
 test("a call in a busy lane, or past its method's cap, is a protocol failure", async () => {

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   admitCanonicalInvestmentCapture,
+  investmentTransactionDirection,
   YUANTA_FOREIGN_SETTLEMENT_CONTRACT_VERSION,
   type InvestmentFundingEvidence,
   type InvestmentTransactionAction,
@@ -45,6 +46,9 @@ import {
   type SourceStructureCostRefusal,
   type SourceStructureCostRows,
   type SourceStructureDeclaredColumn,
+  type SourceStructureDirection,
+  type SourceStructureSignCounts,
+  type SourceStructureSignRows,
 } from "../lib/automation/source-structure.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
@@ -1061,14 +1065,25 @@ function tradeParams(
   return params;
 }
 
+const gridColumns = (page: ReportPage, grid: CapturedGrid) => ({
+  reportType: page.reportType,
+  gridId: grid.gridId,
+  columns: grid.columns,
+  declaredColumns: grid.declaredColumns,
+  fieldDeclarations: grid.fieldDeclarations,
+});
+
 function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
   return sourceStructure("yuanta-trade", holdings.flatMap((page) => page.grids.map((grid) => ({
-    reportType: page.reportType,
-    gridId: grid.gridId,
-    columns: grid.columns,
-    declaredColumns: grid.declaredColumns,
-    fieldDeclarations: grid.fieldDeclarations,
+    ...gridColumns(page, grid),
     costRows: costRowCounts(costColumnsOf(page.reportType, grid.gridId), grid.rows),
+  }))));
+}
+
+function tradeStructure(trades: readonly ReportPage[]): SourceStructure {
+  return sourceStructure("yuanta-trade", trades.flatMap((page) => page.grids.map((grid) => ({
+    ...gridColumns(page, grid),
+    signRows: signRowCounts(page, grid),
   }))));
 }
 
@@ -1135,6 +1150,8 @@ export function isCompleteTradeCapture(
   });
 }
 
+const tradeDateOf = (row: GridRow) => rowValue(row, ["交易日期"]);
+
 export function normalizeTradeRows(
   pages: readonly ReportPage[],
   dateRange: { startDate: string; endDate: string },
@@ -1145,125 +1162,127 @@ export function normalizeTradeRows(
   for (const page of pages) {
     for (const grid of page.grids) {
       for (const row of grid.rows) {
-        const tradeDate = rowValue(row, ["交易日期"]);
-        if (!tradeDate) {
+        if (!tradeDateOf(row)) {
           if (Object.values(row).some((value) => String(value ?? "").trim()))
             throw new Error(
               "Yuanta Trade returned a non-empty transaction row without a source date.",
             );
           continue;
         }
-        rows.push({
-          trade_date: tradeDate,
-          account_number: rowValue(row, ["交易帳號"]),
-          asset_type: page.currentAssetType ?? "",
-          trade_type: page.reportType,
-          sub_category: page.subCategory || grid.category,
-          product_code: rowValue(row, [
-            "商品代號",
-            "證券代號",
-            "股票代號",
-            "標的代號",
-            "債券代號",
-          ]),
-          product_name: rowValue(row, [
-            "商品名稱",
-            "證券名稱",
-            "投資標的",
-            "標的名稱",
-            "擔保品名稱",
-          ]),
-          currency: rowValue(row, [
-            "商品幣別",
-            "交易幣別",
-            "幣別",
-            "計價幣別",
-            "投資幣別",
-          ]),
-          action: rowValue(row, ["交易類別"]),
-          description: rowValue(row, [
-            "交易備註",
-            "備註",
-            "備註說明",
-            "描述",
-            "說明",
-            "交易摘要",
-          ]),
-          source_transaction_reference: rowValue(row, [
-            "交易序號",
-            "委託書號",
-            "成交序號",
-            "交割序號",
-            "參考號碼",
-          ]),
-          quantity: rowValue(row, [
-            "面額/股數",
-            "股數",
-            "數量",
-            "成交口數",
-            "沖銷單位",
-            "原始單位",
-            "單位數",
-            "交易單位數",
-            "交易面額",
-            "名目本金",
-            "契約名目本金",
-          ]),
-          price: rowValue(row, [
-            "價格",
-            "成交價",
-            "成交價格",
-            "淨值",
-            "約定利率 (年化)",
-          ]),
-          gross_amount: rowValue(row, [
-            "交易價金",
-            "成交金額",
-            "價金",
-            "交易金額",
-            "交割金額",
-            "現金收入(元)",
-          ]),
-          fee: rowValue(row, [
-            "手續費",
-            "手續/處理費",
-            "手續處理費",
-            "借券費",
-            "入券費",
-            "設質費",
-          ]),
-          tax: rowValue(row, ["稅/費", "交易稅", "代扣稅", "分離課稅"]),
-          settlement_amount: rowValue(row, [
-            "交割金額(原幣)",
-            "應收付",
-            "淨收付",
-            "給付淨額",
-            "應收付金額",
-            "交割金額",
-            "現金收入(元)",
-            "現金支出(元)",
-            "收入",
-            "支出",
-          ]),
-          settlement_currency: rowValue(row, ["交割幣別"]),
-          market: rowValue(row, [YUANTA_SOURCE_MARKET_NO_FIELD, "MarketNo"]),
-          realized_pnl: rowValue(row, [
-            "已實現損益",
-            "含息投資損益",
-            "客戶損益(稅前)",
-          ]),
-          cost_amount: rowValue(row, [
-            "成本金額(原幣)",
-            "投資成本",
-            "累計投資成本",
-          ]),
-          __period: period,
-        });
+        rows.push({ ...tradeRowFields(page, grid, row), __period: period });
       }
     }
   }
 
   return rows.sort(compareTradeRowsByDateDesc);
+}
+
+function tradeRowFields(page: ReportPage, grid: CapturedGrid, row: GridRow): NormalizedRow {
+  return {
+    trade_date: tradeDateOf(row),
+    account_number: rowValue(row, ["交易帳號"]),
+    asset_type: page.currentAssetType ?? "",
+    trade_type: page.reportType,
+    sub_category: page.subCategory || grid.category,
+    product_code: rowValue(row, [
+      "商品代號",
+      "證券代號",
+      "股票代號",
+      "標的代號",
+      "債券代號",
+    ]),
+    product_name: rowValue(row, [
+      "商品名稱",
+      "證券名稱",
+      "投資標的",
+      "標的名稱",
+      "擔保品名稱",
+    ]),
+    currency: rowValue(row, [
+      "商品幣別",
+      "交易幣別",
+      "幣別",
+      "計價幣別",
+      "投資幣別",
+    ]),
+    action: rowValue(row, ["交易類別"]),
+    description: rowValue(row, [
+      "交易備註",
+      "備註",
+      "備註說明",
+      "描述",
+      "說明",
+      "交易摘要",
+    ]),
+    source_transaction_reference: rowValue(row, [
+      "交易序號",
+      "委託書號",
+      "成交序號",
+      "交割序號",
+      "參考號碼",
+    ]),
+    quantity: rowValue(row, [
+      "面額/股數",
+      "股數",
+      "數量",
+      "成交口數",
+      "沖銷單位",
+      "原始單位",
+      "單位數",
+      "交易單位數",
+      "交易面額",
+      "名目本金",
+      "契約名目本金",
+    ]),
+    price: rowValue(row, [
+      "價格",
+      "成交價",
+      "成交價格",
+      "淨值",
+      "約定利率 (年化)",
+    ]),
+    gross_amount: rowValue(row, [
+      "交易價金",
+      "成交金額",
+      "價金",
+      "交易金額",
+      "交割金額",
+      "現金收入(元)",
+    ]),
+    fee: rowValue(row, [
+      "手續費",
+      "手續/處理費",
+      "手續處理費",
+      "借券費",
+      "入券費",
+      "設質費",
+    ]),
+    tax: rowValue(row, ["稅/費", "交易稅", "代扣稅", "分離課稅"]),
+    settlement_amount: rowValue(row, [
+      "交割金額(原幣)",
+      "應收付",
+      "淨收付",
+      "給付淨額",
+      "應收付金額",
+      "交割金額",
+      "現金收入(元)",
+      "現金支出(元)",
+      "收入",
+      "支出",
+    ]),
+    settlement_currency: rowValue(row, ["交割幣別"]),
+    market: rowValue(row, [YUANTA_SOURCE_MARKET_NO_FIELD, "MarketNo"]),
+    realized_pnl: rowValue(row, [
+      "已實現損益",
+      "含息投資損益",
+      "客戶損益(稅前)",
+    ]),
+    cost_amount: rowValue(row, [
+      "成本金額(原幣)",
+      "投資成本",
+      "累計投資成本",
+    ]),
+  };
 }
 
 type CostColumns = Readonly<{ cost: string; currency: string; value: string; gain: string }>;
@@ -1296,8 +1315,9 @@ const originalValueOf = (row: GridRow) => rowValue(row, ["原幣現值", "參考
 
 type Decimal = Readonly<{ units: bigint; scale: number }>;
 
+/** `-0` and `-0.00` are zero, so a minus sign makes a decimal negative only when a digit is not zero. */
 function signedDecimal(text: string): Decimal | null {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text.replaceAll(",", ""));
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text.replaceAll(",", "").trim());
   if (!match) return null;
   const fraction = match[3] ?? "";
   const units = BigInt(`${match[2]}${fraction}`);
@@ -1344,6 +1364,25 @@ function costRowCounts(columns: CostColumns | undefined, rows: readonly GridRow[
     else refused[outcome.refused] += 1;
   }
   return { considered: holdingRows.length, carried, refused };
+}
+
+const isNegative = (cell: string | undefined) => (signedDecimal(cell ?? "")?.units ?? 0n) < 0n;
+
+/** How many dated rows of each direction hold a negative quantity or cash cell, the cells the mapper reads (#616). */
+function signRowCounts(page: ReportPage, grid: CapturedGrid): SourceStructureSignRows {
+  const rows = grid.rows.filter(tradeDateOf).map((row) => tradeRowFields(page, grid, row));
+  const countsOf = (direction: SourceStructureDirection): SourceStructureSignCounts => {
+    const inDirection = rows.filter((row) => tradeDirectionOf(row.action ?? "") === direction);
+    return {
+      rows: inDirection.length,
+      negativeQuantity: inDirection.filter((row) => isNegative(row.quantity)).length,
+      negativeCash: inDirection.filter((row) => isNegative(row.settlement_amount || row.gross_amount)).length,
+    };
+  };
+  return {
+    considered: rows.length,
+    byDirection: { outflow: countsOf("outflow"), inflow: countsOf("inflow"), unsupported: countsOf("unsupported") },
+  };
 }
 
 function normalizeHoldingRows(
@@ -1422,18 +1461,30 @@ function normalizeHoldingRows(
   return rows;
 }
 
-function exactAmount(value: string): { coefficient: string; scale: number } {
-  const normalized = value.replaceAll(",", "").trim();
-  const match = /^-?(\d+)(?:\.(\d+))?$/.exec(normalized);
-  if (!match)
-    throw new Error(
-      "Yuanta Trade canonical amount is not an exact non-negative decimal.",
-    );
-  return {
-    coefficient: `${match[1]}${match[2] ?? ""}`.replace(/^0+(?=\d)/, ""),
-    scale: match[2]?.length ?? 0,
-  };
+type ExactAmount = Readonly<{ coefficient: string; scale: number }>;
+
+function exactDecimal(value: string, label: string): Decimal {
+  const decimal = signedDecimal(value);
+  if (!decimal) throw new Error(`Yuanta Trade ${label} is not an exact decimal.`);
+  return decimal;
 }
+
+/** The canonical model stores a magnitude; a transaction's action gives its direction. */
+function magnitude({ units, scale }: Decimal): ExactAmount {
+  return { coefficient: String(units < 0n ? -units : units), scale };
+}
+
+function holdingAmount(value: string, field: string): ExactAmount {
+  const decimal = exactDecimal(value, `holding ${field}`);
+  if (decimal.units < 0n) throw new Error(`Yuanta Trade holding ${field} is negative.`);
+  return magnitude(decimal);
+}
+
+/** Until a live sync shows whether Yuanta signs a trade's quantity or cash by its direction (#616), a trade keeps the magnitude it always had. */
+function tradeAmount(value: string, field: string): ExactAmount {
+  return magnitude(exactDecimal(value, `trade ${field}`));
+}
+
 function sourceDate(value: string): string {
   const normalized = value.trim().replaceAll("/", "-");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized))
@@ -1452,6 +1503,7 @@ export function mapYuantaTradeCanonicalInvestmentRow(
   const originalCurrency = (
     row.currency || row.settlement_currency || "TWD"
   ).trim();
+  const amount = rowKind === "holding" ? holdingAmount : tradeAmount;
 
   return {
     sourceRecordKey: rowKind === "holding"
@@ -1489,31 +1541,38 @@ export function mapYuantaTradeCanonicalInvestmentRow(
     ticker: row.product_code?.trim() || undefined,
     currency: originalCurrency,
     effectiveOn: sourceDate(row.as_of_date || row.trade_date || ""),
-    quantity: row.quantity ? exactAmount(row.quantity) : undefined,
+    quantity: row.quantity ? amount(row.quantity, "quantity") : undefined,
     description: row.description?.trim() || undefined,
     valuation: originalValue
-      ? { ...exactAmount(originalValue), currency: originalCurrency }
+      ? { ...amount(originalValue, "original value"), currency: originalCurrency }
       : twdValue
-        ? { ...exactAmount(twdValue), currency: "TWD" }
+        ? { ...amount(twdValue, "TWD value"), currency: "TWD" }
         : undefined,
     ...(originalValue && row.cost_original
-      ? { cost: { ...exactAmount(row.cost_original), currency: originalCurrency } }
+      ? { cost: { ...amount(row.cost_original, "cost"), currency: originalCurrency } }
       : {}),
   };
 }
 
+const EXPLICIT_ACTIONS = new Map<string, InvestmentTransactionAction>([
+  ...["b", "buy", "買進", "買入", "普通買進"].map((label) => [label, "buy"] as const),
+  ...["s", "sell", "賣出", "普通賣出"].map((label) => [label, "sell"] as const),
+  ["公司活動-移入", "corporate_action_in"],
+  ["公司活動-移出", "corporate_action_out"],
+  ["配息", "dividend"],
+]);
+
+const actionOf = (value: string) => EXPLICIT_ACTIONS.get(value.trim().toLocaleLowerCase("en-US"));
+
 export function explicitAction(value: string): InvestmentTransactionAction {
-  const normalized = value.trim().toLocaleLowerCase("en-US");
-  if (["b", "buy", "買進", "買入", "普通買進"].includes(normalized))
-    return "buy";
-  if (["s", "sell", "賣出", "普通賣出"].includes(normalized))
-    return "sell";
-  if (normalized === "公司活動-移入") return "corporate_action_in";
-  if (normalized === "公司活動-移出") return "corporate_action_out";
-  if (normalized === "配息") return "dividend";
-  throw new Error(
-    "Yuanta Trade canonical action is not an explicit supported provider event.",
-  );
+  const action = actionOf(value);
+  if (!action) throw new Error("Yuanta Trade canonical action is not an explicit supported provider event.");
+  return action;
+}
+
+function tradeDirectionOf(value: string): SourceStructureDirection {
+  const action = actionOf(value);
+  return action ? investmentTransactionDirection(action) : "unsupported";
 }
 export function yuantaTradeCanonicalHoldingIdentity(
   accountNumber: string,
@@ -1636,7 +1695,7 @@ export function buildYuantaTradeCanonicalCaptures(
         throw new Error("Yuanta Trade row belongs to an unqueried report scope.");
       const mapped = mapRow(row, "transaction", index);
       const cashEffect = {
-        ...exactAmount(row.settlement_amount || row.gross_amount || ""),
+        ...tradeAmount(row.settlement_amount || row.gross_amount || "", "cash amount"),
         currency: (row.settlement_currency || row.currency || "TWD").trim(),
       };
       const action = explicitAction(row.action ?? "");
@@ -1967,6 +2026,11 @@ export async function readYuantaTradeSource(
       if (request.category === "holding" && holdings.length === input.holdingTypes.length) {
         await product.event("collection", "advanced", "source-structure-recorded", {
           sourceStructure: holdingStructure(holdings),
+        });
+      }
+      if (request.category === "trade" && trades.length === input.tradeTypes.length) {
+        await product.event("collection", "advanced", "source-structure-recorded", {
+          sourceStructure: tradeStructure(trades),
         });
       }
     }
