@@ -1,9 +1,11 @@
 /**
- * Prints the holding grid columns the latest Yuanta Trade sync recorded (its
- * `source-structure-recorded` run event): those the parser matched beside
- * every column the grid declares, so a live page's cost columns can be
- * confirmed (ADR 0175). For each cost grid it also prints how many rows
- * carried a cost and why the others did not.
+ * Prints the holding and trade grid columns the latest Yuanta Trade sync
+ * recorded (its `source-structure-recorded` run events): those the parser
+ * matched beside every column the grid declares, so a live page's cost
+ * columns can be confirmed (ADR 0175). For each cost grid it also prints how
+ * many rows carried a cost and why the others did not, and for each trade
+ * grid how many rows of each direction hold a negative quantity or cash
+ * amount (issue #616).
  *
  *   npm run yuanta-trade:grid-columns -- [dataDir]
  *
@@ -29,8 +31,8 @@ function defaultDataDir() {
 const heldMessage = (folder) =>
   `${folder} is held by a running store, or was not closed cleanly. Quit the app, or open and quit it once, then run again.`;
 
-/** The newest Yuanta Trade structure event across runs, newest run first. */
-function latestStructure(rows) {
+/** Every Yuanta Trade structure event of the newest run that recorded one, in the order the run recorded them. */
+function latestStructures(rows) {
   for (const row of rows) {
     let events;
     try {
@@ -39,9 +41,9 @@ function latestStructure(rows) {
       continue;
     }
     if (!Array.isArray(events)) continue;
-    const event = events.findLast((candidate) =>
+    const recorded = events.filter((candidate) =>
       candidate?.code === CODE && candidate.sourceStructure?.source === "yuanta-trade");
-    if (event) return { taskId: row.task_id, startedAt: row.started_at, event };
+    if (recorded.length > 0) return { taskId: row.task_id, startedAt: row.started_at, events: recorded };
   }
   return undefined;
 }
@@ -58,8 +60,16 @@ function costLines(costRows) {
     + `refused: ${refused.length === 0 ? "none" : refused.join(", ")}.`];
 }
 
-function format({ taskId, startedAt, event }) {
-  return [
+/** A trade grid's sign counts by direction; a holding grid has none. */
+function signLines(signRows) {
+  if (!signRows) return [];
+  const directions = Object.entries(signRows.byDirection).map(([direction, counts]) =>
+    `${direction} ${counts.rows} (negative quantity ${counts.negativeQuantity}, negative cash ${counts.negativeCash})`);
+  return [`  Sign rows: ${signRows.considered} considered; ${directions.join("; ")}.`];
+}
+
+function format({ taskId, startedAt, events }) {
+  return events.flatMap((event) => [
     `Yuanta Trade run of ${taskId}, started ${startedAt}, recorded ${event.occurredAt}.`,
     ...event.sourceStructure.grids.flatMap((grid) => [
       `${grid.reportType} (${grid.gridId}): the parser matched ${grid.columns.length} columns; `
@@ -69,8 +79,9 @@ function format({ taskId, startedAt, event }) {
       "  Declared columns:",
       ...grid.declaredColumns.map(columnLine),
       ...costLines(grid.costRows),
+      ...signLines(grid.signRows),
     ]),
-  ].join("\n");
+  ]).join("\n");
 }
 
 async function main(dataDir) {
@@ -96,7 +107,7 @@ async function main(dataDir) {
         "SELECT task_id, started_at, record_json FROM automation_task_runs WHERE record_json LIKE $1 ORDER BY started_at DESC, task_run_id DESC",
         [`%${CODE}%`],
       );
-      const latest = latestStructure(rows);
+      const latest = latestStructures(rows);
       if (!latest) {
         console.error("No Yuanta Trade run has recorded its grid columns. Run a Yuanta Trade sync on this version, quit the app, then run again.");
         return 2;

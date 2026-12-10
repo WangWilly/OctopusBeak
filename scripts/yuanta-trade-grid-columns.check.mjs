@@ -35,14 +35,24 @@ async function seededStore() {
     ], 3, { considered: 4, carried: 1, refused: { ...noRefusals, "value-mismatch": 1, identity: 2 } }),
     grid("Wealth", [], [], 0, { considered: 2, carried: 2, refused: noRefusals }),
   ];
-  for (const [startedAt, grids] of [["2026-12-01T00:00:00.000Z", older], ["2026-12-08T00:00:00.000Z", newer]]) {
+  const { costRows: _costRows, ...tradeColumns } = grid("StockTrade", [{ field: "Net", title: "應收付" }], [
+    { field: "Net", title: "應收付", group: null },
+  ], 1);
+  const trades = [{ ...tradeColumns, signRows: { considered: 6, byDirection: {
+    outflow: { rows: 3, negativeQuantity: 0, negativeCash: 3 },
+    inflow: { rows: 2, negativeQuantity: 1, negativeCash: 0 },
+    unsupported: { rows: 1, negativeQuantity: 0, negativeCash: 0 },
+  } } }];
+  for (const [startedAt, recorded] of [["2026-12-01T00:00:00.000Z", [older]], ["2026-12-08T00:00:00.000Z", [newer, trades]]]) {
     const { taskRunId } = await operational.createTaskRun({
       taskId: "yuanta-trade", kind: "sync", status: "running", attempt: 1, maxAttempts: 1, startedAt,
     });
-    await operational.appendRunEvent({
-      runId: taskRunId, stage: "collection", outcome: "advanced", code: "source-structure-recorded",
-      occurredAt: startedAt, sourceStructure: { source: "yuanta-trade", grids },
-    });
+    for (const [index, grids] of recorded.entries()) {
+      await operational.appendRunEvent({
+        runId: taskRunId, stage: "collection", outcome: "advanced", code: "source-structure-recorded",
+        occurredAt: new Date(Date.parse(startedAt) + index * 1000).toISOString(), sourceStructure: { source: "yuanta-trade", grids },
+      });
+    }
   }
   await store.close();
   return dataDir;
@@ -98,6 +108,14 @@ test("the read script prints the latest Yuanta Trade run's grid columns from a c
       "  Parser columns:",
       "  Declared columns:",
       "  Cost rows: 2 considered, 2 carried a cost; refused: none.",
+      "Yuanta Trade run of yuanta-trade, started 2026-12-08T00:00:00.000Z, recorded 2026-12-08T00:00:01.000Z.",
+      "StockTrade (gridStockTrade): the parser matched 1 columns; the column block declares 1 column objects and 1 fields.",
+      "  Parser columns:",
+      "    1. 應收付 [Net]",
+      "  Declared columns:",
+      "    1. 應收付 [Net]",
+      "  Sign rows: 6 considered; outflow 3 (negative quantity 0, negative cash 3); "
+        + "inflow 2 (negative quantity 1, negative cash 0); unsupported 1 (negative quantity 0, negative cash 0).",
       "",
     ].join("\n"));
   } finally {

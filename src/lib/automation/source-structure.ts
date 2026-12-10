@@ -30,17 +30,34 @@ export type SourceStructureCostRows = Readonly<{
   refused: Readonly<Record<SourceStructureCostRefusal, number>>;
 }>;
 
-/** One source grid as its column definitions, without a single cell of it. */
-export type SourceStructureGrid = Readonly<{
+/** A trade row's direction as its action gives it; `unsupported` for an action the mapper does not admit. */
+const SOURCE_STRUCTURE_DIRECTIONS = ["outflow", "inflow", "unsupported"] as const;
+export type SourceStructureDirection = typeof SOURCE_STRUCTURE_DIRECTIONS[number];
+
+/** A trade grid's rows of one direction, and how many of them hold a negative quantity or cash amount. */
+export type SourceStructureSignCounts = Readonly<{ rows: number; negativeQuantity: number; negativeCash: number }>;
+
+/** How a trade grid's dated rows sign their quantity and cash, by direction (issue #616). */
+export type SourceStructureSignRows = Readonly<{
+  considered: number;
+  byDirection: Readonly<Record<SourceStructureDirection, SourceStructureSignCounts>>;
+}>;
+
+type SourceStructureGridColumns = Readonly<{
   reportType: string;
   gridId: string;
   columns: readonly SourceStructureColumn[];
   declaredColumns: readonly SourceStructureDeclaredColumn[];
   /** How many `field:` properties the grid's column block spells out. */
   fieldDeclarations: number;
-  /** Null for a grid that reports no cost. */
-  costRows: SourceStructureCostRows | null;
 }>;
+
+/** A holding grid's `costRows` is null when the grid reports no cost. */
+export type SourceStructureHoldingGrid = SourceStructureGridColumns & Readonly<{ costRows: SourceStructureCostRows | null; signRows?: never }>;
+export type SourceStructureTradeGrid = SourceStructureGridColumns & Readonly<{ signRows: SourceStructureSignRows; costRows?: never }>;
+
+/** One source grid as its column definitions and row counts, without a single cell of it. */
+export type SourceStructureGrid = SourceStructureHoldingGrid | SourceStructureTradeGrid;
 
 /** The column definitions a run read, kept so a live page's columns can be confirmed before they are mapped. */
 export type SourceStructure = Readonly<{
@@ -84,7 +101,7 @@ export function sourceStructure(source: SourceStructureSource, grids: readonly S
       group: optionalText(column.group),
     })),
     fieldDeclarations: grid.fieldDeclarations,
-    costRows: grid.costRows,
+    ...(grid.signRows === undefined ? { costRows: grid.costRows } : { signRows: grid.signRows }),
   }));
   while (recorded.length > 0 && byteLength({ source, grids: recorded }) > MAX_BYTES) recorded.pop();
   return { source, grids: recorded };
@@ -111,9 +128,23 @@ function isCostRows(value: unknown): boolean {
   return counts.every(isCount) && carried + counts.reduce((total, count) => total + count, 0) === considered;
 }
 
-function isGrid(value: unknown): boolean {
-  if (!isRecordWithKeys(value, ["reportType", "gridId", "columns", "declaredColumns", "fieldDeclarations", "costRows"])) return false;
-  const { reportType, gridId, columns, declaredColumns, fieldDeclarations, costRows } = value;
+function isSignCounts(value: unknown): value is SourceStructureSignCounts {
+  if (!isRecordWithKeys(value, ["rows", "negativeQuantity", "negativeCash"])) return false;
+  const { rows, negativeQuantity, negativeCash } = value;
+  return isCount(rows) && isCount(negativeQuantity) && isCount(negativeCash)
+    && negativeQuantity <= rows && negativeCash <= rows;
+}
+
+/** Counts that add up: every considered row has one direction, and no direction has more negative cells than rows. */
+function isSignRows(value: unknown): boolean {
+  if (!isRecordWithKeys(value, ["considered", "byDirection"])) return false;
+  const { considered, byDirection } = value;
+  if (!isCount(considered) || !isRecordWithKeys(byDirection, SOURCE_STRUCTURE_DIRECTIONS)) return false;
+  const counts = SOURCE_STRUCTURE_DIRECTIONS.map((direction) => byDirection[direction]);
+  return counts.every(isSignCounts) && counts.reduce((total, count) => total + count.rows, 0) === considered;
+}
+
+function hasGridColumns({ reportType, gridId, columns, declaredColumns, fieldDeclarations }: Record<string, unknown>): boolean {
   return isText(reportType)
     && isText(gridId)
     && Array.isArray(columns)
@@ -123,8 +154,15 @@ function isGrid(value: unknown): boolean {
     && declaredColumns.length <= MAX_COLUMNS
     && declaredColumns.every((column) => isRecordWithKeys(column, ["field", "title", "group"])
       && isOptionalText(column.field) && isOptionalText(column.title) && isOptionalText(column.group))
-    && isCount(fieldDeclarations)
-    && isCostRows(costRows);
+    && isCount(fieldDeclarations);
+}
+
+const GRID_COLUMN_KEYS = ["reportType", "gridId", "columns", "declaredColumns", "fieldDeclarations"] as const;
+
+function isGrid(value: unknown): boolean {
+  if (isRecordWithKeys(value, [...GRID_COLUMN_KEYS, "costRows"])) return hasGridColumns(value) && isCostRows(value.costRows);
+  if (isRecordWithKeys(value, [...GRID_COLUMN_KEYS, "signRows"])) return hasGridColumns(value) && isSignRows(value.signRows);
+  return false;
 }
 
 /** Boundary check: only what `sourceStructure` can produce is admitted. */

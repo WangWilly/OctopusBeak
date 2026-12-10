@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isSourceStructure, sourceStructure, type SourceStructureGrid } from "./source-structure.ts";
+import { isSourceStructure, sourceStructure, type SourceStructureHoldingGrid } from "./source-structure.ts";
 
-const grid = (columns: readonly string[]): SourceStructureGrid => ({
+const grid = (columns: readonly string[]): SourceStructureHoldingGrid => ({
   reportType: "Stock",
   gridId: "gridStock",
   columns: columns.map((title, index) => ({ field: `F${index}`, title })),
@@ -66,6 +66,32 @@ test("a cost grid's row counts are admitted only as counts that add up", () => {
   ]) assert.equal(isSourceStructure({ ...valid, grids: [{ ...only, costRows: changed }] }), false, JSON.stringify(changed));
   const { costRows: _costRows, ...withoutCostRows } = only;
   assert.equal(isSourceStructure({ ...valid, grids: [withoutCostRows] }), false, "every grid says whether it is a cost grid");
+});
+
+test("a trade grid's sign counts are admitted only as counts that add up, and never beside cost counts", () => {
+  const byDirection = {
+    outflow: { rows: 3, negativeQuantity: 0, negativeCash: 3 },
+    inflow: { rows: 2, negativeQuantity: 1, negativeCash: 0 },
+    unsupported: { rows: 1, negativeQuantity: 0, negativeCash: 0 },
+  };
+  const signRows = { considered: 6, byDirection };
+  const { costRows: _costRows, ...columns } = grid(["應收付"]);
+  const valid = sourceStructure("yuanta-trade", [{ ...columns, reportType: "StockTrade", signRows }]);
+  const only = valid.grids[0]!;
+  assert.deepEqual(only, { ...columns, reportType: "StockTrade", signRows });
+  assert.equal(isSourceStructure(valid), true);
+  for (const changed of [
+    { considered: 7, byDirection },
+    { considered: 6, byDirection: { ...byDirection, inflow: { rows: 2, negativeQuantity: 3, negativeCash: 0 } } },
+    { considered: 2, byDirection: { ...byDirection, outflow: { rows: -1, negativeQuantity: 0, negativeCash: 0 } } },
+    { considered: 6, byDirection: { ...byDirection, unsupported: { rows: 1, negativeQuantity: 0.5, negativeCash: 0 } } },
+    { considered: 5, byDirection: { outflow: byDirection.outflow, inflow: byDirection.inflow } },
+    { considered: 6, byDirection: { ...byDirection, none: { rows: 0, negativeQuantity: 0, negativeCash: 0 } } },
+    { considered: 6, byDirection: { ...byDirection, unsupported: { ...byDirection.unsupported, cash: "-100,142" } } },
+    { considered: "6", byDirection },
+    { considered: 6, byDirection, quantity: "-1,000" },
+  ]) assert.equal(isSourceStructure({ ...valid, grids: [{ ...only, signRows: changed }] }), false, JSON.stringify(changed));
+  assert.equal(isSourceStructure({ ...valid, grids: [{ ...only, costRows: null }] }), false, "a grid carries cost counts or sign counts, not both");
 });
 
 test("a source structure stays far below the worker frame limit by dropping its last grids", () => {

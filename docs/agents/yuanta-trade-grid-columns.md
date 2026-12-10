@@ -1,6 +1,6 @@
-# Reading Yuanta Trade's holding grid columns
+# Reading Yuanta Trade's grid columns
 
-Yuanta Trade's holding parser reads each column by its title. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) maps a holding's cost from the titles a live sync recorded. Each Yuanta Trade sync records the columns of every holding grid it reads, both those the parser matched and every column the grid declares, so a renamed or missed column shows. For each grid that reports a cost, it also records how many rows carried one and why the others did not. This guide shows how to print them.
+Yuanta Trade's parser reads each column by its title. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) maps a holding's cost from the titles a live sync recorded. Each Yuanta Trade sync records the columns of every holding grid and every trade grid it reads, both those the parser matched and every column the grid declares, so a renamed or missed column shows. For each grid that reports a cost, it also records how many rows carried one and why the others did not. For each trade grid, it records how many rows of each direction hold a negative quantity or cash amount. This guide shows how to print them.
 
 ## What a sync records
 
@@ -52,7 +52,43 @@ When the last requested holding report has been read, the workflow emits one `so
 
 When `columns` is shorter than the declared columns that have a field, the parser misses a column. So a missing cost column can be told apart from a cost column the parser cannot read.
 
-The event never holds a cell value, an account number, or an amount. A cost grid's `costRows` holds counts of rows and nothing else. Titles and field ids are masked by the [ADR 0081](../adr/0081-error-reports-sent-by-hand.md) rule for Error report notes. Full-width digits and separators are folded first, and six or more digits, however split by spaces, dashes, dots or slashes, become `[已遮蔽]`. Comma-grouped numbers such as `1,234,567` and any run of four digits are masked the same way. Each text is capped at 48 characters, and the whole record at 256 KiB by leaving out its last grids. The host and the store refuse a `sourceStructure` that breaks these rules, including row counts that do not add up. The event is stored with the run's other events in `automation_task_runs.record_json` and is kept for 30 days, like every run event. The App does not show it.
+When the last requested trade report has been read, and before the run builds its capture, the workflow emits a second `source-structure-recorded` event. It holds one entry for each trade grid, with `columns`, `declaredColumns` and `fieldDeclarations` as above. A trade grid has `signRows` in place of `costRows`:
+
+```json
+{
+  "reportType": "StockTrade",
+  "gridId": "gridStock",
+  "columns": [
+    { "field": "TradeDate", "title": "交易日期" },
+    { "field": "Action", "title": "交易類別" },
+    { "field": "Shares", "title": "股數" },
+    { "field": "Net", "title": "應收付" }
+  ],
+  "declaredColumns": [
+    { "field": "TradeDate", "title": "交易日期", "group": null },
+    { "field": "Action", "title": "交易類別", "group": null },
+    { "field": "Shares", "title": "股數", "group": null },
+    { "field": "Net", "title": "應收付", "group": null }
+  ],
+  "fieldDeclarations": 4,
+  "signRows": {
+    "considered": 5,
+    "byDirection": {
+      "outflow": { "rows": 3, "negativeQuantity": 0, "negativeCash": 3 },
+      "inflow": { "rows": 2, "negativeQuantity": 1, "negativeCash": 0 },
+      "unsupported": { "rows": 0, "negativeQuantity": 0, "negativeCash": 0 }
+    }
+  }
+}
+```
+
+- `considered` counts the rows that have a 交易日期. These are the rows the trade mapper reads.
+- `byDirection` sorts those rows by the direction their 交易類別 gives. 買進 and 公司活動-移出 are `outflow`. 賣出, 公司活動-移入 and 配息 are `inflow`. Any other action, or none, is `unsupported`, and the sync fails validation as it did before. The rows of the three directions add up to `considered`.
+- `negativeQuantity` counts the rows whose quantity cell is a decimal below zero. `negativeCash` counts the rows whose cash cell is one. The cash cell is the settlement amount, or the gross amount when the row has no settlement amount. These are the cells the mapper reads. `-0`, `-0.00`, and a cell that is not a decimal, such as `--`, do not count.
+
+The sign counts are there to settle how Yuanta Trade should read a minus sign in a trade (issue #616). A trade stores each amount as a magnitude, and its action gives the direction, so today a trade drops a minus sign, as it always has. If only one direction holds negative cells, the sign repeats what the action says, and the rule can check one against the other. If both directions hold them, the minus sign says something the action does not, and the rule has to keep it. A holding already refuses a negative quantity, value or cost. Its sync fails validation with a message that names the field.
+
+The events never hold a cell value, an account number, or an amount. A cost grid's `costRows` and a trade grid's `signRows` hold counts of rows and nothing else. Titles and field ids are masked by the [ADR 0081](../adr/0081-error-reports-sent-by-hand.md) rule for Error report notes. Full-width digits and separators are folded first, and six or more digits, however split by spaces, dashes, dots or slashes, become `[已遮蔽]`. Comma-grouped numbers such as `1,234,567` and any run of four digits are masked the same way. Each text is capped at 48 characters, and each record at 256 KiB by leaving out its last grids. The host and the store refuse a `sourceStructure` that breaks these rules, including row counts that do not add up. The events are stored with the run's other events in `automation_task_runs.record_json` and are kept for 30 days, like every run event. The App does not show them.
 
 ## Print the latest columns
 
@@ -67,7 +103,7 @@ The event never holds a cell value, an account number, or an amount. A cost grid
 
    Without `dataDir`, the script reads `data/pglite` under `OCTOPUSBEAK_USER_DATA`, or under `~/Library/Application Support/OctopusBeak`. Pass `dataDir` to read another PGlite folder, such as a copy of the store.
 
-The script copies the folder to a temporary folder, reads the copy, and removes it. It prints the newest recorded event, one grid at a time, with each column's field id in brackets. For a cost grid it ends with the row counts and names only the reasons that refused a row:
+The script copies the folder to a temporary folder, reads the copy, and removes it. It prints the events of the newest run that recorded any, in the order the run recorded them, so the holding grids come before the trade grids. It prints one grid at a time, with each column's field id in brackets. For a cost grid it ends with the row counts and names only the reasons that refused a row. For a trade grid it ends with the sign counts of each direction:
 
 ```text
 Yuanta Trade run of yuanta-trade, started 2026-12-08T00:00:00.000Z, recorded 2026-12-08T00:00:00.000Z.
@@ -85,6 +121,19 @@ Oversea (gridBond): the parser matched 5 columns; the column block declares 5 co
     4. 交易幣別 [Currency]
     5. 未實現損益 (原幣) [Gain]
   Cost rows: 4 considered, 3 carried a cost; refused: identity 1.
+Yuanta Trade run of yuanta-trade, started 2026-12-08T00:00:00.000Z, recorded 2026-12-08T00:00:01.000Z.
+StockTrade (gridStock): the parser matched 4 columns; the column block declares 4 column objects and 4 fields.
+  Parser columns:
+    1. 交易日期 [TradeDate]
+    2. 交易類別 [Action]
+    3. 股數 [Shares]
+    4. 應收付 [Net]
+  Declared columns:
+    1. 交易日期 [TradeDate]
+    2. 交易類別 [Action]
+    3. 股數 [Shares]
+    4. 應收付 [Net]
+  Sign rows: 5 considered; outflow 3 (negative quantity 0, negative cash 3); inflow 2 (negative quantity 1, negative cash 0); unsupported 0 (negative quantity 0, negative cash 0).
 ```
 
 It exits with 2 when no Yuanta Trade run has recorded its columns, and with 1 when the folder is not a PGlite store or is held by a running App.

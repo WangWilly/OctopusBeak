@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   admitCanonicalInvestmentCapture,
+  investmentTransactionDirection,
   YUANTA_FOREIGN_SETTLEMENT_CONTRACT_VERSION,
   type InvestmentFundingEvidence,
   type InvestmentTransactionAction,
@@ -45,6 +46,9 @@ import {
   type SourceStructureCostRefusal,
   type SourceStructureCostRows,
   type SourceStructureDeclaredColumn,
+  type SourceStructureDirection,
+  type SourceStructureSignCounts,
+  type SourceStructureSignRows,
 } from "../lib/automation/source-structure.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
@@ -1061,14 +1065,25 @@ function tradeParams(
   return params;
 }
 
+const gridColumns = (page: ReportPage, grid: CapturedGrid) => ({
+  reportType: page.reportType,
+  gridId: grid.gridId,
+  columns: grid.columns,
+  declaredColumns: grid.declaredColumns,
+  fieldDeclarations: grid.fieldDeclarations,
+});
+
 function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
   return sourceStructure("yuanta-trade", holdings.flatMap((page) => page.grids.map((grid) => ({
-    reportType: page.reportType,
-    gridId: grid.gridId,
-    columns: grid.columns,
-    declaredColumns: grid.declaredColumns,
-    fieldDeclarations: grid.fieldDeclarations,
+    ...gridColumns(page, grid),
     costRows: costRowCounts(costColumnsOf(page.reportType, grid.gridId), grid.rows),
+  }))));
+}
+
+function tradeStructure(trades: readonly ReportPage[]): SourceStructure {
+  return sourceStructure("yuanta-trade", trades.flatMap((page) => page.grids.map((grid) => ({
+    ...gridColumns(page, grid),
+    signRows: signRowCounts(page, grid),
   }))));
 }
 
@@ -1351,6 +1366,25 @@ function costRowCounts(columns: CostColumns | undefined, rows: readonly GridRow[
   return { considered: holdingRows.length, carried, refused };
 }
 
+const isNegative = (cell: string | undefined) => (signedDecimal(cell ?? "")?.units ?? 0n) < 0n;
+
+/** How many dated rows of each direction hold a negative quantity or cash cell, the cells the mapper reads (#616). */
+function signRowCounts(page: ReportPage, grid: CapturedGrid): SourceStructureSignRows {
+  const rows = grid.rows.filter(tradeDateOf).map((row) => tradeRowFields(page, grid, row));
+  const countsOf = (direction: SourceStructureDirection): SourceStructureSignCounts => {
+    const inDirection = rows.filter((row) => tradeDirectionOf(row.action ?? "") === direction);
+    return {
+      rows: inDirection.length,
+      negativeQuantity: inDirection.filter((row) => isNegative(row.quantity)).length,
+      negativeCash: inDirection.filter((row) => isNegative(row.settlement_amount || row.gross_amount)).length,
+    };
+  };
+  return {
+    considered: rows.length,
+    byDirection: { outflow: countsOf("outflow"), inflow: countsOf("inflow"), unsupported: countsOf("unsupported") },
+  };
+}
+
 function normalizeHoldingRows(
   pages: readonly ReportPage[],
   _fallbackDateRange: { startDate: string; endDate: string },
@@ -1534,6 +1568,11 @@ export function explicitAction(value: string): InvestmentTransactionAction {
   const action = actionOf(value);
   if (!action) throw new Error("Yuanta Trade canonical action is not an explicit supported provider event.");
   return action;
+}
+
+function tradeDirectionOf(value: string): SourceStructureDirection {
+  const action = actionOf(value);
+  return action ? investmentTransactionDirection(action) : "unsupported";
 }
 export function yuantaTradeCanonicalHoldingIdentity(
   accountNumber: string,
@@ -1987,6 +2026,11 @@ export async function readYuantaTradeSource(
       if (request.category === "holding" && holdings.length === input.holdingTypes.length) {
         await product.event("collection", "advanced", "source-structure-recorded", {
           sourceStructure: holdingStructure(holdings),
+        });
+      }
+      if (request.category === "trade" && trades.length === input.tradeTypes.length) {
+        await product.event("collection", "advanced", "source-structure-recorded", {
+          sourceStructure: tradeStructure(trades),
         });
       }
     }
