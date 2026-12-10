@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Accepted amendment: [Yuanta Trade cost](#accepted-amendment-yuanta-trade-cost) below gives Yuanta Trade holdings in foreign securities and wealth products a cost. It replaces the statements below that Yuanta Trade has no cost until a live page confirms its cost columns.
+
 The holdings modal listed each position's units, price, value and share, but not what the person paid. Yuanta Fund's 投資明細 already reports a 投資金額 per lot beside its 不含息參考市值, and `investment_holding_observations` has had cost columns since the canonical baseline ([ADR 0004](0004-plaid-inspired-canonical-financial-model.md)). No source filled them, and no reader read them.
 
 ## Decision
@@ -33,3 +35,29 @@ ADR 0055 kept investment routes from declaring revisable fields until their call
 - The holdings modal and its CSV export show a cost and an 未實現報酬率（不含息） column, using Yuanta's own wording for "excluding distributions". The return shows in neutral ink with its sign. DESIGN.md gives red to errors and destructive actions and green to complete states, and Taiwanese brokers use the opposite convention (紅漲綠跌), so colour would mislead either way. In a narrow window the return moves under the cost, so the table still fits without scrolling.
 - Yuanta Trade follows once a live page confirms which column is its cost.
 - TDCC, Binance and MaiCoin holdings show 「—」 for cost and return.
+
+## Accepted amendment: Yuanta Trade cost
+
+A Yuanta Trade sync recorded the column titles and field ids of every holding grid on a live page ([how to print them](../agents/yuanta-trade-grid-columns.md)). They show which grids report a cost and which column holds its currency.
+
+**Foreign securities carry 買入成本.** In the Oversea and InternationalSecurities stock, bond and structured product grids, a holding's cost is its 買入成本, in the row's 交易幣別, beside 原幣現值 as its value.
+
+**Wealth products carry 投資成本.** In the Wealth fund and structured product grids, a holding's cost is its 投資成本, in the row's 計價幣別, beside 參考現值 (原幣) as its value.
+
+**Each row confirms its own currency.** A title does not say which currency a figure is in, so each row is checked when it is captured. A holding carries its cost only when both of these hold:
+
+- The value the holding keeps is that original-currency value. A row without one is valued in TWD and has no cost.
+- The value minus the cost equals the grid's original-currency unrealized gain, 未實現損益 (原幣) or, in the Wealth grids, 未實現損益, within one unit of the finest decimal place the three figures show. When the most precise of them shows two decimals, that unit is 0.01. One unit allows for the page rounding each figure separately. A row whose rounding drifts further has no cost.
+
+A row that fails either check, or whose cost, value or gain is not a plain decimal, has no cost and shows 「—」. The capture does not fail. A cost in TWD beside a value in USD misses the identity, and so does a gain that nets fees the cost leaves out.
+
+**Domestic stocks show 「—」.** The domestic Stock grid reports 市值 and 損益 but no cost. 市值 − 損益 would be a cost the App infers, which this decision rules out, and a Taiwanese broker's 損益 often nets estimated fees and tax. Lending, futures, derivatives, cash and every other grid also show 「—」.
+
+**The parser reads every column a grid writes.** It used to read a column only when the page wrote it as `field: '…', title: '…'`, in that order and with single quotes. That missed 買入成本 in the Oversea bond and structured product grids. The parser now reads every object in a grid's options that names both a field and a title, in any property order or quoting. The columns it read before read the same, including those SecuritiesLending's gridBorrow writes outside its column block. The newly read columns feed no part of a holding's record key, so no record key changes.
+
+**Recapture works as it does for Yuanta Fund.** `yuanta-trade/investment/canonical-v1` stays the installed contract. The route declares `cost` as a revisable payload field, for the reason given above for Yuanta Fund. A Yuanta Trade holding's record key comes from its account, product, as-of date, units and value, so cost never feeds it, and a check asserts this. A Yuanta Trade holding has no source lots, so `cost` is the only field it declares.
+
+Consequences of the amendment:
+
+- Only Yuanta Trade captures made after this amendment carry cost. The first sync after upgrade stores one new source record for each costed holding whose record key repeats, because its payload gains `cost`. Later unchanged syncs store none.
+- A Wealth row reaches the ledger only when it has a 交易帳號 and a product code such as 商品代號. The recorded Wealth grid titles include neither, so Wealth holdings may not reach the ledger yet. Their cost applies once they do.
