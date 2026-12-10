@@ -4,7 +4,7 @@ import {
   type HumanAssistanceCompletionStatus,
   type HumanAssistanceContractInput,
 } from "../human-assistance.ts";
-import { hasValidRunEventMeaning, type WorkflowRunEvent } from "../run-event.ts";
+import { hasValidRunEventMeaning, isSourceStructure, type WorkflowRunEvent } from "../run-event.ts";
 import { isCommitAttemptReport, type CommitAttemptReport } from "../commit-attempt.ts";
 import { WORKFLOW_STAGES } from "../task-row.ts";
 import { WORKFLOW_PROGRESS_STATEMENT_TYPE_IDS } from "../workflow-executor.ts";
@@ -131,7 +131,7 @@ function validHumanContract(value: unknown): value is HumanAssistanceContractInp
 
 function validEvent(value: unknown): value is WorkflowRunEvent {
   if (!isRecord(value) || !exactKeys(value, ["runId", "stage", "outcome", "code", "occurredAt"], [
-    "signal", "completed", "total", "activity", "statementType", "retrying",
+    "signal", "completed", "total", "activity", "statementType", "retrying", "sourceStructure",
   ])) return false;
   if (
     typeof value.runId !== "string"
@@ -154,6 +154,7 @@ function validEvent(value: unknown): value is WorkflowRunEvent {
   if (value.statementType !== undefined
     && (typeof value.statementType !== "string" || !progressStatementTypes.has(value.statementType))) return false;
   if (value.retrying !== undefined && typeof value.retrying !== "boolean") return false;
+  if (value.sourceStructure !== undefined && !isSourceStructure(value.sourceStructure)) return false;
   return true;
 }
 

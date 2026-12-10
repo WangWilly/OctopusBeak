@@ -39,6 +39,7 @@ import {
   YUANTA_TRADE_CHALLENGE_SUBMIT_SEMANTIC_ID,
 } from "../lib/automation/yuanta-trade-captcha.ts";
 import type { VerificationStage } from "../lib/automation/verification-stage.ts";
+import { sourceStructure, type SourceStructure } from "../lib/automation/run-event.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
 import {
@@ -915,6 +916,18 @@ function tradeParams(
   return params;
 }
 
+/**
+ * Every holding grid's column titles, exactly as the parser matches them.
+ * Yuanta Trade's cost columns are unconfirmed until a live sync records them (ADR 0175).
+ */
+function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
+  return sourceStructure("yuanta-trade", holdings.flatMap((page) => page.grids.map((grid) => ({
+    reportType: page.reportType,
+    gridId: grid.gridId,
+    columns: grid.columns.map((column) => column.title),
+  }))));
+}
+
 function gridCount(pages: readonly ReportPage[]): number {
   return pages.reduce((total, page) => total + page.grids.length, 0);
 }
@@ -1745,6 +1758,11 @@ export async function readYuantaTradeSource(
         completed: index + 1,
         total: requests.length,
       });
+      if (request.category === "holding" && holdings.length === input.holdingTypes.length) {
+        await product.event("collection", "advanced", "source-structure-recorded", {
+          sourceStructure: holdingStructure(holdings),
+        });
+      }
     }
   } catch (error) {
     await product.event("collection", "failed", "source-collection-failed", {

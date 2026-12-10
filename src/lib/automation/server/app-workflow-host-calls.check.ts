@@ -116,6 +116,22 @@ test("an invalid request, an unknown method, a repeated call id or a method with
   assert.equal(host.replies.length, 1);
 });
 
+test("an event's source structure crosses only when no title carries a long number", async () => {
+  const handled: unknown[] = [];
+  const host = dispatcher({ event: async (request) => { handled.push(request.event); } });
+  const sourceStructure = { source: "yuanta-trade", grids: [{ reportType: "Stock", gridId: "gridStock", columns: ["買入成本"] }] };
+  host.channel.receive(call("event", { event: { ...event, sourceStructure } }));
+  await settle();
+  assert.deepEqual(handled, [{ ...event, sourceStructure }]);
+  host.channel.receive(call("event", { event: {
+    ...event,
+    sourceStructure: { ...sourceStructure, grids: [{ ...sourceStructure.grids[0], columns: ["帳號 98765432"] }] },
+  } }));
+  await settle();
+  assert.equal(host.failures(), 1);
+  assert.equal(handled.length, 1);
+});
+
 test("a call in a busy lane, or past its method's cap, is a protocol failure", async () => {
   const persisted = deferred();
   const host = dispatcher({ event: () => persisted.promise, commitAttempt: async () => undefined, tdccSession: () => ({ status: "device-registration-required" }) });

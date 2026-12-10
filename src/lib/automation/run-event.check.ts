@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   hasValidRunEventMeaning,
+  isSourceStructure,
   legacyRunEventOutcome,
   RUN_EVENT_SIGNALS,
   signalRunEvent,
+  sourceStructure,
   upgradeStoredRunEvent,
   type RunEventSignal,
 } from "./run-event.ts";
@@ -67,4 +69,28 @@ test("a boundary rejects an outcome outside the closed set and a signal that dis
   assert.equal(hasValidRunEventMeaning({ ...exhausted, outcome: "completed" }), false);
   assert.equal(hasValidRunEventMeaning({ ...exhausted, code: "other-code" }), false);
   assert.equal(hasValidRunEventMeaning({ ...exhausted, signal: undefined }), false);
+});
+
+test("a source structure masks every run of four or more digits and caps each title", () => {
+  const recorded = sourceStructure("yuanta-trade", [{
+    reportType: "Stock",
+    gridId: "grid2024Stock",
+    columns: ["帳號 984C-0123457", "成本 123", "１２３４５ 全形", "長".repeat(60)],
+  }]);
+  assert.deepEqual(recorded.grids[0], {
+    reportType: "Stock",
+    gridId: "grid####Stock",
+    columns: ["帳號 984C-####", "成本 123", "#### 全形", "長".repeat(48)],
+  });
+  assert.equal(isSourceStructure(recorded), true);
+});
+
+test("a source structure is admitted only in the shape the builder produces", () => {
+  const grid = { reportType: "Stock", gridId: "gridStock", columns: ["買入成本"] };
+  assert.equal(isSourceStructure({ source: "yuanta-trade", grids: [grid] }), true);
+  assert.equal(isSourceStructure({ source: "yuanta-fund", grids: [grid] }), false);
+  assert.equal(isSourceStructure({ source: "yuanta-trade", grids: [{ ...grid, columns: ["帳號 98765432"] }] }), false);
+  assert.equal(isSourceStructure({ source: "yuanta-trade", grids: [{ ...grid, columns: ["長".repeat(49)] }] }), false);
+  assert.equal(isSourceStructure({ source: "yuanta-trade", grids: [{ ...grid, rows: [] }] }), false);
+  assert.equal(isSourceStructure({ source: "yuanta-trade", grids: [grid], rowCount: 1 }), false);
 });

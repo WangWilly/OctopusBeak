@@ -30,6 +30,7 @@ import {
 import type { AutomationTaskKind, AutomationTaskProgress } from "../../lib/automation/types.ts";
 import {
   hasValidRunEventMeaning,
+  isSourceStructure,
   upgradeStoredRunEvent,
   type WorkflowRunEvent,
 } from "../../lib/automation/run-event.ts";
@@ -223,6 +224,7 @@ function assertRunEvent(event: WorkflowRunEvent): void {
     || Number.isNaN(Date.parse(event.occurredAt))
     || (event.completed !== undefined && (!Number.isSafeInteger(event.completed) || event.completed < 0))
     || (event.total !== undefined && (!Number.isSafeInteger(event.total) || event.total < 0))
+    || (event.sourceStructure !== undefined && !isSourceStructure(event.sourceStructure))
   ) throw new Error("Invalid automation run event.");
 }
 

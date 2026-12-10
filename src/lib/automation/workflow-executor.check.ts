@@ -50,6 +50,20 @@ test("executor injects the financial port and records typed stage events", async
   assert.equal(events[1]?.completed, 2);
 });
 
+test("a stage event carries the source structure its workflow records", async () => {
+  const events: WorkflowRunEvent[] = [];
+  const recorded = { source: "yuanta-trade", grids: [{ reportType: "Stock", gridId: "gridStock", columns: ["買入成本"] }] } as const;
+  const executor = createWorkflowExecutor([{
+    id: "structure-example",
+    requiresFinancialCommit: false,
+    async run(context) {
+      await context.event("collection", "advanced", "source-structure-recorded", { sourceStructure: recorded });
+    },
+  }], ports(events));
+  await executor.run("structure-example", "run-structure", null, new AbortController().signal);
+  assert.deepEqual(events.find((event) => event.code === "source-structure-recorded")?.sourceStructure, recorded);
+});
+
 test("financial workflow fails closed before running without a commit port", async () => {
   const events: WorkflowRunEvent[] = [];
   const { financialCommit: _financialCommit, ...withoutCommit } = ports(events);

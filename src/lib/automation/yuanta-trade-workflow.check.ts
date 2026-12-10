@@ -22,6 +22,7 @@ import {
 } from "./single-product-run.fixtures.ts";
 import {
   decodeYuantaTradeReportResponse,
+  parseReportPage,
   readYuantaTradeSource,
   yuantaTradeWorkflow,
   stageYuantaTrade,
@@ -203,6 +204,61 @@ test("Yuanta Trade typed provider admits complete in-memory sources before injec
   }
 });
 
+const STOCK_COLUMNS = ["交易帳號", "股票代號", "股票名稱", "幣別", "股數", "市值", "成本價格", "買入成本", "未實現損益", "參考報酬率"];
+const OVERSEA_COLUMNS = ["商品代號", "參考現值 (原幣)", "投資成本", "期初投入 (約當台幣)", "未實現損益 (原幣)"];
+const SYNTHETIC_CELLS = ["984C-0123457", "S9X1", "SYN-HOLDING-NAME", "TWD", "37", "73519.25", "88.5", "61022.5", "12496.75", "20.48%"];
+
+function holdingReportHtml(assetType: string, columns: readonly string[], rows: readonly (readonly string[])[]): string {
+  const fields = columns.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
+  const data = rows.map((row) => Object.fromEntries(fields.map((field, index) => [field, row[index]])));
+  return `<script>
+var currAssetType = '${assetType}';
+var startDate = '${dateRange.startDate}';
+var endDate = '${dateRange.endDate}';
+$('#grid${assetType}').kendoGrid({
+  dataSource: { data: ${JSON.stringify(data)}, serverPaging: false },
+  columns: [${columns.map((title, index) => `{ field: '${fields[index]}', title: '${title}' }`).join(", ")}]
+});
+</script>`;
+}
+
+test("Yuanta Trade records every holding grid's column titles and none of its cells", async () => {
+  const harness = createHarness();
+  const pages: Record<string, () => YuantaTradeReportPage> = {
+    Stock: () => parseReportPage(
+      holdingReportHtml("Stock", STOCK_COLUMNS, [SYNTHETIC_CELLS]),
+      "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Stock",
+      "Stock",
+    ),
+    Oversea: () => parseReportPage(
+      holdingReportHtml("Oversea", [...OVERSEA_COLUMNS, "帳號 98765432"], []),
+      "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Oversea",
+      "Oversea",
+    ),
+    StockTrade: () => report("StockTrade"),
+  };
+  const output = await runYuantaTrade(
+    harness.context,
+    { ...selectedInput, holdingTypes: ["Stock", "Oversea"] },
+    readingReports(async (reportType) => pages[reportType]!()),
+  );
+  assert.equal(output.status, "financial-admitted");
+
+  const recorded = harness.events.filter((event) => event.code === "source-structure-recorded");
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.outcome, "advanced");
+  assert.deepEqual(recorded[0]?.sourceStructure, {
+    source: "yuanta-trade",
+    grids: [
+      { reportType: "Stock", gridId: "gridStock", columns: STOCK_COLUMNS },
+      { reportType: "Oversea", gridId: "gridOversea", columns: [...OVERSEA_COLUMNS, "帳號 ####"] },
+    ],
+  });
+  const serialized = JSON.stringify(recorded[0]?.sourceStructure);
+  for (const cell of SYNTHETIC_CELLS) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
+  assert.doesNotMatch(serialized, /\d{4,}/u);
+});
+
 test("Yuanta Trade queries the run's Taipei date and the 90 days before it", async () => {
   // 16:30Z on Sep 24 is 00:30 on Sep 25 in Taipei; the machine's local date used to decide.
   const harness = createHarness({ now: "2026-09-24T16:30:00.000Z" });
@@ -275,6 +331,7 @@ test("Yuanta Trade names a report page that does not parse a validation failure"
   );
   assert.equal(harness.committed.length, 0);
   assert.ok(harness.events.some((event) => event.code === "source-validation-rejected"));
+  assert.ok(!harness.events.some((event) => event.code === "source-structure-recorded"));
 });
 
 test("Yuanta Trade names a timed-out report read a collection failure", async () => {

@@ -32,6 +32,7 @@ import {
   signalRunEvent,
   type RunEventOutcome,
   type RunEventSignal,
+  type SourceStructure,
   type WorkflowRunEvent,
 } from "./run-event.ts";
 
@@ -61,6 +62,7 @@ export type WorkflowProgressMetadata = Readonly<{
 export type WorkflowEventCounts = Readonly<{
   completed?: number;
   total?: number;
+  sourceStructure?: SourceStructure;
 } & WorkflowProgressMetadata>;
 
 /** One product's non-fatal failure, with its error, for the opt-in diagnostics journal. */
@@ -345,6 +347,7 @@ export function createWorkflowExecutor(
         ...(counts?.total === undefined ? {} : { total: counts.total }),
         ...(counts?.activity === undefined ? {} : { activity: counts.activity }),
         ...(counts?.statementType === undefined ? {} : { statementType: counts.statementType }),
+        ...(counts?.sourceStructure === undefined ? {} : { sourceStructure: counts.sourceStructure }),
       });
       const report = async (runEvent: () => WorkflowRunEvent): Promise<void> => {
         try {

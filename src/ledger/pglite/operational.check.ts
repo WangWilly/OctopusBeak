@@ -153,6 +153,13 @@ try {
     occurredAt: "2026-09-22T00:00:00.000Z",
   });
   assert.equal(await operational.pruneRunEvents("2026-09-23T00:00:00.000Z"), 1);
+  await assert.rejects(operational.appendRunEvent({
+    runId: created.taskRunId,
+    stage: "collection",
+    outcome: "advanced", code: "source-structure-recorded",
+    occurredAt: "2026-09-23T00:00:00.000Z",
+    sourceStructure: { source: "yuanta-trade", grids: [{ reportType: "Stock", gridId: "gridStock", columns: ["帳號 98765432"] }] },
+  }), /Invalid automation run event/u);
   assert.deepEqual((await operational.taskRunById(created.taskRunId))?.appWorkflowOutcome, {
     errorCode: "source-validation-failed",
     summary: {
