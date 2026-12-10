@@ -78,9 +78,11 @@ import {
   queryCurrentSpendingSummaryPage,
   queryHistoricalSpending,
   queryMonthPurchaseFacts,
+  queryPurchaseSearchRows,
   validSpendingMonth,
   type MonthPurchaseFactsReader,
   type PendingPairSides,
+  type PurchaseSearchRow,
 } from "./purchase-report.ts";
 import {
   bytes,
@@ -1085,6 +1087,19 @@ export function createPGliteSpendingQuery(store: PGliteSpendingStore) {
     if (month) byMonth.set(month, facts);
     return facts;
   };
+  // Refining an every-month search re-reads about as many rows as the ledger
+  // holds for each word typed; one version's rows serve every search of it.
+  let searchRowsCache: Readonly<{ knowledgeAt: number; rows: Promise<readonly PurchaseSearchRow[]> }> | null = null;
+  const allMonthSearchRowsAt = (transaction: PGliteSpendingReader, knowledgeAt: number) => {
+    if (searchRowsCache?.knowledgeAt !== knowledgeAt) {
+      const rows = queryPurchaseSearchRows(transaction, knowledgeAt, { month: null, day: null });
+      rows.catch(() => {
+        if (searchRowsCache?.rows === rows) searchRowsCache = null;
+      });
+      searchRowsCache = { knowledgeAt, rows };
+    }
+    return searchRowsCache.rows;
+  };
   // Every page read checks the caller's knowledge point once, inside the
   // transaction the page is read in, so the query functions trust it.
   const pageRead = <Request extends Readonly<{ knowledgeAt: number }>, Page>(
@@ -1107,7 +1122,10 @@ export function createPGliteSpendingQuery(store: PGliteSpendingStore) {
     summaryPage: (request?: Parameters<typeof queryCurrentSpendingSummaryPage>[1]) =>
       store.transaction((transaction) => queryCurrentSpendingSummaryPage(transaction, request)),
     recordPage: pageRead((transaction, request: SpendingRecordPageRequest) =>
-      queryCurrentSpendingRecordPage(transaction, request, async () => pendingPairSides(await pendingAt(transaction, request.knowledgeAt)))),
+      queryCurrentSpendingRecordPage(transaction, request, {
+        pendingPairSides: async () => pendingPairSides(await pendingAt(transaction, request.knowledgeAt)),
+        allMonthSearchRows: () => allMonthSearchRowsAt(transaction, request.knowledgeAt),
+      })),
     classifyQueue: pageRead((transaction, request: SpendingClassifyQueueRequest) =>
       queryCurrentSpendingClassifyQueue(transaction, request)),
     candidatePage: pageRead(async (transaction, request: SpendingCandidatePageRequest) =>

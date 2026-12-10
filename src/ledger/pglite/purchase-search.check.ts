@@ -197,6 +197,11 @@ test("every page of a month search and an all-months search follows the complete
     assert.equal(summaryValues((await read({ month: "2026-09", query: "拿鐵" })).summary).possibleDuplicate, false);
     assert.deepEqual((await read({ month: null, query: "拿鐵 鮮奶" })).records, [], "the leftover words never spread over two items");
     assert.equal((await read({ month: "2026-09" })).summary, null, "a page without a search has no summary");
+
+    const bar = await fixture.addTransaction({ amount: "70", date: "2026-12-01", description: "拿鐵 Bar" });
+    const next = await fixture.knowledgeAt();
+    const after = freshPage(await query.recordPage({ knowledgeAt: next, month: null, query: "拿鐵", limit: 1 }));
+    assert.deepEqual([after.records[0]?.transaction?.transactionId, after.summary?.count], [bar, 5], "a new version searches its own rows");
   } finally {
     await fixture.close();
   }
