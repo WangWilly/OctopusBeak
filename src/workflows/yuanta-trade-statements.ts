@@ -276,7 +276,7 @@ type CapturedGrid = {
   rows: Record<string, unknown>[];
   /** True only when the response embeds the complete, non-remote row array. */
   sourceRowsComplete: boolean;
-  /** Every column object of the column block, found without the parser's order and quoting rules. */
+  /** Every column object of the column block, group headers included. */
   declaredColumns: SourceStructureDeclaredColumn[];
   fieldDeclarations: number;
 };
@@ -529,17 +529,35 @@ function extractDataArray(gridChunk: string): unknown[] | null {
   }
 }
 
+/**
+ * Every object anywhere in the grid's options that names both a field and a title, in page order.
+ * Not only the column block: SecuritiesLending's gridBorrow writes column pairs outside it.
+ */
 function extractColumns(gridChunk: string): GridColumn[] {
-  const columns: GridColumn[] = [];
-  for (const match of gridChunk.matchAll(
-    /field:\s*'([^']+)'\s*,\s*title:\s*'([^']*)'/g,
-  )) {
-    columns.push({
-      field: match[1],
-      title: stripTags(match[2]) || match[1],
-    });
+  return objectLiterals(gridChunk).flatMap((object) => {
+    const { strings } = objectProperties(object);
+    const field = strings.get("field");
+    const title = strings.get("title");
+    return field && title !== undefined ? [{ field, title: stripTags(title) || field }] : [];
+  });
+}
+
+/** Every object literal of `source` outside its string literals, nested ones included, in the order they open. */
+function objectLiterals(source: string): string[] {
+  const objects: string[] = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (isQuote(char)) {
+      const literal = readStringLiteral(source, index);
+      if (!literal) break;
+      index = literal.end - 1;
+    } else if (char === "{") {
+      const closeIndex = findMatchingDelimiter(source, index, "{", "}");
+      if (closeIndex < 0) break;
+      objects.push(source.slice(index, closeIndex + 1));
+    }
   }
-  return columns;
+  return objects;
 }
 
 /** The JavaScript string literal that starts at `start`, unescaped, and the index after it. */

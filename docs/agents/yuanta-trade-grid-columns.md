@@ -13,7 +13,11 @@ When the last requested holding report has been read, the workflow emits one `so
     {
       "reportType": "Oversea",
       "gridId": "gridOversea",
-      "columns": [{ "field": "Code", "title": "商品代號" }],
+      "columns": [
+        { "field": "Code", "title": "商品代號" },
+        { "field": "CostAmt", "title": "投資成本" },
+        { "field": "PnlOrig", "title": "原幣" }
+      ],
       "declaredColumns": [
         { "field": "Code", "title": "商品代號", "group": null },
         { "field": "CostAmt", "title": "投資成本", "group": null },
@@ -26,7 +30,7 @@ When the last requested holding report has been read, the workflow emits one `so
 }
 ```
 
-- `columns` lists the field id and title of each column the parser matched, in page order. The parser reads only `field: '…', title: '…'` written in that order with single quotes.
+- `columns` lists the field id and title of each column the parser matched, in page order. The parser reads every object in the grid's options that has both a `field` and a `title`, whatever its property order, quoting or other properties. That includes objects outside the column block, such as a detail grid's columns.
 - `declaredColumns` lists every column object in the grid's `columns: [...]` block, whatever its property order or quoting. A group header has no field, and each column under it names the group titles in `group`.
 - `fieldDeclarations` counts the `field:` properties in that block.
 
@@ -51,9 +55,11 @@ The script copies the folder to a temporary folder, reads the copy, and removes 
 
 ```text
 Yuanta Trade run of yuanta-trade, started 2026-12-08T00:00:00.000Z, recorded 2026-12-08T00:00:00.000Z.
-Oversea (gridOversea): the parser matched 1 columns; the column block declares 4 column objects and 3 fields.
+Oversea (gridOversea): the parser matched 3 columns; the column block declares 4 column objects and 3 fields.
   Parser columns:
     1. 商品代號 [Code]
+    2. 投資成本 [CostAmt]
+    3. 原幣 [PnlOrig]
   Declared columns:
     1. 商品代號 [Code]
     2. 投資成本 [CostAmt]

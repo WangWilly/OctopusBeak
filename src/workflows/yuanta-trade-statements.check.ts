@@ -447,6 +447,53 @@ test("rejects a partial YuanTa holdings capture", () => {
   );
 });
 
+const holdingGridHtml = (assetType: string, gridId: string, options: string) => `<script>
+var currAssetType = '${assetType}';
+var startDate = '2026/08/01';
+var endDate = '2026/08/31';
+$('#${gridId}').kendoGrid({ ${options} });
+</script>`;
+const holdingUrl = (assetType: string) => `https://global.yuanta.com.tw/NexusWebTrade/AssetReport/${assetType}`;
+
+test("reads a bond grid's 買入成本 whatever its property order, quoting or extra properties", () => {
+  const page = parseReportPage(holdingGridHtml("Oversea", "gridBond", `
+    dataSource: { data: [{ "TargetStockID_C1": "SYN-BOND", "TransactionCost_C9": "1,000.00", "PresentValue_C45": "1,012.50", "TransactionCost_C17": "100.00" }] },
+    columns: [
+      { field: 'TargetStockID_C1', title: '商品代號' },
+      { title: '買入成本', format: '{0:n2}', field: 'TransactionCost_C9' },
+      { field: "PresentValue_C45", width: 120, title: "原幣現值" },
+      { field: 'TransactionCost_C17', title: '成本價格' },
+      { field: 'Hidden_C99', hidden: true },
+      { title: '動作' }
+    ]`), holdingUrl("Oversea"), "Oversea");
+  const [grid] = page.grids;
+  assert.deepEqual(grid?.columns, [
+    { field: "TargetStockID_C1", title: "商品代號" },
+    { field: "TransactionCost_C9", title: "買入成本" },
+    { field: "PresentValue_C45", title: "原幣現值" },
+    { field: "TransactionCost_C17", title: "成本價格" },
+  ], "a column object without both a field and a title is skipped");
+  assert.deepEqual(grid?.rows, [{ 商品代號: "SYN-BOND", 買入成本: "1,000.00", 原幣現值: "1,012.50", 成本價格: "100.00" }]);
+});
+
+test("keeps reading the column pairs a grid writes outside its column block", () => {
+  // SecuritiesLending's gridBorrow parsed 11 columns from a block that declares 8.
+  const page = parseReportPage(holdingGridHtml("SecuritiesLending", "gridBorrow", `
+    dataSource: { data: [{ "StockID": "SYN1", "Lots": "1000", "Note": "synthetic" }] },
+    columns: [{ field: 'StockID', title: '證券代號' }, { field: 'Lots', title: '股數' }],
+    detailInit: function (e) {
+      $('<div/>').appendTo(e.detailCell).kendoGrid({ columns: [{ field: 'Note', title: '備註' }] });
+    }`), holdingUrl("SecuritiesLending"), "SecuritiesLending");
+  const [grid] = page.grids;
+  assert.deepEqual(grid?.columns, [
+    { field: "StockID", title: "證券代號" },
+    { field: "Lots", title: "股數" },
+    { field: "Note", title: "備註" },
+  ]);
+  assert.equal(grid?.declaredColumns.length, 2);
+  assert.deepEqual(grid?.rows, [{ 證券代號: "SYN1", 股數: "1000", 備註: "synthetic" }]);
+});
+
 test("requires inline, fully declared trade-grid rows before admitting query completeness", () => {
   const dateRange = { startDate: "2026/08/01", endDate: "2026/08/31" };
   const html = (gridOptions: string) => `

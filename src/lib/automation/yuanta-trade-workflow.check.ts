@@ -209,7 +209,7 @@ test("Yuanta Trade typed provider admits complete in-memory sources before injec
 const STOCK_COLUMNS = ["交易帳號", "股票代號", "股票名稱", "幣別", "股數", "市值", "成本價格", "買入成本", "未實現損益", "參考報酬率"];
 const STOCK_FIELDS = STOCK_COLUMNS.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
 const SYNTHETIC_CELLS = ["984C-0123457", "S9X1", "SYN-HOLDING-NAME", "TWD", "37", "73519.25", "88.5", "61022.5", "12496.75", "20.48%"];
-// The parser reads only `field: '…', title: '…'`; these are the other ways a Kendo column can be written.
+// The ways a Kendo column can be written: either property order, either quote, extra properties, a group.
 const OVERSEA_COLUMN_BLOCK = `[
     { field: 'Code', title: '商品代號' },
     { field: 'CostAmt', format: '{0:n2}', title: '投資成本' },
@@ -246,7 +246,7 @@ const stockPage = () => parseReportPage(
 const recordedStructures = (events: readonly WorkflowRunEvent[]) =>
   events.filter((event) => event.code === "source-structure-recorded");
 
-test("Yuanta Trade records every holding grid's columns, those the parser misses too, and none of its cells", async () => {
+test("Yuanta Trade records every holding grid's parsed and declared columns and none of its cells", async () => {
   const harness = createHarness();
   const pages: Record<string, () => YuantaTradeReportPage> = {
     Stock: stockPage,
@@ -283,6 +283,9 @@ test("Yuanta Trade records every holding grid's columns, those the parser misses
         gridId: "gridOversea",
         columns: [
           { field: "Code", title: "商品代號" },
+          { field: "CostAmt", title: "投資成本" },
+          { field: "MarketValue", title: "參考現值 (原幣)" },
+          { field: "CostTwd", title: "期初投入 (約當台幣)" },
           { field: "PnlOrig", title: "原幣" },
           { field: "PnlTwd", title: "帳號 [已遮蔽]" },
         ],
