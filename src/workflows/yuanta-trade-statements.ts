@@ -1135,6 +1135,8 @@ export function isCompleteTradeCapture(
   });
 }
 
+const tradeDateOf = (row: GridRow) => rowValue(row, ["交易日期"]);
+
 export function normalizeTradeRows(
   pages: readonly ReportPage[],
   dateRange: { startDate: string; endDate: string },
@@ -1145,125 +1147,127 @@ export function normalizeTradeRows(
   for (const page of pages) {
     for (const grid of page.grids) {
       for (const row of grid.rows) {
-        const tradeDate = rowValue(row, ["交易日期"]);
-        if (!tradeDate) {
+        if (!tradeDateOf(row)) {
           if (Object.values(row).some((value) => String(value ?? "").trim()))
             throw new Error(
               "Yuanta Trade returned a non-empty transaction row without a source date.",
             );
           continue;
         }
-        rows.push({
-          trade_date: tradeDate,
-          account_number: rowValue(row, ["交易帳號"]),
-          asset_type: page.currentAssetType ?? "",
-          trade_type: page.reportType,
-          sub_category: page.subCategory || grid.category,
-          product_code: rowValue(row, [
-            "商品代號",
-            "證券代號",
-            "股票代號",
-            "標的代號",
-            "債券代號",
-          ]),
-          product_name: rowValue(row, [
-            "商品名稱",
-            "證券名稱",
-            "投資標的",
-            "標的名稱",
-            "擔保品名稱",
-          ]),
-          currency: rowValue(row, [
-            "商品幣別",
-            "交易幣別",
-            "幣別",
-            "計價幣別",
-            "投資幣別",
-          ]),
-          action: rowValue(row, ["交易類別"]),
-          description: rowValue(row, [
-            "交易備註",
-            "備註",
-            "備註說明",
-            "描述",
-            "說明",
-            "交易摘要",
-          ]),
-          source_transaction_reference: rowValue(row, [
-            "交易序號",
-            "委託書號",
-            "成交序號",
-            "交割序號",
-            "參考號碼",
-          ]),
-          quantity: rowValue(row, [
-            "面額/股數",
-            "股數",
-            "數量",
-            "成交口數",
-            "沖銷單位",
-            "原始單位",
-            "單位數",
-            "交易單位數",
-            "交易面額",
-            "名目本金",
-            "契約名目本金",
-          ]),
-          price: rowValue(row, [
-            "價格",
-            "成交價",
-            "成交價格",
-            "淨值",
-            "約定利率 (年化)",
-          ]),
-          gross_amount: rowValue(row, [
-            "交易價金",
-            "成交金額",
-            "價金",
-            "交易金額",
-            "交割金額",
-            "現金收入(元)",
-          ]),
-          fee: rowValue(row, [
-            "手續費",
-            "手續/處理費",
-            "手續處理費",
-            "借券費",
-            "入券費",
-            "設質費",
-          ]),
-          tax: rowValue(row, ["稅/費", "交易稅", "代扣稅", "分離課稅"]),
-          settlement_amount: rowValue(row, [
-            "交割金額(原幣)",
-            "應收付",
-            "淨收付",
-            "給付淨額",
-            "應收付金額",
-            "交割金額",
-            "現金收入(元)",
-            "現金支出(元)",
-            "收入",
-            "支出",
-          ]),
-          settlement_currency: rowValue(row, ["交割幣別"]),
-          market: rowValue(row, [YUANTA_SOURCE_MARKET_NO_FIELD, "MarketNo"]),
-          realized_pnl: rowValue(row, [
-            "已實現損益",
-            "含息投資損益",
-            "客戶損益(稅前)",
-          ]),
-          cost_amount: rowValue(row, [
-            "成本金額(原幣)",
-            "投資成本",
-            "累計投資成本",
-          ]),
-          __period: period,
-        });
+        rows.push({ ...tradeRowFields(page, grid, row), __period: period });
       }
     }
   }
 
   return rows.sort(compareTradeRowsByDateDesc);
+}
+
+function tradeRowFields(page: ReportPage, grid: CapturedGrid, row: GridRow): NormalizedRow {
+  return {
+    trade_date: tradeDateOf(row),
+    account_number: rowValue(row, ["交易帳號"]),
+    asset_type: page.currentAssetType ?? "",
+    trade_type: page.reportType,
+    sub_category: page.subCategory || grid.category,
+    product_code: rowValue(row, [
+      "商品代號",
+      "證券代號",
+      "股票代號",
+      "標的代號",
+      "債券代號",
+    ]),
+    product_name: rowValue(row, [
+      "商品名稱",
+      "證券名稱",
+      "投資標的",
+      "標的名稱",
+      "擔保品名稱",
+    ]),
+    currency: rowValue(row, [
+      "商品幣別",
+      "交易幣別",
+      "幣別",
+      "計價幣別",
+      "投資幣別",
+    ]),
+    action: rowValue(row, ["交易類別"]),
+    description: rowValue(row, [
+      "交易備註",
+      "備註",
+      "備註說明",
+      "描述",
+      "說明",
+      "交易摘要",
+    ]),
+    source_transaction_reference: rowValue(row, [
+      "交易序號",
+      "委託書號",
+      "成交序號",
+      "交割序號",
+      "參考號碼",
+    ]),
+    quantity: rowValue(row, [
+      "面額/股數",
+      "股數",
+      "數量",
+      "成交口數",
+      "沖銷單位",
+      "原始單位",
+      "單位數",
+      "交易單位數",
+      "交易面額",
+      "名目本金",
+      "契約名目本金",
+    ]),
+    price: rowValue(row, [
+      "價格",
+      "成交價",
+      "成交價格",
+      "淨值",
+      "約定利率 (年化)",
+    ]),
+    gross_amount: rowValue(row, [
+      "交易價金",
+      "成交金額",
+      "價金",
+      "交易金額",
+      "交割金額",
+      "現金收入(元)",
+    ]),
+    fee: rowValue(row, [
+      "手續費",
+      "手續/處理費",
+      "手續處理費",
+      "借券費",
+      "入券費",
+      "設質費",
+    ]),
+    tax: rowValue(row, ["稅/費", "交易稅", "代扣稅", "分離課稅"]),
+    settlement_amount: rowValue(row, [
+      "交割金額(原幣)",
+      "應收付",
+      "淨收付",
+      "給付淨額",
+      "應收付金額",
+      "交割金額",
+      "現金收入(元)",
+      "現金支出(元)",
+      "收入",
+      "支出",
+    ]),
+    settlement_currency: rowValue(row, ["交割幣別"]),
+    market: rowValue(row, [YUANTA_SOURCE_MARKET_NO_FIELD, "MarketNo"]),
+    realized_pnl: rowValue(row, [
+      "已實現損益",
+      "含息投資損益",
+      "客戶損益(稅前)",
+    ]),
+    cost_amount: rowValue(row, [
+      "成本金額(原幣)",
+      "投資成本",
+      "累計投資成本",
+    ]),
+  };
 }
 
 type CostColumns = Readonly<{ cost: string; currency: string; value: string; gain: string }>;
@@ -1516,18 +1520,20 @@ export function mapYuantaTradeCanonicalInvestmentRow(
   };
 }
 
+const EXPLICIT_ACTIONS = new Map<string, InvestmentTransactionAction>([
+  ...["b", "buy", "買進", "買入", "普通買進"].map((label) => [label, "buy"] as const),
+  ...["s", "sell", "賣出", "普通賣出"].map((label) => [label, "sell"] as const),
+  ["公司活動-移入", "corporate_action_in"],
+  ["公司活動-移出", "corporate_action_out"],
+  ["配息", "dividend"],
+]);
+
+const actionOf = (value: string) => EXPLICIT_ACTIONS.get(value.trim().toLocaleLowerCase("en-US"));
+
 export function explicitAction(value: string): InvestmentTransactionAction {
-  const normalized = value.trim().toLocaleLowerCase("en-US");
-  if (["b", "buy", "買進", "買入", "普通買進"].includes(normalized))
-    return "buy";
-  if (["s", "sell", "賣出", "普通賣出"].includes(normalized))
-    return "sell";
-  if (normalized === "公司活動-移入") return "corporate_action_in";
-  if (normalized === "公司活動-移出") return "corporate_action_out";
-  if (normalized === "配息") return "dividend";
-  throw new Error(
-    "Yuanta Trade canonical action is not an explicit supported provider event.",
-  );
+  const action = actionOf(value);
+  if (!action) throw new Error("Yuanta Trade canonical action is not an explicit supported provider event.");
+  return action;
 }
 export function yuantaTradeCanonicalHoldingIdentity(
   accountNumber: string,
