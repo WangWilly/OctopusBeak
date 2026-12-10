@@ -436,6 +436,16 @@ test("Yuanta Trade counts a trade row whose action it does not admit, then fails
   assert.equal(harness.committed.length, 0);
 });
 
+test("Yuanta Trade names a sell's negative cash a validation failure and commits nothing", async () => {
+  const harness = createHarness();
+  await assert.rejects(
+    runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) =>
+      reportType === "Stock" ? stockPage() : tradeReport([tradeRow("賣出", "1,000", "-99,700")]))),
+    assertProductFailure("source-validation-failed", /Yuanta Trade trade cash is negative for a sell\./u),
+  );
+  assert.equal(harness.committed.length, 0);
+});
+
 test("Yuanta Trade records the holding columns before its first trade report and keeps them when it fails", async () => {
   const harness = createHarness();
   const requests: string[] = [];

@@ -891,7 +891,7 @@ const keptTrade = (cells: Record<string, string>) => ({
   ...cells,
 });
 
-test("a capture that passes today keeps its record keys, occurrence keys and amounts, a minus sign in a trade cell included", async () => {
+test("a capture that passes today keeps its record keys, occurrence keys and amounts, a buy's negative cash and a sell's negative quantity included", async () => {
   const staged: PGliteWorkflowRunItem[] = [];
   await stageYuantaTrade(
     {
@@ -936,6 +936,25 @@ test("a capture that passes today keeps its record keys, occurrence keys and amo
     ["sha256:hB6rrqoNF6110nEXbxWE2SuHmhweCcUjVPGmTtbr7Vw", "sha256:18FPL_vwd-gHspv6SrrTKEYA6U6mia-Mjjk7PePL3OM", "buy",
       { coefficient: "1000", scale: 0 }, { coefficient: "100142", scale: 0, currency: "TWD" }],
   ]);
+});
+
+test("a trade whose minus sign contradicts its action fails the capture naming the field and action, and stages nothing", async () => {
+  for (const [cells, failure] of [
+    [{ "交易類別": "賣出", "股數": "1,000", "應收付": "-99,700" }, /Yuanta Trade trade cash is negative for a sell\./u],
+    [{ "交易類別": "賣出", "股數": "1,000", "交易價金": "-99,700" }, /Yuanta Trade trade cash is negative for a sell\./u],
+    [{ "交易類別": "配息", "股數": "0", "應收付": "-1,500" }, /Yuanta Trade trade cash is negative for a dividend\./u],
+    [{ "交易類別": "買進", "股數": "-1,000", "應收付": "-100,142" }, /Yuanta Trade trade quantity is negative for a buy\./u],
+  ] as const) {
+    const staged: PGliteWorkflowRunItem[] = [];
+    const trade = snapshotPage("StockTrade", { grids: [{
+      ...snapshotPage("StockTrade").grids[0]!, rows: [keptTrade({ "交易日期": "2026/08/10", ...cells })],
+    }] });
+    await assert.rejects(
+      stageYuantaTrade({ holdings: [snapshotPage("Stock")], trades: [trade] }, stageInput, yuantaCollectionContext(), yuantaStagingHandle(staged)),
+      failure,
+    );
+    assert.deepEqual(staged, [], `${failure} stages nothing`);
+  }
 });
 
 test("holding occurrence identity does not require a buy or sell action", () => {
