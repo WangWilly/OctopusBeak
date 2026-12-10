@@ -1,6 +1,6 @@
 # Reading Yuanta Trade's holding grid columns
 
-Yuanta Trade's holding parser reads cost and return columns by title, but no live page has confirmed those titles or their currency. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) keeps Yuanta Trade without cost until one does. Each Yuanta Trade sync now records the columns of every holding grid it reads, both those the parser matched and every column the grid declares. This guide shows how to print them.
+Yuanta Trade's holding parser reads each column by its title. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) maps a holding's cost from the titles a live sync recorded. Each Yuanta Trade sync records the columns of every holding grid it reads, both those the parser matched and every column the grid declares, so a renamed or missed column shows. This guide shows how to print them.
 
 ## What a sync records
 
