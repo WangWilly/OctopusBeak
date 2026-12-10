@@ -1050,6 +1050,22 @@ test("a holding with a negative quantity, original value or TWD value fails the 
   }
 });
 
+test("a holding row from a grid without 交易帳號 is left out as before, so its negative amounts fail nothing", async () => {
+  const staged: PGliteWorkflowRunItem[] = [];
+  const derivative = snapshotPage("Derivative", { grids: [{ ...snapshotPage("Derivative").grids[0]!, rows: [{
+    "商品代號": "SYN-OPTION", "商品名稱": "SYNTHETIC OPTION", "幣別": "TWD", "未平倉口數": "-2", "市值": "-40,000",
+  }] }] });
+  const { counts } = await stageYuantaTrade(
+    { holdings: [snapshotPage("Stock"), derivative], trades: [snapshotPage("StockTrade")] },
+    { ...stageInput, holdingTypes: ["Stock", "Derivative"] },
+    yuantaCollectionContext(),
+    yuantaStagingHandle(staged),
+  );
+  assert.equal(counts.holdingRowCount, 2, "the row is read");
+  const capture = (staged[0]!.command.request as { capture: InvestmentValidatedCapture }).capture;
+  assert.deepEqual(capture.holdings.map((holding) => holding.securityKey), ["yuanta-trade:2330"], "only the account's holding is captured");
+});
+
 test("a holding refuses a negative cost and reads a minus zero as zero", () => {
   const holding = (cells: Record<string, string>) => mapYuantaTradeCanonicalInvestmentRow(
     "SANITIZED-ACCOUNT",

@@ -364,8 +364,9 @@ const tradeRow = (action: string, shares: string, net: string, cells: Record<str
   Shares: shares, Net: net, Gross: "", ...cells,
 });
 const SUPPORTED_TRADE_ROWS = [
-  tradeRow("買進", "1,000", "-100,142"),
+  tradeRow("買進", "1,000", "-100,142", { Gross: "100,000" }),
   tradeRow("買進", "500", "-50,071", { TradeDate: "2026/07/02" }),
+  tradeRow("買進", "10", "", { Gross: "-1,500" }),
   tradeRow("賣出", "-1,000", "99,700"),
   tradeRow("配息", "0", "", { Gross: "1,500.50" }),
   tradeRow("公司活動-移出", "-200", "-0.00"),
@@ -407,14 +408,14 @@ test("Yuanta Trade records how many trade rows carry a negative quantity or cash
     declaredColumns: columns.map((column) => ({ ...column, group: null })),
     fieldDeclarations: TRADE_GRID_TITLES.length,
     signRows: {
-      considered: 5,
+      considered: 6,
       byDirection: {
-        outflow: { rows: 3, negativeQuantity: 1, negativeCash: 2 },
+        outflow: { rows: 4, negativeQuantity: 1, negativeCash: 3 },
         inflow: { rows: 2, negativeQuantity: 1, negativeCash: 0 },
         unsupported: { rows: 0, negativeQuantity: 0, negativeCash: 0 },
       },
     },
-  }], "a minus zero is not negative, and a row without a trade date is not considered");
+  }], "the cash cell is the settlement amount, or the gross amount without one; a minus zero is not negative; a row without a trade date is not considered");
   const serialized = JSON.stringify(recordedStructures(harness.events).map((event) => event.sourceStructure));
   for (const cell of SUPPORTED_TRADE_ROWS.flatMap((row) => Object.values(row))) {
     if (cell.length > 2) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
