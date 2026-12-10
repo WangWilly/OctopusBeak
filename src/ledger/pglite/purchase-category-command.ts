@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PGliteStore, PGliteTransaction } from "./transaction.ts";
-import { insertPGliteCanonicalCommit } from "./canonical-commit.ts";
+import { insertPGliteCanonicalCommit, type PGliteCanonicalCommitRef } from "./canonical-commit.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import {
   USER_CATEGORIZATION_RULE_LINEAGE,
@@ -223,12 +223,12 @@ async function insertTransactionTransition(
   );
 }
 
-async function createUserCommit(transaction: PGliteTransaction): Promise<Uint8Array> {
-  return (await insertPGliteCanonicalCommit(transaction, {
+async function createUserCommit(transaction: PGliteTransaction): Promise<PGliteCanonicalCommitRef> {
+  return insertPGliteCanonicalCommit(transaction, {
     kind: "user_assertion",
     authorityRoute: "user/local",
     time: { kind: "wall-clock" },
-  })).id;
+  });
 }
 
 async function activeGenerationId(transaction: PGliteTransaction): Promise<number | null> {
@@ -324,10 +324,10 @@ async function writePurchaseCategories(
 ): Promise<Readonly<{ subjects: readonly PurchaseCategorySubject["kind"][]; baseKnowledgeAt: number; knowledgeAt: number }>> {
   const current = await readKnowledgePoint(transaction);
   if (knowledgeAt !== current) fail("stale", "Spending purchase category data version is stale; reload Spending.");
-  let commitId: Uint8Array | null = null;
+  let created: PGliteCanonicalCommitRef | null = null;
   const commit = async (): Promise<Uint8Array> => {
-    commitId ??= await createUserCommit(transaction);
-    return commitId;
+    created ??= await createUserCommit(transaction);
+    return created.id;
   };
   const subjects: PurchaseCategorySubject["kind"][] = [];
   const changedTransactions: Uint8Array[] = [];
@@ -349,7 +349,7 @@ async function writePurchaseCategories(
   if (changedTransactions.length > 0) {
     const generationId = await activeGenerationId(transaction);
     if (generationId !== null)
-      await refreshGenerationTransactionCategorizations(transaction, generationId, changedTransactions, commitId!);
+      await refreshGenerationTransactionCategorizations(transaction, generationId, changedTransactions, created!);
   }
   return Object.freeze({ subjects: Object.freeze(subjects), baseKnowledgeAt: current, knowledgeAt: await readKnowledgePoint(transaction) });
 }
@@ -468,7 +468,8 @@ export async function setPGliteSpendingPurchaseAllocationInTransaction(
     if (JSON.stringify(await allocationComponentsOf(transaction, previous.assertionId)) === JSON.stringify(same))
       return Object.freeze({ baseKnowledgeAt: current, knowledgeAt: current });
   }
-  const commitId = await createUserCommit(transaction);
+  const commit = await createUserCommit(transaction);
+  const commitId = commit.id;
   const assertionId = await replaceUserCategoryAssertion(transaction, transactionId, previous, ALLOCATION_VALUE_TEXT, commitId);
   const allocationSetId = uuidBytes();
   const bookedTotal = normalizeExact(booked);
@@ -494,6 +495,6 @@ export async function setPGliteSpendingPurchaseAllocationInTransaction(
     [assertionId, transactionId, allocationSetId, TRANSACTION_TAXONOMY_ID, TRANSACTION_TAXONOMY_VERSION, commitId],
   );
   const generationId = await activeGenerationId(transaction);
-  if (generationId !== null) await refreshGenerationTransactionCategorizations(transaction, generationId, [transactionId], commitId);
+  if (generationId !== null) await refreshGenerationTransactionCategorizations(transaction, generationId, [transactionId], commit);
   return Object.freeze({ baseKnowledgeAt: current, knowledgeAt: await readKnowledgePoint(transaction) });
 }

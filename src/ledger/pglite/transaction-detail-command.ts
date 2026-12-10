@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { PGliteTransaction } from "./transaction.ts";
 import { insertPGliteCanonicalCommit, type PGliteCanonicalCommitRef } from "./canonical-commit.ts";
+import { readKnowledgePoint } from "./knowledge-point.ts";
 import { refreshPGliteTransactionFields } from "./projection.ts";
 import { idString, pgliteQuery, type PGliteSpendingReader } from "./spending-sql.ts";
+import { transactionTagsAtSql, userTagsAtSql } from "./user-assertion-selection-sql.ts";
 import {
   noteProblem,
   noteText,
@@ -154,51 +156,16 @@ export async function writePGliteTransactionNote(
   return true;
 }
 
-/**
- * The user's tags with their current label and lifecycle. A label revision
- * and a status revision both carry a lifecycle; the one committed last
- * decides it, a status revision winning a tie inside one commit.
- */
-const CURRENT_TAGS = `
-  WITH label AS (
-    SELECT DISTINCT ON (revision.tag_id) revision.tag_id, revision.display_label, revision.normalized_label
-      FROM user_tag_label_revisions revision
-      JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
-     ORDER BY revision.tag_id, commit_row.commit_sequence DESC, encode(revision.label_revision_id, 'hex') DESC
-  ), lifecycle_event AS (
-    SELECT revision.tag_id, revision.lifecycle, commit_row.commit_sequence, 0 AS source_order, encode(revision.label_revision_id, 'hex') AS revision_key
-      FROM user_tag_label_revisions revision
-      JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
-    UNION ALL
-    SELECT revision.tag_id, revision.lifecycle, commit_row.commit_sequence, 1 AS source_order, encode(revision.status_revision_id, 'hex') AS revision_key
-      FROM user_tag_status_revisions revision
-      JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
-  ), lifecycle AS (
-    SELECT DISTINCT ON (tag_id) tag_id, lifecycle
-      FROM lifecycle_event
-     ORDER BY tag_id, commit_sequence DESC, source_order DESC, revision_key DESC
-  ), current_tags AS (
-    SELECT tag.tag_id, tag.user_id, label.display_label, label.normalized_label, lifecycle.lifecycle
-      FROM user_tags tag
-      JOIN label ON label.tag_id = tag.tag_id
-      JOIN lifecycle ON lifecycle.tag_id = tag.tag_id
-  )`;
-
 /** Rebuild one transaction's active Tag rows from its active Tag assertions. */
-async function refreshTransactionTags(transaction: PGliteTransaction, transactionId: Uint8Array, commitId: Uint8Array): Promise<void> {
+async function refreshTransactionTags(transaction: PGliteTransaction, transactionId: Uint8Array, commit: PGliteCanonicalCommitRef): Promise<void> {
   await query(transaction, "DELETE FROM current_transaction_tags WHERE transaction_id = ?", [transactionId]);
+  const selected = transactionTagsAtSql({ cutoffSequence: commit.sequence, transactionIds: [transactionId] });
   await query(transaction,
-    `${CURRENT_TAGS}
-     INSERT INTO current_transaction_tags(transaction_id, tag_id, assertion_id, user_id, display_label, normalized_label, lifecycle, projection_commit_id)
-     SELECT DISTINCT ON (value.tag_id) value.transaction_id, value.tag_id, value.assertion_id, current_tags.user_id,
-            current_tags.display_label, current_tags.normalized_label, 'active', ?::bytea
-       FROM transaction_tag_assertion_values value
-       JOIN assertions assertion ON assertion.assertion_id = value.assertion_id
-       JOIN canonical_commits created ON created.commit_id = assertion.created_commit_id
-       JOIN current_tags ON current_tags.tag_id = value.tag_id AND current_tags.lifecycle = 'active'
-      WHERE value.transaction_id = ? AND ${ACTIVE}
-      ORDER BY value.tag_id, created.commit_sequence DESC`,
-    [commitId, transactionId],
+    `INSERT INTO current_transaction_tags(transaction_id, tag_id, assertion_id, user_id, display_label, normalized_label, lifecycle, projection_commit_id)
+     SELECT selected.transaction_id, selected.tag_id, selected.assertion_id, selected.user_id,
+            selected.display_label, selected.normalized_label, selected.lifecycle, ?::bytea
+       FROM (${selected.sql}) selected`,
+    [commit.id, ...selected.params],
   );
 }
 
@@ -227,20 +194,20 @@ export async function addPGliteTransactionTag(
   const normalized = normalizeTagLabel(input.label);
   const transactionId = await currentTransaction(transaction, input.transactionId);
   const commit = lazyCommit(transaction);
+  const tags = userTagsAtSql(await readKnowledgePoint(transaction));
   const existing = (await query(transaction,
-    `${CURRENT_TAGS}
-     SELECT tag_id, lifecycle FROM current_tags WHERE user_id = ? AND normalized_label = ?
+    `SELECT tag_id, lifecycle FROM (${tags.sql}) tags WHERE user_id = ? AND normalized_label = ?
       ORDER BY lifecycle = 'active' DESC, encode(tag_id, 'hex') LIMIT 1`,
-    [LOCAL_USER_ID, normalized],
+    [...tags.params, LOCAL_USER_ID, normalized],
   ))[0];
   let tagId: Uint8Array;
   if (existing) {
     tagId = rowBytes(existing.tag_id, "User Tag");
     if (existing.lifecycle !== "active") {
-      const commitId = (await commit()).id;
+      const reactivated = await commit();
       await query(transaction,
         "INSERT INTO user_tag_status_revisions(status_revision_id, tag_id, user_id, lifecycle, created_commit_id) VALUES (?, ?, ?, 'active', ?)",
-        [uuidBytes(), tagId, LOCAL_USER_ID, commitId],
+        [uuidBytes(), tagId, LOCAL_USER_ID, reactivated.id],
       );
       // The tag's other associations were hidden while it was archived; they show again.
       for (const row of await query(transaction,
@@ -249,7 +216,7 @@ export async function addPGliteTransactionTag(
            JOIN assertions assertion ON assertion.assertion_id = value.assertion_id
           WHERE value.tag_id = ? AND ${ACTIVE}`,
         [tagId],
-      )) await refreshTransactionTags(transaction, rowBytes(row.transaction_id, "Tagged transaction"), commitId);
+      )) await refreshTransactionTags(transaction, rowBytes(row.transaction_id, "Tagged transaction"), reactivated);
     } else if (await activeTagAssertion(transaction, transactionId, tagId)) {
       return Object.freeze({ tagId: idString(tagId), changed: false });
     }
@@ -263,15 +230,15 @@ export async function addPGliteTransactionTag(
       [uuidBytes(), tagId, LOCAL_USER_ID, display, normalized, commitId],
     );
   }
-  const commitId = (await commit()).id;
+  const written = await commit();
   if (!await activeTagAssertion(transaction, transactionId, tagId)) {
-    const assertionId = await insertUserNoteAssertion(transaction, transactionId, TAG_RULE_LINEAGE, idString(tagId), commitId);
+    const assertionId = await insertUserNoteAssertion(transaction, transactionId, TAG_RULE_LINEAGE, idString(tagId), written.id);
     await query(transaction,
       "INSERT INTO transaction_tag_assertion_values(assertion_id, transaction_id, tag_id, created_commit_id) VALUES (?, ?, ?, ?)",
-      [assertionId, transactionId, tagId, commitId],
+      [assertionId, transactionId, tagId, written.id],
     );
   }
-  await refreshTransactionTags(transaction, transactionId, commitId);
+  await refreshTransactionTags(transaction, transactionId, written);
   return Object.freeze({ tagId: idString(tagId), changed: true });
 }
 
@@ -286,17 +253,17 @@ export async function removePGliteTransactionTag(
   if (!active) return false;
   const commit = await lazyCommit(transaction)();
   await transition(transaction, rowBytes(active.assertion_id, "Tag assertion"), transactionId, String(active.producer_id), commit.id, "withdrawn");
-  await refreshTransactionTags(transaction, transactionId, commit.id);
+  await refreshTransactionTags(transaction, transactionId, commit);
   return true;
 }
 
 /** Every active User Tag, by label, for suggestions. */
 export async function readPGliteUserTags(reader: PGliteSpendingReader): Promise<readonly Readonly<{ tagId: string; label: string }>[]> {
+  const tags = userTagsAtSql(await readKnowledgePoint(reader));
   const result = await pgliteQuery<Row>(reader,
-    `${CURRENT_TAGS}
-     SELECT tag_id, display_label FROM current_tags WHERE user_id = ? AND lifecycle = 'active'
+    `SELECT tag_id, display_label FROM (${tags.sql}) tags WHERE user_id = ? AND lifecycle = 'active'
       ORDER BY normalized_label, encode(tag_id, 'hex')`,
-    [LOCAL_USER_ID],
+    [...tags.params, LOCAL_USER_ID],
   );
   return result.rows.map((row) => ({ tagId: idString(rowBytes(row.tag_id, "User Tag")), label: String(row.display_label) }));
 }
