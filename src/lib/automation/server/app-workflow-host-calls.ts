@@ -4,7 +4,8 @@ import {
   type HumanAssistanceCompletionStatus,
   type HumanAssistanceContractInput,
 } from "../human-assistance.ts";
-import { hasValidRunEventMeaning, isSourceStructure, type WorkflowRunEvent } from "../run-event.ts";
+import { hasValidRunEventMeaning, type WorkflowRunEvent } from "../run-event.ts";
+import { isSourceStructure } from "../source-structure.ts";
 import { isCommitAttemptReport, type CommitAttemptReport } from "../commit-attempt.ts";
 import { WORKFLOW_STAGES } from "../task-row.ts";
 import { WORKFLOW_PROGRESS_STATEMENT_TYPE_IDS } from "../workflow-executor.ts";

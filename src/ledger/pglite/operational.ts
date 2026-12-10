@@ -30,10 +30,10 @@ import {
 import type { AutomationTaskKind, AutomationTaskProgress } from "../../lib/automation/types.ts";
 import {
   hasValidRunEventMeaning,
-  isSourceStructure,
   upgradeStoredRunEvent,
   type WorkflowRunEvent,
 } from "../../lib/automation/run-event.ts";
+import { isSourceStructure } from "../../lib/automation/source-structure.ts";
 import { WORKFLOW_STAGES } from "../../lib/automation/task-row.ts";
 import {
   applyCommitAttemptReport,

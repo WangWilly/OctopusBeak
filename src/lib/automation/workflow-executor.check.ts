@@ -52,7 +52,16 @@ test("executor injects the financial port and records typed stage events", async
 
 test("a stage event carries the source structure its workflow records", async () => {
   const events: WorkflowRunEvent[] = [];
-  const recorded = { source: "yuanta-trade", grids: [{ reportType: "Stock", gridId: "gridStock", columns: ["買入成本"] }] } as const;
+  const recorded = {
+    source: "yuanta-trade",
+    grids: [{
+      reportType: "Stock",
+      gridId: "gridStock",
+      columns: [{ field: "CostAmt", title: "買入成本" }],
+      declaredColumns: [{ field: "CostAmt", title: "買入成本", group: null }],
+      fieldDeclarations: 1,
+    }],
+  } as const;
   const executor = createWorkflowExecutor([{
     id: "structure-example",
     requiresFinancialCommit: false,

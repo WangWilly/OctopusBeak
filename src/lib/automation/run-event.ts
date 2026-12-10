@@ -3,6 +3,7 @@ import type {
   WorkflowProgressStatementType,
   WorkflowStage,
 } from "./workflow-executor.ts";
+import type { SourceStructure } from "./source-structure.ts";
 
 /** ADR 0059: readers take an event's meaning from its outcome and signal, never its code. */
 export const RUN_EVENT_OUTCOMES = ["started", "advanced", "completed", "failed"] as const;
@@ -16,66 +17,6 @@ export const RUN_EVENT_SIGNALS = {
   "human-assistance-failed": { stage: "authentication", outcome: "failed" },
 } as const satisfies Record<string, Readonly<{ stage: WorkflowStage; outcome: RunEventOutcome }>>;
 export type RunEventSignal = keyof typeof RUN_EVENT_SIGNALS;
-
-export const SOURCE_STRUCTURE_SOURCES = ["yuanta-trade"] as const;
-export type SourceStructureSource = typeof SOURCE_STRUCTURE_SOURCES[number];
-
-/** One source grid as its column titles, without a single cell of it. */
-export type SourceStructureGrid = Readonly<{
-  reportType: string;
-  gridId: string;
-  columns: readonly string[];
-}>;
-
-/** The column titles a run read, kept so a live page's columns can be confirmed before they are mapped. */
-export type SourceStructure = Readonly<{
-  source: SourceStructureSource;
-  grids: readonly SourceStructureGrid[];
-}>;
-
-const SOURCE_STRUCTURE_MAX_GRIDS = 32;
-const SOURCE_STRUCTURE_MAX_COLUMNS = 48;
-const SOURCE_STRUCTURE_MAX_TEXT = 48;
-const SOURCE_STRUCTURES: ReadonlySet<string> = new Set(SOURCE_STRUCTURE_SOURCES);
-
-/** A title never carries an account number: every run of 4 or more digits is masked, and its length is capped. */
-function sourceStructureText(value: string): string {
-  return Array.from(value.replace(/\p{Nd}{4,}/gu, "####")).slice(0, SOURCE_STRUCTURE_MAX_TEXT).join("");
-}
-
-export function sourceStructure(source: SourceStructureSource, grids: readonly SourceStructureGrid[]): SourceStructure {
-  return {
-    source,
-    grids: grids.slice(0, SOURCE_STRUCTURE_MAX_GRIDS).map((grid) => ({
-      reportType: sourceStructureText(grid.reportType),
-      gridId: sourceStructureText(grid.gridId),
-      columns: grid.columns.slice(0, SOURCE_STRUCTURE_MAX_COLUMNS).map(sourceStructureText),
-    })),
-  };
-}
-
-const isStructureText = (value: unknown): value is string =>
-  typeof value === "string" && sourceStructureText(value) === value;
-
-/** Boundary check: only what `sourceStructure` can produce is admitted. */
-export function isSourceStructure(value: unknown): value is SourceStructure {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const structure = value as Record<string, unknown>;
-  if (Object.keys(structure).some((key) => key !== "source" && key !== "grids")) return false;
-  if (typeof structure.source !== "string" || !SOURCE_STRUCTURES.has(structure.source)) return false;
-  const { grids } = structure;
-  if (!Array.isArray(grids) || grids.length > SOURCE_STRUCTURE_MAX_GRIDS) return false;
-  return grids.every((grid: unknown) => {
-    if (!grid || typeof grid !== "object" || Array.isArray(grid)) return false;
-    const { reportType, gridId, columns, ...rest } = grid as Record<string, unknown>;
-    return Object.keys(rest).length === 0
-      && isStructureText(reportType)
-      && isStructureText(gridId)
-      && Array.isArray(columns)
-      && columns.length <= SOURCE_STRUCTURE_MAX_COLUMNS
-      && columns.every(isStructureText);
-  });
-}
 
 type RunEventDetail = Readonly<{
   runId: string;

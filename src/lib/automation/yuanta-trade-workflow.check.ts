@@ -69,6 +69,8 @@ function report(
       category: assetType,
       columns: [],
       sourceRowsComplete: true,
+      declaredColumns: [],
+      fieldDeclarations: 0,
       rows: trade ? [] : [{
         "交易帳號": "984C-0123457",
         "股票代號": "2330",
@@ -205,33 +207,51 @@ test("Yuanta Trade typed provider admits complete in-memory sources before injec
 });
 
 const STOCK_COLUMNS = ["交易帳號", "股票代號", "股票名稱", "幣別", "股數", "市值", "成本價格", "買入成本", "未實現損益", "參考報酬率"];
-const OVERSEA_COLUMNS = ["商品代號", "參考現值 (原幣)", "投資成本", "期初投入 (約當台幣)", "未實現損益 (原幣)"];
+const STOCK_FIELDS = STOCK_COLUMNS.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
 const SYNTHETIC_CELLS = ["984C-0123457", "S9X1", "SYN-HOLDING-NAME", "TWD", "37", "73519.25", "88.5", "61022.5", "12496.75", "20.48%"];
+// The parser reads only `field: '…', title: '…'`; these are the other ways a Kendo column can be written.
+const OVERSEA_COLUMN_BLOCK = `[
+    { field: 'Code', title: '商品代號' },
+    { field: 'CostAmt', format: '{0:n2}', title: '投資成本' },
+    { title: '參考現值 (原幣)', field: 'MarketValue' },
+    { field: "CostTwd", title: "期初投入 (約當台幣)" },
+    { title: '未實現損益', headerAttributes: { title: 'tooltip' }, columns: [
+      { field: 'PnlOrig', title: '原幣' },
+      { field: 'PnlTwd', title: '帳號 98765432' }
+    ] }
+  ]`;
 
-function holdingReportHtml(assetType: string, columns: readonly string[], rows: readonly (readonly string[])[]): string {
-  const fields = columns.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
-  const data = rows.map((row) => Object.fromEntries(fields.map((field, index) => [field, row[index]])));
+function holdingReportHtml(assetType: string, columnBlock: string, rows: readonly Record<string, string>[]): string {
   return `<script>
 var currAssetType = '${assetType}';
 var startDate = '${dateRange.startDate}';
 var endDate = '${dateRange.endDate}';
 $('#grid${assetType}').kendoGrid({
-  dataSource: { data: ${JSON.stringify(data)}, serverPaging: false },
-  columns: [${columns.map((title, index) => `{ field: '${fields[index]}', title: '${title}' }`).join(", ")}]
+  dataSource: { data: ${JSON.stringify(rows)}, serverPaging: false },
+  columns: ${columnBlock}
 });
 </script>`;
 }
 
-test("Yuanta Trade records every holding grid's column titles and none of its cells", async () => {
+const stockPage = () => parseReportPage(
+  holdingReportHtml(
+    "Stock",
+    `[${STOCK_COLUMNS.map((title, index) => `{ field: '${STOCK_FIELDS[index]}', title: '${title}' }`).join(", ")}]`,
+    [Object.fromEntries(STOCK_FIELDS.map((field, index) => [field, SYNTHETIC_CELLS[index]!]))],
+  ),
+  "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Stock",
+  "Stock",
+);
+
+const recordedStructures = (events: readonly WorkflowRunEvent[]) =>
+  events.filter((event) => event.code === "source-structure-recorded");
+
+test("Yuanta Trade records every holding grid's columns, those the parser misses too, and none of its cells", async () => {
   const harness = createHarness();
   const pages: Record<string, () => YuantaTradeReportPage> = {
-    Stock: () => parseReportPage(
-      holdingReportHtml("Stock", STOCK_COLUMNS, [SYNTHETIC_CELLS]),
-      "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Stock",
-      "Stock",
-    ),
+    Stock: stockPage,
     Oversea: () => parseReportPage(
-      holdingReportHtml("Oversea", [...OVERSEA_COLUMNS, "帳號 98765432"], []),
+      holdingReportHtml("Oversea", OVERSEA_COLUMN_BLOCK, [{ Code: "S9X1", CostAmt: "61022.5", MarketValue: "73519.25" }]),
       "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Oversea",
       "Oversea",
     ),
@@ -244,19 +264,61 @@ test("Yuanta Trade records every holding grid's column titles and none of its ce
   );
   assert.equal(output.status, "financial-admitted");
 
-  const recorded = harness.events.filter((event) => event.code === "source-structure-recorded");
+  const recorded = recordedStructures(harness.events);
   assert.equal(recorded.length, 1);
   assert.equal(recorded[0]?.outcome, "advanced");
+  const stockColumns = STOCK_COLUMNS.map((title, index) => ({ field: STOCK_FIELDS[index]!, title }));
   assert.deepEqual(recorded[0]?.sourceStructure, {
     source: "yuanta-trade",
     grids: [
-      { reportType: "Stock", gridId: "gridStock", columns: STOCK_COLUMNS },
-      { reportType: "Oversea", gridId: "gridOversea", columns: [...OVERSEA_COLUMNS, "帳號 ####"] },
+      {
+        reportType: "Stock",
+        gridId: "gridStock",
+        columns: stockColumns,
+        declaredColumns: stockColumns.map((column) => ({ ...column, group: null })),
+        fieldDeclarations: 10,
+      },
+      {
+        reportType: "Oversea",
+        gridId: "gridOversea",
+        columns: [
+          { field: "Code", title: "商品代號" },
+          { field: "PnlOrig", title: "原幣" },
+          { field: "PnlTwd", title: "帳號 [已遮蔽]" },
+        ],
+        declaredColumns: [
+          { field: "Code", title: "商品代號", group: null },
+          { field: "CostAmt", title: "投資成本", group: null },
+          { field: "MarketValue", title: "參考現值 (原幣)", group: null },
+          { field: "CostTwd", title: "期初投入 (約當台幣)", group: null },
+          { field: null, title: "未實現損益", group: null },
+          { field: "PnlOrig", title: "原幣", group: "未實現損益" },
+          { field: "PnlTwd", title: "帳號 [已遮蔽]", group: "未實現損益" },
+        ],
+        fieldDeclarations: 6,
+      },
     ],
   });
   const serialized = JSON.stringify(recorded[0]?.sourceStructure);
   for (const cell of SYNTHETIC_CELLS) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
-  assert.doesNotMatch(serialized, /\d{4,}/u);
+  assert.doesNotMatch(serialized, /\d(?:[\s.,\/-]*\d){3,}/u);
+});
+
+test("Yuanta Trade records the holding columns before its first trade report and keeps them when it fails", async () => {
+  const harness = createHarness();
+  const requests: string[] = [];
+  await assert.rejects(
+    runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) => {
+      requests.push(`${reportType} after ${recordedStructures(harness.events).length} records`);
+      if (reportType === "StockTrade") {
+        throw Object.assign(new Error("page.waitForNavigation: Timeout 60000ms exceeded."), { name: "TimeoutError" });
+      }
+      return stockPage();
+    })),
+    assertProductFailure("source-collection-failed", /Timeout/u),
+  );
+  assert.deepEqual(requests, ["Stock after 0 records", "StockTrade after 1 records"]);
+  assert.deepEqual(recordedStructures(harness.events).map((event) => event.sourceStructure?.grids.map((grid) => grid.reportType)), [["Stock"]]);
 });
 
 test("Yuanta Trade queries the run's Taipei date and the 90 days before it", async () => {

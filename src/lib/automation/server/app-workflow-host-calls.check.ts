@@ -119,13 +119,20 @@ test("an invalid request, an unknown method, a repeated call id or a method with
 test("an event's source structure crosses only when no title carries a long number", async () => {
   const handled: unknown[] = [];
   const host = dispatcher({ event: async (request) => { handled.push(request.event); } });
-  const sourceStructure = { source: "yuanta-trade", grids: [{ reportType: "Stock", gridId: "gridStock", columns: ["買入成本"] }] };
+  const grid = {
+    reportType: "Stock",
+    gridId: "gridStock",
+    columns: [{ field: "CostAmt", title: "買入成本" }],
+    declaredColumns: [{ field: "CostAmt", title: "買入成本", group: null }],
+    fieldDeclarations: 1,
+  };
+  const sourceStructure = { source: "yuanta-trade", grids: [grid] };
   host.channel.receive(call("event", { event: { ...event, sourceStructure } }));
   await settle();
   assert.deepEqual(handled, [{ ...event, sourceStructure }]);
   host.channel.receive(call("event", { event: {
     ...event,
-    sourceStructure: { ...sourceStructure, grids: [{ ...sourceStructure.grids[0], columns: ["帳號 98765432"] }] },
+    sourceStructure: { ...sourceStructure, grids: [{ ...grid, columns: [{ field: "CostAmt", title: "帳號 98765432" }] }] },
   } }));
   await settle();
   assert.equal(host.failures(), 1);

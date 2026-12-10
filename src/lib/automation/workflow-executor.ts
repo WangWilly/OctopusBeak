@@ -32,9 +32,9 @@ import {
   signalRunEvent,
   type RunEventOutcome,
   type RunEventSignal,
-  type SourceStructure,
   type WorkflowRunEvent,
 } from "./run-event.ts";
+import type { SourceStructure } from "./source-structure.ts";
 
 export type WorkflowStage =
   | "preparation"

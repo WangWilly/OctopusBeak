@@ -119,6 +119,8 @@ function snapshotPage(
       category: assetType,
       columns: [],
       sourceRowsComplete: true,
+      declaredColumns: [],
+      fieldDeclarations: 0,
       rows: trade ? [] : [{
         "交易帳號": "984C-0123457",
         "股票代號": "2330",
@@ -184,7 +186,7 @@ test("dates a holding page without an end date by its start date", async () => {
 test("stages nothing from an incomplete read", async () => {
   for (const [scope, holding, trade] of [
     ["a holding page from another route", snapshotPage("Stock", { url: "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Error" }), snapshotPage("StockTrade")],
-    ["a trade page with remote rows", snapshotPage("Stock"), snapshotPage("StockTrade", { grids: [{ gridId: "gridStock", category: "Stock", columns: [], rows: [], sourceRowsComplete: false }] })],
+    ["a trade page with remote rows", snapshotPage("Stock"), snapshotPage("StockTrade", { grids: [{ gridId: "gridStock", category: "Stock", columns: [], rows: [], sourceRowsComplete: false, declaredColumns: [], fieldDeclarations: 0 }] })],
     ["a trade page for another period", snapshotPage("Stock"), snapshotPage("StockTrade", { endDate: "2026/08/30" })],
   ] as const) {
     const staged: PGliteWorkflowRunItem[] = [];
@@ -415,6 +417,8 @@ const completeHoldingPage = {
       columns: [],
       rows: [],
       sourceRowsComplete: true,
+      declaredColumns: [],
+      fieldDeclarations: 0,
     },
   ],
 };
@@ -568,6 +572,8 @@ test("normalizes both affected C-format accounts from source trade rows", () => 
             category: "Stock",
             columns: [],
             sourceRowsComplete: true,
+            declaredColumns: [],
+            fieldDeclarations: 0,
             rows: [
               {
                 交易日期: "2026/08/29",
@@ -715,6 +721,8 @@ test("does not treat missing or unsupported live MarketNo as US settlement evide
             category: "Oversea",
             columns,
             sourceRowsComplete: true,
+            declaredColumns: [],
+            fieldDeclarations: 0,
             rows: normalizeRows(
               [
                 { 交易日期: "2026/08/30", MarketNo: 0 },
