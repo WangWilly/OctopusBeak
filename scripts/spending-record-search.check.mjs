@@ -118,7 +118,7 @@ test("a record search lists Matched items, sums what it found, and widens to eve
       const found = await text(page.locator("[data-search-found]"));
       assert.match(found, /^找到 2 筆消費，計入支出 .*460（含待確認項目）$/u, "the matching manual purchase joins the ledger's one");
       const items = await text(page.locator("[data-search-items]"));
-      assert.match(items, /^1 筆含相符品項 · 品項金額 .*275 · 單價 最近 .*65（.*55–.*100）$/u);
+      assert.match(items, /^1 筆含相符品項 · 品項金額 .*275 · 最近單價 .*65（.*55–.*100）$/u);
       assert.doesNotMatch(items, /數量|折扣/u, "no quantity with a fractional one, no discount note without a left-out discount");
       assert.equal(await page.locator("[data-matched-item]").count(), 3, "three item lines, then the rest counted");
       assert.equal(await page.locator("[data-matched-more]").textContent(), "還有 2 項");

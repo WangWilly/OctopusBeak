@@ -705,8 +705,8 @@ function tupleMoney(coefficient: string | null, scale: number | null, currency: 
  * What every purchase of the scope shows a Purchase search, read from the
  * same current invoice and transaction revisions its record is built from,
  * and mapped through the one record-to-subject rule the renderer uses. Each
- * row arrives as one JSON array: across every month that is about 100,000
- * rows, and one field a row reads far faster than eleven.
+ * row arrives as one JSON array because an every-month search reads every
+ * purchase, and PGlite returns one field a row far faster than eleven.
  */
 export async function queryPurchaseSearchRows(
   reader: PGliteSpendingReader,
