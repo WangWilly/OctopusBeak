@@ -394,6 +394,18 @@ test("Yuanta Trade typed provider rejects incomplete selected pages before first
   assert.ok(harness.events.some((event) => event.stage === "validation" && event.code === "source-validation-rejected"));
 });
 
+test("Yuanta Trade names a negative holding quantity a validation failure and commits nothing", async () => {
+  const harness = createHarness();
+  const holding = report("Stock");
+  const negative = { ...holding, grids: [{ ...holding.grids[0]!, rows: [{ ...holding.grids[0]!.rows[0]!, "股數": "-10" }] }] };
+  await assert.rejects(
+    runYuantaTrade(harness.context, selectedInput, readingReports(async (reportType) =>
+      reportType === "Stock" ? negative : report("StockTrade"))),
+    assertProductFailure("source-validation-failed", /Yuanta Trade holding quantity is negative\./u),
+  );
+  assert.equal(harness.committed.length, 0);
+});
+
 for (const { stop, errorCode } of STOPPED_COMMITS) {
   test(`Yuanta Trade names a ${stop} commit ${errorCode}`, async () => {
     const harness = createHarness({ financialCommit: stoppedCommitPort(stop) });

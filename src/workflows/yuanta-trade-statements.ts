@@ -1296,8 +1296,9 @@ const originalValueOf = (row: GridRow) => rowValue(row, ["原幣現值", "參考
 
 type Decimal = Readonly<{ units: bigint; scale: number }>;
 
+/** `-0` and `-0.00` are zero, so a minus sign makes a decimal negative only when a digit is not zero. */
 function signedDecimal(text: string): Decimal | null {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text.replaceAll(",", ""));
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text.replaceAll(",", "").trim());
   if (!match) return null;
   const fraction = match[3] ?? "";
   const units = BigInt(`${match[2]}${fraction}`);
@@ -1422,18 +1423,30 @@ function normalizeHoldingRows(
   return rows;
 }
 
-function exactAmount(value: string): { coefficient: string; scale: number } {
-  const normalized = value.replaceAll(",", "").trim();
-  const match = /^-?(\d+)(?:\.(\d+))?$/.exec(normalized);
-  if (!match)
-    throw new Error(
-      "Yuanta Trade canonical amount is not an exact non-negative decimal.",
-    );
-  return {
-    coefficient: `${match[1]}${match[2] ?? ""}`.replace(/^0+(?=\d)/, ""),
-    scale: match[2]?.length ?? 0,
-  };
+type ExactAmount = Readonly<{ coefficient: string; scale: number }>;
+
+function exactDecimal(value: string, label: string): Decimal {
+  const decimal = signedDecimal(value);
+  if (!decimal) throw new Error(`Yuanta Trade ${label} is not an exact decimal.`);
+  return decimal;
 }
+
+/** The canonical model stores a magnitude; a transaction's action gives its direction. */
+function magnitude({ units, scale }: Decimal): ExactAmount {
+  return { coefficient: String(units < 0n ? -units : units), scale };
+}
+
+function holdingAmount(value: string, field: string): ExactAmount {
+  const decimal = exactDecimal(value, `holding ${field}`);
+  if (decimal.units < 0n) throw new Error(`Yuanta Trade holding ${field} is negative.`);
+  return magnitude(decimal);
+}
+
+/** Until a live sync shows whether Yuanta signs a trade's quantity or cash by its direction (#616), a trade keeps the magnitude it always had. */
+function tradeAmount(value: string, field: string): ExactAmount {
+  return magnitude(exactDecimal(value, `trade ${field}`));
+}
+
 function sourceDate(value: string): string {
   const normalized = value.trim().replaceAll("/", "-");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized))
@@ -1452,6 +1465,7 @@ export function mapYuantaTradeCanonicalInvestmentRow(
   const originalCurrency = (
     row.currency || row.settlement_currency || "TWD"
   ).trim();
+  const amount = rowKind === "holding" ? holdingAmount : tradeAmount;
 
   return {
     sourceRecordKey: rowKind === "holding"
@@ -1489,15 +1503,15 @@ export function mapYuantaTradeCanonicalInvestmentRow(
     ticker: row.product_code?.trim() || undefined,
     currency: originalCurrency,
     effectiveOn: sourceDate(row.as_of_date || row.trade_date || ""),
-    quantity: row.quantity ? exactAmount(row.quantity) : undefined,
+    quantity: row.quantity ? amount(row.quantity, "quantity") : undefined,
     description: row.description?.trim() || undefined,
     valuation: originalValue
-      ? { ...exactAmount(originalValue), currency: originalCurrency }
+      ? { ...amount(originalValue, "original value"), currency: originalCurrency }
       : twdValue
-        ? { ...exactAmount(twdValue), currency: "TWD" }
+        ? { ...amount(twdValue, "TWD value"), currency: "TWD" }
         : undefined,
     ...(originalValue && row.cost_original
-      ? { cost: { ...exactAmount(row.cost_original), currency: originalCurrency } }
+      ? { cost: { ...amount(row.cost_original, "cost"), currency: originalCurrency } }
       : {}),
   };
 }
@@ -1636,7 +1650,7 @@ export function buildYuantaTradeCanonicalCaptures(
         throw new Error("Yuanta Trade row belongs to an unqueried report scope.");
       const mapped = mapRow(row, "transaction", index);
       const cashEffect = {
-        ...exactAmount(row.settlement_amount || row.gross_amount || ""),
+        ...tradeAmount(row.settlement_amount || row.gross_amount || "", "cash amount"),
         currency: (row.settlement_currency || row.currency || "TWD").trim(),
       };
       const action = explicitAction(row.action ?? "");

@@ -1033,6 +1033,39 @@ test("falls back to TWD for Yuanta holdings without an original value", () => {
   });
 });
 
+test("a holding with a negative quantity, original value or TWD value fails the capture and stages nothing", async () => {
+  const held = { "交易帳號": "984C-0123457", "股票代號": "SYN-HELD", "股票名稱": "SYNTHETIC HOLDING", "幣別": "TWD", "股數": "10", "市值": "40,000" };
+  for (const [row, failure] of [
+    [{ ...held, "股數": "-10" }, /Yuanta Trade holding quantity is negative\./u],
+    [{ ...held, "幣別": "USD", "原幣現值": "-1,234.56" }, /Yuanta Trade holding original value is negative\./u],
+    [{ ...held, "市值": "-40,000" }, /Yuanta Trade holding TWD value is negative\./u],
+  ] as const) {
+    const staged: PGliteWorkflowRunItem[] = [];
+    const holding = snapshotPage("Stock", { grids: [{ ...snapshotPage("Stock").grids[0]!, rows: [row] }] });
+    await assert.rejects(
+      stageYuantaTrade({ holdings: [holding], trades: [snapshotPage("StockTrade")] }, stageInput, yuantaCollectionContext(), yuantaStagingHandle(staged)),
+      failure,
+    );
+    assert.deepEqual(staged, [], `${failure} stages nothing`);
+  }
+});
+
+test("a holding refuses a negative cost and reads a minus zero as zero", () => {
+  const holding = (cells: Record<string, string>) => mapYuantaTradeCanonicalInvestmentRow(
+    "SANITIZED-ACCOUNT",
+    { as_of_date: "2026-09-02", product_code: "SYN", currency: "USD", quantity: "10", market_value_original: "1,250.50", ...cells },
+    "holding",
+    0,
+  );
+  assert.throws(() => holding({ cost_original: "-1,000.25" }), /Yuanta Trade holding cost is negative\./u);
+  const zero = holding({ quantity: "-0", market_value_original: "-0.00", cost_original: "-0.0" });
+  assert.deepEqual([zero.quantity, zero.valuation, zero.cost], [
+    { coefficient: "0", scale: 0 },
+    { coefficient: "0", scale: 2, currency: "USD" },
+    { coefficient: "0", scale: 1, currency: "USD" },
+  ]);
+});
+
 test("normalizes the explicit provider event labels from live Yuanta trade rows", () => {
   for (const value of ["B", "buy", "買進", "買入", "普通買進"]) {
     assert.equal(explicitAction(value), "buy");
