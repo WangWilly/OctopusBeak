@@ -4,7 +4,7 @@ Status: accepted
 
 Amends [ADR 0011](./0011-orthogonal-transaction-taxonomy-and-enrichment.md), [ADR 0137](./0137-cash-flow-pairs-transfers-across-sources-at-the-report-level.md) and [ADR 0140](./0140-bank-kind-rules-read-labels-and-payload-text-not-payload-keys.md).
 
-Fubon and HNCB write fixed labels on deposit rows that the bank Kind classifier did not know. A shape-only reading of one real ledger found 111 such rows. Each fell back to `purchase` or `receipt`, so transfers counted in Spending as purchases and incoming transfers read as unexplained receipts.
+Fubon and HNCB write fixed labels on deposit rows that the bank Kind classifier did not know. Each such row fell back to `purchase` or `receipt`, so transfers counted in Spending as purchases and incoming transfers read as unexplained receipts.
 
 **Fubon's and HNCB's fixed labels refine a fallback or a weak transfer, by the account's Institution and in one direction.** They are read whole, like 手機換匯 ([ADR 0140](./0140-bank-kind-rules-read-labels-and-payload-text-not-payload-keys.md)). The label is compared after NFKC normalization and without whitespace, so Fubon's full-width ＣＤ轉收 and HNCB's spaced 繳 費 match. A label in the other direction, at another bank, or with more words gets no rule from this table. The table applies last. Every other bank rule reads the row first, in its usual order, and the label replaces only the result `purchase`, `receipt`, `transfer.external` or a bare `transfer`.
 
@@ -31,12 +31,12 @@ The bank Kind producer `bank/deposit-kind-enrichment` v4 gains two outputs, `tra
 
 ## Considered options
 
-- **Leave the labels unknown.** Rejected. 111 rows stayed misread as purchases and receipts.
+- **Leave the labels unknown.** Rejected. Those rows stay misread as purchases and receipts.
 - **Let transfers to others count in Spending.** Rejected. It mixes moves with consumption, and money spent later from the receiving account or wallet would count twice.
 - **Exclude `payment.bill` from Spending, as ADR 0011's wording implied.** Rejected. Utilities, telecom, insurance and tax would vanish from Spending.
 
 ## Consequences
 
-- About 47 Fubon and HNCB outflow rows leave Spending. For the observed rows, Cash flow totals are unchanged. In general a relabelled row only moves between counted groups, from Unclassified purchases to 轉帳支出 or bill payments and from receipts to 其他轉入, unless a confirmed link excludes it.
+- Fubon and HNCB transfer outflows with these labels leave Spending. A relabelled row only moves between counted groups, from Unclassified purchases to 轉帳支出 or bill payments and from receipts to 其他轉入, unless a confirmed link excludes it.
 - An HNCB 繳費 row that is really a card payment stays in Spending until a card statement proves it. That statement is a verified one, or a Preview one while Preview Features are on. A confirmed link to the card's payment credit takes it out of Cash flow only.
 - Fubon's 主動儲值, 企網交易 and 代發 stay unread for now.
