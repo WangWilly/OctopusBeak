@@ -61,6 +61,7 @@ import {
   type Row,
 } from "./spending-sql.ts";
 import { transactionEnrichmentAtSql } from "./enrichment-selection-sql.ts";
+import { transactionCategorizationAtSql } from "./user-assertion-selection-sql.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { latestCardDetailsByRevisionSql, latestCardDetailsSql } from "./card-details-sql.ts";
 
@@ -349,14 +350,31 @@ async function categoryRows(
   generation: number | null,
   transactionIds?: readonly string[],
 ): Promise<readonly CategorizationRow[]> {
-  if (generation === null) return [];
   if (transactionIds?.length === 0) return [];
-  const filter = transactionIds === undefined
+  const ids = transactionIds?.map((value) => bytes(value, "Transaction identity"));
+  if (kind === "historical") {
+    const selected = transactionCategorizationAtSql({ cutoffSequence: knowledgeAt, ...(ids === undefined ? {} : { transactionIds: ids }) });
+    return rows(await pgliteQuery<CategorizationRow>(reader,
+      `SELECT selected.transaction_id, selected.assertion_id,
+              'user' AS origin, selected.mode, selected.category_code,
+              selected.taxonomy_id, selected.taxonomy_version,
+              selected.allocation_set_id, NULLIF(selected.component_ordinal, 0) AS component_ordinal,
+              selected.amount_coefficient, selected.amount_scale,
+              selected.amount_currency, selected.booked_coefficient,
+              selected.booked_scale, selected.booked_currency,
+              selected.conversion_evidence_kind, selected.conversion_evidence_id,
+              selected.conversion_from_currency, selected.conversion_to_currency,
+              selected.conversion_evidence_json, selected.created_commit_id AS projection_commit_id,
+              created.commit_sequence AS projection_commit_sequence
+         FROM (${selected.sql}) selected
+         JOIN canonical_commits created ON created.commit_id = selected.created_commit_id
+        ORDER BY selected.transaction_id, selected.component_ordinal`,
+      selected.params));
+  }
+  if (generation === null) return [];
+  const filter = ids === undefined
     ? ""
-    : ` AND projected.transaction_id IN (${transactionIds.map(() => "?").join(",")})`;
-  const params = kind === "current"
-    ? [generation, ...(transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? [])]
-    : [generation, knowledgeAt, ...(transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? [])];
+    : ` AND projected.transaction_id IN (${ids.map(() => "?").join(",")})`;
   const result = await pgliteQuery<CategorizationRow>(reader,
     `SELECT projected.transaction_id, projected.assertion_id,
             'user' AS origin, projected.mode, projected.category_code,
@@ -371,10 +389,9 @@ async function categoryRows(
             commit_row.commit_sequence AS projection_commit_sequence
        FROM projection_generation_transaction_categorizations projected
        JOIN canonical_commits commit_row ON commit_row.commit_id = projected.projection_commit_id
-      WHERE projected.generation_id = ?
-        AND ${kind === "current" ? "TRUE" : "commit_row.commit_sequence <= ?"}${filter}
+      WHERE projected.generation_id = ?${filter}
       ORDER BY projected.transaction_id, projected.component_ordinal`,
-    params,
+    [generation, ...(ids ?? [])],
   );
   return rows(result);
 }
@@ -440,7 +457,7 @@ export function categoryFromRows(transaction: TransactionRow, kind: string | nul
         const coefficient = nullableString(row.booked_coefficient);
         const scale = row.booked_scale === null || row.booked_scale === undefined ? null : numeric(row.booked_scale, "Categorization scale");
         const currency = nullableString(row.booked_currency);
-        if (!code || !coefficient || scale === null || !currency || row.component_ordinal === null || row.component_ordinal === undefined || seen.has(code) || !isCategoryApplicable(code, kind)) {
+        if (!code || !coefficient || scale === null || !currency || currency !== transaction.currency || row.component_ordinal === null || row.component_ordinal === undefined || seen.has(code) || !isCategoryApplicable(code, kind)) {
           valid = false;
           break;
         }
