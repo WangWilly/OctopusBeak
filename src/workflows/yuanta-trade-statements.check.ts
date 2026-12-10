@@ -885,6 +885,59 @@ test("complete Yuanta Trade capture preserves duplicate fills and stable group s
   assert.equal(shifted.occurrenceGroupCoverage?.length, 2);
 });
 
+const KEPT_ACCOUNT = "984C-0123457";
+const keptTrade = (cells: Record<string, string>) => ({
+  "交易帳號": KEPT_ACCOUNT, "股票代號": "SYN-TRADE", "股票名稱": "SYNTHETIC TRADE", "幣別": "TWD", "價格": "100",
+  ...cells,
+});
+
+test("a capture that passes today keeps its record keys, occurrence keys and amounts, a minus sign in a trade cell included", async () => {
+  const staged: PGliteWorkflowRunItem[] = [];
+  await stageYuantaTrade(
+    {
+      holdings: [
+        snapshotPage("Stock"),
+        snapshotPage("Oversea", { grids: [{
+          gridId: "gridStock", category: "Stock", columns: [], sourceRowsComplete: true, declaredColumns: [], fieldDeclarations: 0,
+          rows: [{
+            "交易帳號": KEPT_ACCOUNT, "商品代號": "SYN-FOREIGN", "商品名稱": "SYNTHETIC FOREIGN", "交易幣別": "USD",
+            "面額/股數": "10", "原幣現值": "1,250.50", "台幣現值": "40,016", "買入成本": "1,000.25", "未實現損益 (原幣)": "250.25",
+          }],
+        }] }),
+      ],
+      trades: [snapshotPage("StockTrade", { grids: [{
+        gridId: "gridStock", category: "Stock", columns: [], sourceRowsComplete: true, declaredColumns: [], fieldDeclarations: 0,
+        rows: [
+          keptTrade({ "交易日期": "2026/08/10", "交易類別": "買進", "股數": "1,000", "應收付": "-100,142", "交易序號": "SYN-1" }),
+          keptTrade({ "交易日期": "2026/08/11", "交易類別": "賣出", "股數": "-1,000", "應收付": "99,700", "交易序號": "SYN-2" }),
+          keptTrade({ "交易日期": "2026/08/12", "交易類別": "配息", "股數": "0", "現金收入(元)": "1,500.50", "交易序號": "SYN-3" }),
+        ],
+      }] })],
+    },
+    { ...stageInput, holdingTypes: ["Stock", "Oversea"] },
+    yuantaCollectionContext({ now: "2026-09-25T03:04:05.000Z" }),
+    yuantaStagingHandle(staged),
+  );
+  const capture = (staged[0]!.command.request as { capture: InvestmentValidatedCapture }).capture;
+  // Recorded before Yuanta Trade parsed an amount's sign. A later sync must repeat these keys, or it fails with
+  // "A complete occurrence group cannot lose members".
+  assert.deepEqual(capture.holdings.map(({ sourceRecordKey, quantity, valuation, cost }) => [sourceRecordKey, quantity, valuation, cost]), [
+    ["sha256:XIa0LSde3u2N0ZBvSQK5KeFN9q3FQJ3rgXnmdX7EBdY", { coefficient: "10", scale: 0 }, { coefficient: "1000", scale: 0, currency: "TWD" }, undefined],
+    ["sha256:EpYQl1mF8i_4t5xd2C0v4TkZ2cd7cTupBYAf76tfit8", { coefficient: "10", scale: 0 }, { coefficient: "125050", scale: 2, currency: "USD" },
+      { coefficient: "100025", scale: 2, currency: "USD" }],
+  ]);
+  assert.deepEqual(capture.transactions.map((transaction) => [
+    transaction.sourceRecordKey, transaction.occurrenceGroup?.fingerprint, transaction.action, transaction.quantity, transaction.cashEffect,
+  ]), [
+    ["sha256:flKkVsMERcuq-nHTcu_BX13kFQi9eu5YlWTMdG-bxAM", "sha256:cDYCs0uf8s_oF4ffHCPMLLzd_gJYe-ODFf7L5p4stes", "dividend",
+      { coefficient: "0", scale: 0 }, { coefficient: "150050", scale: 2, currency: "TWD" }],
+    ["sha256:8_qxjf_AproHv1OjMzCxdYpJ1BH-ERatvLCFiC3fvd8", "sha256:1aKSj3T9nvpRswGHeD2w0fq-qnGbudGAIwRUJuOe92I", "sell",
+      { coefficient: "1000", scale: 0 }, { coefficient: "99700", scale: 0, currency: "TWD" }],
+    ["sha256:hB6rrqoNF6110nEXbxWE2SuHmhweCcUjVPGmTtbr7Vw", "sha256:18FPL_vwd-gHspv6SrrTKEYA6U6mia-Mjjk7PePL3OM", "buy",
+      { coefficient: "1000", scale: 0 }, { coefficient: "100142", scale: 0, currency: "TWD" }],
+  ]);
+});
+
 test("holding occurrence identity does not require a buy or sell action", () => {
   const holding = {
     as_of_date: "2026-09-02",
