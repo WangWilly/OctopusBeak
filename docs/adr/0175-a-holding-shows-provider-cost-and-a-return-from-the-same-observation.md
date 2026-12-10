@@ -30,6 +30,6 @@ ADR 0055 kept investment routes from declaring revisable fields until their call
 
 - Only captures made after this decision carry cost ([ADR 0008](0008-source-scoped-lineage-and-strict-canonical-admission.md)). An earlier observation is not rewritten, so its holding shows 「—」 until the next Yuanta Fund sync.
 - The first sync after upgrade stores one new source record for each held fund whose record key repeats, because its payload gains `cost`. Later unchanged syncs store none.
-- The holdings modal and its CSV export show a cost and an 未實現報酬率（不含息） column, using Yuanta's own wording for "excluding distributions". A gain is green and a loss red, as elsewhere in the App. In a narrow window the return moves under the cost, so the table still fits without scrolling.
+- The holdings modal and its CSV export show a cost and an 未實現報酬率（不含息） column, using Yuanta's own wording for "excluding distributions". The return shows in neutral ink with its sign. DESIGN.md gives red to errors and destructive actions and green to complete states, and Taiwanese brokers use the opposite convention (紅漲綠跌), so colour would mislead either way. In a narrow window the return moves under the cost, so the table still fits without scrolling.
 - Yuanta Trade follows once a live page confirms which column is its cost.
 - TDCC, Binance and MaiCoin holdings show 「—」 for cost and return.

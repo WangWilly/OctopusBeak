@@ -141,14 +141,14 @@
                     <span class="muted">—</span>
                   {/if}
                   {#if tenths !== null}
-                    <span class="stacked-return" class:positive={tenths > 0} class:negative={tenths < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
+                    <span class="stacked-return" data-sensitive>{formatPositionReturn(row, $locale)}</span>
                   {/if}
                 </td>
                 <td class="right money return-column" data-position-return>
                   {#if tenths === null}
                     <span class="muted">—</span>
                   {:else}
-                    <span class:positive={tenths > 0} class:negative={tenths < 0} data-sensitive>{formatPositionReturn(row, $locale)}</span>
+                    <span data-sensitive>{formatPositionReturn(row, $locale)}</span>
                   {/if}
                 </td>
                 <td>
@@ -231,13 +231,7 @@
     letter-spacing: 0;
     text-transform: none;
   }
-  .positive { color: var(--success); font-weight: 750; }
-  .negative { color: var(--danger); font-weight: 750; }
-  .return-column .heading,
-  .return-column .qualifier {
-    display: block;
-    white-space: nowrap;
-  }
+  .return-column .qualifier { white-space: nowrap; }
   .stacked-return { display: none; }
 
   /* A narrow panel keeps every column in view by showing the return under the cost. */
