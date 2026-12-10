@@ -42,6 +42,7 @@ test("canonical product rows retain exact signed transaction and position values
               exact: { coefficient: positionCoefficient, scale: 3 },
               traces: [],
             },
+            cost: { currency: "USD", exact: { coefficient: "100000", scale: 3 }, traces: [] },
             units: { coefficient: "1", scale: 0 },
           },
         ],
@@ -66,6 +67,7 @@ test("canonical product rows retain exact signed transaction and position values
           exact: { coefficient: positionCoefficient, scale: 3 },
           traces: [],
         },
+        cost: { currency: "USD", exact: { coefficient: "100000", scale: 3 }, traces: [] },
         units: { coefficient: "1", scale: 0 },
       },
     ],
@@ -114,6 +116,7 @@ test("canonical product rows retain exact signed transaction and position values
     scale: 3,
   });
   assert.equal(position?.value, 123456789012345680);
+  assert.deepEqual(position?.cost, { currency: "USD", value: 100, exact: { coefficient: "100000", scale: 3 } });
 });
 
 test("canonical products carry daily history only for the accounts they show", () => {

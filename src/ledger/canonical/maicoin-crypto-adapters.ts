@@ -123,7 +123,6 @@ export type MaicoinAccountRecord = {
   principal?: string | null;
   interest?: string | null;
   valuation?: { amount: string; currency: string } | null;
-  cost?: { amount: string; currency: string } | null;
 };
 
 /** The allowlisted public market metadata used to qualify a ticker route. */
@@ -1129,7 +1128,6 @@ function normalizeAccount(
     quantity,
     valuation,
     valuationQuote: quote,
-    cost: money(account.cost, `Account ${index} cost`),
   };
 }
 
@@ -1243,7 +1241,6 @@ function captureForBatch(
       securityKey: `maicoin:${account.currencyCode}`,
       quantity: account.quantity,
       ...(account.valuation ? { valuation: account.valuation } : {}),
-      ...(account.cost ? { cost: account.cost } : {}),
       effectiveOn,
       observedAt: providerDate.effectiveAt,
       effectiveTimeEvidence,

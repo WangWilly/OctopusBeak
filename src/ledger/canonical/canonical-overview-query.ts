@@ -52,6 +52,8 @@ export type CanonicalOverviewPosition = Readonly<{
   group: "asset";
   currency: string;
   amount: CanonicalOverviewAmount | null;
+  /** Provider-reported cost from the observation that carries `amount`; null when the source reports none. */
+  cost: CanonicalOverviewAmount | null;
   units: CanonicalOverviewExactAmount | null;
 }>;
 

@@ -1,3 +1,5 @@
+import type { Locale } from "../i18n/i18n.ts";
+import { formatPct } from "../overview/overview-format.ts";
 import type { AssetPositionDto, CurrencyAmountDto, TransactionRowDto } from "../shared-ledger/types.ts";
 import { addDays, transactionDay } from "./transaction-filters.ts";
 
@@ -29,6 +31,43 @@ export function positionShares(rows: readonly AssetPositionDto[]): ReadonlyMap<s
     .map((row) => [row.symbol, (row.value ?? 0) / total]));
 }
 
+type Exact = Readonly<{ coefficient: string; scale: number }>;
+
+function atScale(exact: Exact, scale: number): bigint {
+  return BigInt(exact.coefficient) * 10n ** BigInt(scale - exact.scale);
+}
+
+/**
+ * Unrealized return excluding distributions, (value − cost) / cost, from the
+ * cost and value of the same observation (ADR 0175), in whole tenths of a
+ * percent rounded half away from zero, the precision the page and the CSV
+ * show. Its sign is the sign of what they show, so a return that rounds to
+ * zero is 0. Null when the source reports no cost, the cost is not positive,
+ * the value is awaited, or the two are in different currencies, since no
+ * rate is applied here.
+ */
+export function positionReturnTenths(row: AssetPositionDto): number | null {
+  const cost = row.cost;
+  if (!cost || cost.currency !== row.currency || row.value === null) return null;
+  if (!cost.exact || !row.valueExact) {
+    if (cost.value <= 0) return null;
+    const ratio = (row.value - cost.value) / cost.value;
+    return Math.sign(ratio) * Math.round(Math.abs(ratio) * 1000) || 0;
+  }
+  const scale = Math.max(cost.exact.scale, row.valueExact.scale);
+  const paid = atScale(cost.exact, scale);
+  if (paid <= 0n) return null;
+  const gain = atScale(row.valueExact, scale) - paid;
+  const magnitude = (2n * 1000n * (gain < 0n ? -gain : gain) + paid) / (2n * paid);
+  return Number(gain < 0n ? -magnitude : magnitude) || 0;
+}
+
+/** A signed return such as `+5.0%`, an unsigned `0.0%`, or `—` when it cannot be computed. */
+export function formatPositionReturn(row: AssetPositionDto, locale: Locale): string {
+  const tenths = positionReturnTenths(row);
+  return tenths === null ? "—" : formatPct(tenths / 1000, locale);
+}
+
 export function recentDividends(
   rows: readonly TransactionRowDto[],
   today: string,
@@ -47,9 +86,9 @@ export function recentDividends(
   };
 }
 
-function exactDecimal(row: AssetPositionDto): string {
-  if (!row.valueExact) return row.value === null ? "" : String(row.value);
-  const { coefficient, scale } = row.valueExact;
+function exactDecimal(exact: Exact | null | undefined, value: number | null): string {
+  if (!exact) return value === null ? "" : String(value);
+  const { coefficient, scale } = exact;
   const negative = coefficient.startsWith("-");
   const digits = coefficient.replace(/^-/, "").padStart(scale + 1, "0");
   const text = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
@@ -62,20 +101,27 @@ function csvCell(value: string): string {
 
 export function positionsCsv(
   rows: readonly AssetPositionDto[],
-  headers: Readonly<{ symbol: string; name: string; units: string; price: string; value: string; currency: string; share: string }>,
+  headers: Readonly<{
+    symbol: string; name: string; units: string; price: string; value: string; cost: string; return: string; currency: string; share: string;
+  }>,
 ): string {
   const shares = positionShares(rows);
   const lines = [
-    [headers.symbol, headers.name, headers.units, headers.price, headers.value, headers.currency, headers.share],
+    [headers.symbol, headers.name, headers.units, headers.price, headers.value, headers.cost, headers.return, headers.currency, headers.share],
     ...rows.map((row) => {
       const price = positionPrice(row);
       const share = shares.get(row.symbol);
+      const tenths = positionReturnTenths(row);
+      // The currency column describes the row, so a cost in another currency is left out.
+      const cost = row.cost?.currency === row.currency ? row.cost : null;
       return [
         row.symbol,
         row.name,
         row.units.replaceAll(",", ""),
         price === null ? "" : String(Number(price.toFixed(5))),
-        exactDecimal(row),
+        exactDecimal(row.valueExact, row.value),
+        cost ? exactDecimal(cost.exact, cost.value) : "",
+        tenths === null ? "" : `${(tenths / 10).toFixed(1)}%`,
         row.currency,
         share === undefined ? "" : `${(share * 100).toFixed(1)}%`,
       ];

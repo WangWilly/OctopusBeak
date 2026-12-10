@@ -4,6 +4,8 @@ Status: accepted
 
 Refined by [ADR 0117](0117-fubon-loan-declares-its-revisable-payload-fields.md): the balance-observation restriction below applies to routes whose collision key can differ from their occurrence key.
 
+Refined by [ADR 0158](0158-the-max-commit-carries-row-type-state-and-twd-valuation.md) and [ADR 0175](0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md): an investment route may declare revisable fields, because its collision key is derived one-to-one from its occurrence key, so continuation never re-keys a record.
+
 ## Context
 
 Yuanta's domestic-deposit download has no provider transaction identifier. The contract builds each row's occurrence fingerprint from its composite fence (accounting date, transaction date and time, direction, amount, balance) plus its summary, note, and check number. The collision key is the composite fence with the group ordinal and carries no text.

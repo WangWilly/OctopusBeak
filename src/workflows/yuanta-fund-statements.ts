@@ -1333,6 +1333,12 @@ function canonicalExactAmount(value: string): {
   };
 }
 
+/** A lot without a reported 投資金額 carries no cost; a malformed one fails the capture. */
+function yuantaFundLotCost(text: string, currency: string): Pick<YuantaCanonicalInvestmentRow, "cost"> {
+  if (!/\d/u.test(text)) return {};
+  return { cost: { ...canonicalExactAmount(text), currency } };
+}
+
 function normalizedColumnRecords(
   table: ParsedTable,
 ): Array<Record<string, string>> {
@@ -1725,6 +1731,7 @@ function yuantaFundCanonicalCaptures(
         ...canonicalExactAmount(row["不含息參考市值"] ?? ""),
         currency,
       },
+      ...yuantaFundLotCost(row["投資金額"] ?? "", currency),
       effectiveTimeEvidence: {
         sourceField: usesReferenceFx
           ? "reference-nav-and-fx-basis-date"

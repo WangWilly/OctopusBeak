@@ -31,6 +31,8 @@ export type YuantaCanonicalInvestmentRow = {
   effectiveOn: string;
   quantity?: InvestmentExactAmount;
   valuation?: InvestmentMoney;
+  /** Provider-reported invested amount of a holding, in the holding's currency. */
+  cost?: InvestmentMoney;
   action?: InvestmentTransactionAction;
   cashEffect?: InvestmentMoney;
   /** Provider memo/description; null means the source did not provide one. */
@@ -245,6 +247,7 @@ export function buildYuantaInvestmentCapture(
       securityKey: `${input.sourceId}:${row.producerSecurityId}`,
       quantity: row.quantity,
       valuation: row.valuation,
+      ...(row.cost ? { cost: row.cost } : {}),
       effectiveOn: row.effectiveOn,
       observedAt: input.observedAt,
       effectiveTimeEvidence: {
@@ -263,7 +266,7 @@ export function buildYuantaInvestmentCapture(
               throw new Error("Yuanta holding lot requires complete source values and basis evidence.");
             return {
               sourceRecordKey: lot.sourceRecordKey, securityKey: `${input.sourceId}:${lot.producerSecurityId}`, quantity: lot.quantity,
-              valuation: lot.valuation, effectiveOn: lot.effectiveOn,
+              valuation: lot.valuation, ...(lot.cost ? { cost: lot.cost } : {}), effectiveOn: lot.effectiveOn,
               effectiveTimeEvidence: {
                 kind: "source-reported-as-of" as const,
                 sourceRecordKey: lot.sourceRecordKey,

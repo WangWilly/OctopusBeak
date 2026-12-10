@@ -96,6 +96,7 @@ export type CanonicalSourceRouteRegistration = Readonly<{
    * differs only through them continues the admitted occurrence and revises
    * its transaction (ADR 0055). A route that sends balance observations may
    * declare them only while its collision key is its occurrence key (ADR 0117).
+   * `list[].member` names one member of every element of a top-level list.
    */
   revisablePayloadFields?: readonly string[];
   /**
@@ -451,6 +452,9 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     contractVersions: ["yuanta-fund/investment/canonical-v1"],
     ruleCombinations: [sameRuleTuple("yuanta-fund/investment/canonical-v1", "yuanta-fund/investment/canonical-v1")],
     occurrenceGroups: "required",
+    // ADR 0175: a holding admitted before its cost was read lacks it. Cost
+    // never feeds the record key, which is also the collision key's only input.
+    revisablePayloadFields: ["cost", "sourceLots[].cost"],
   },
   {
     routeKey: "yuanta-trade/investment/canonical-v1",

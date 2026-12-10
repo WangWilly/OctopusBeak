@@ -239,6 +239,10 @@ _Avoid_: Crypto holding observation, token, UI wallet label
 A source-reported quantity, cost, or valuation of a Security held in an investment financial account, recorded as a distinct evidence checkpoint only when its integration contract can establish when the measurement was financially effective. The current holding is a projection from the latest valid observation, while transaction history remains a separate event record. A capture that declares a complete holding snapshot ends every earlier holding of its account that the snapshot omits, even when the snapshot is empty.
 _Avoid_: Investment transaction, mutable current holding, liability balance
 
+**Holding cost**:
+The amount a source reports the person invested in a holding, read from the same Holding observation as its valuation and kept in that observation's currency. It is never reconstructed from trades or converted to TWD. The holding's unrealized return excluding distributions is (valuation − cost) / cost from that one observation; a holding whose source reports no cost has neither, and both show as 「—」 (ADR 0175).
+_Avoid_: Cost basis reconstructed from trades, average cost, provider-reported return rate
+
 **Passbook movement**:
 An Intermediary source's record of a change in Security quantity that carries no settlement cash, such as a TDCC e-Passbook buy or sell row. It moves quantity only and never creates a cash fact; the matching cash comes from the settlement account. An unfamiliar movement code rejects the Capture.
 _Avoid_: Investment transaction with estimated cash, quantity-times-price amount, raw movement text

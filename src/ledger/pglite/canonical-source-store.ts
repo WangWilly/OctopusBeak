@@ -573,7 +573,11 @@ function comparableOccurrencePayload(payloadJson: string, revisableFields: reado
   const canonical = canonicalOccurrencePayload(payloadJson);
   if (revisableFields.length === 0) return canonical;
   const parsed = JSON.parse(canonical) as Record<string, unknown>;
-  for (const field of revisableFields) delete parsed[field];
+  for (const field of revisableFields) {
+    const [list, member] = field.split("[].");
+    if (member === undefined) delete parsed[field];
+    else for (const element of Array.isArray(parsed[list!]) ? parsed[list!] as Record<string, unknown>[] : []) delete element[member];
+  }
   return canonicalJson(parsed);
 }
 

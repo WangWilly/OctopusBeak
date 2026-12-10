@@ -332,4 +332,6 @@ export type AssetPositionDto = {
   } | null;
   valueAvailability?: "available" | "awaiting";
   currency: string;
+  /** Provider-reported cost from the same observation as the value, in its own currency; null when absent. */
+  cost: CurrencyAmountDto | null;
 };
