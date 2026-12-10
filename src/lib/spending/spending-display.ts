@@ -211,8 +211,9 @@ export function purchaseTimeText(occurrence: PurchaseRecord["occurrence"]): stri
   return time ? `${fullDateText(occurrence.value)} ${time}` : fullDateText(occurrence.value);
 }
 
-/** 10月5日 週一 / Mon, Oct 5 */
-export function dayHeadingText(date: string, locale: string): string {
+/** 10月5日 週一 / Mon, Oct 5; given the current year, a day of another year reads as longDateText. */
+export function dayHeadingText(date: string, locale: string, currentYear?: string): string {
+  if (currentYear !== undefined && date.slice(0, 4) !== currentYear) return longDateText(date, locale);
   return new Intl.DateTimeFormat(locale, { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" })
     .format(new Date(`${date.slice(0, 10)}T00:00:00Z`));
 }
