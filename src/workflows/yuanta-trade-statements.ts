@@ -1480,9 +1480,28 @@ function holdingAmount(value: string, field: string): ExactAmount {
   return magnitude(decimal);
 }
 
-/** Until a live sync shows whether Yuanta signs a trade's quantity or cash by its direction (#616), a trade keeps the magnitude it always had. */
-function tradeAmount(value: string, field: string): ExactAmount {
-  return magnitude(exactDecimal(value, `trade ${field}`));
+type TradeAmountField = "quantity" | "cash";
+
+/** Whether an action takes units out of the position. */
+const REDUCES_POSITION: Readonly<Record<InvestmentTransactionAction, boolean>> = {
+  buy: false,
+  sell: true,
+  corporate_action_in: false,
+  corporate_action_out: true,
+  dividend: false,
+};
+
+/** A minus agrees with an action when it repeats the direction the action already gives (ADR 0176). */
+const MINUS_AGREES: Readonly<Record<TradeAmountField, (action: InvestmentTransactionAction) => boolean>> = {
+  cash: (action) => investmentTransactionDirection(action) === "outflow",
+  quantity: (action) => REDUCES_POSITION[action],
+};
+
+function tradeAmount(value: string, field: TradeAmountField, action: InvestmentTransactionAction): ExactAmount {
+  const decimal = exactDecimal(value, `trade ${field}`);
+  if (decimal.units < 0n && !MINUS_AGREES[field](action))
+    throw new Error(`Yuanta Trade trade ${field} is negative for a ${action.replaceAll("_", " ")}.`);
+  return magnitude(decimal);
 }
 
 function sourceDate(value: string): string {
@@ -1503,7 +1522,9 @@ export function mapYuantaTradeCanonicalInvestmentRow(
   const originalCurrency = (
     row.currency || row.settlement_currency || "TWD"
   ).trim();
-  const amount = rowKind === "holding" ? holdingAmount : tradeAmount;
+  const quantityOf = (value: string) => rowKind === "holding"
+    ? holdingAmount(value, "quantity")
+    : tradeAmount(value, "quantity", explicitAction(row.action ?? ""));
 
   return {
     sourceRecordKey: rowKind === "holding"
@@ -1541,15 +1562,15 @@ export function mapYuantaTradeCanonicalInvestmentRow(
     ticker: row.product_code?.trim() || undefined,
     currency: originalCurrency,
     effectiveOn: sourceDate(row.as_of_date || row.trade_date || ""),
-    quantity: row.quantity ? amount(row.quantity, "quantity") : undefined,
+    quantity: row.quantity ? quantityOf(row.quantity) : undefined,
     description: row.description?.trim() || undefined,
     valuation: originalValue
-      ? { ...amount(originalValue, "original value"), currency: originalCurrency }
+      ? { ...holdingAmount(originalValue, "original value"), currency: originalCurrency }
       : twdValue
-        ? { ...amount(twdValue, "TWD value"), currency: "TWD" }
+        ? { ...holdingAmount(twdValue, "TWD value"), currency: "TWD" }
         : undefined,
     ...(originalValue && row.cost_original
-      ? { cost: { ...amount(row.cost_original, "cost"), currency: originalCurrency } }
+      ? { cost: { ...holdingAmount(row.cost_original, "cost"), currency: originalCurrency } }
       : {}),
   };
 }
@@ -1693,12 +1714,12 @@ export function buildYuantaTradeCanonicalCaptures(
     const transactions = accountTrades.map((row, index) => {
       if (!history.requestedTradeTypes.includes(row.trade_type ?? ""))
         throw new Error("Yuanta Trade row belongs to an unqueried report scope.");
+      const action = explicitAction(row.action ?? "");
       const mapped = mapRow(row, "transaction", index);
       const cashEffect = {
-        ...tradeAmount(row.settlement_amount || row.gross_amount || "", "cash amount"),
+        ...tradeAmount(row.settlement_amount || row.gross_amount || "", "cash", action),
         currency: (row.settlement_currency || row.currency || "TWD").trim(),
       };
-      const action = explicitAction(row.action ?? "");
       return {
         ...mapped,
         action,
