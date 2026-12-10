@@ -1,7 +1,8 @@
 /**
- * Prints the holding grid column titles the latest Yuanta Trade sync recorded
- * (its `source-structure-recorded` run event), so a live page's cost columns
- * can be confirmed before they are mapped (ADR 0175).
+ * Prints the holding grid columns the latest Yuanta Trade sync recorded (its
+ * `source-structure-recorded` run event): those the parser matched beside
+ * every column the grid declares, so a live page's cost columns can be
+ * confirmed before they are mapped (ADR 0175).
  *
  *   npm run yuanta-trade:grid-columns -- [dataDir]
  *
@@ -44,12 +45,19 @@ function latestStructure(rows) {
   return undefined;
 }
 
+const columnLine = ({ field, title, group }, index) =>
+  `    ${index + 1}. ${group ? `${group} / ` : ""}${title ?? "(no title)"} [${field ?? "no field"}]`;
+
 function format({ taskId, startedAt, event }) {
   return [
     `Yuanta Trade run of ${taskId}, started ${startedAt}, recorded ${event.occurredAt}.`,
     ...event.sourceStructure.grids.flatMap((grid) => [
-      `${grid.reportType} (${grid.gridId}), ${grid.columns.length} columns:`,
-      ...grid.columns.map((title, index) => `  ${index + 1}. ${title}`),
+      `${grid.reportType} (${grid.gridId}): the parser matched ${grid.columns.length} columns; `
+        + `the column block declares ${grid.declaredColumns.length} column objects and ${grid.fieldDeclarations} fields.`,
+      "  Parser columns:",
+      ...grid.columns.map((column, index) => columnLine({ ...column, group: null }, index)),
+      "  Declared columns:",
+      ...grid.declaredColumns.map(columnLine),
     ]),
   ].join("\n");
 }

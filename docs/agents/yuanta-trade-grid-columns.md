@@ -1,6 +1,6 @@
 # Reading Yuanta Trade's holding grid columns
 
-Yuanta Trade's holding parser reads cost and return columns by title, but no live page has confirmed those titles or their currency. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) keeps Yuanta Trade without cost until one does. Each Yuanta Trade sync now records the column titles of every holding grid it reads. This guide shows how to print them.
+Yuanta Trade's holding parser reads cost and return columns by title, but no live page has confirmed those titles or their currency. [ADR 0175](../adr/0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md) keeps Yuanta Trade without cost until one does. Each Yuanta Trade sync now records the columns of every holding grid it reads, both those the parser matched and every column the grid declares. This guide shows how to print them.
 
 ## What a sync records
 
@@ -10,12 +10,29 @@ When the last requested holding report has been read, the workflow emits one `so
 {
   "source": "yuanta-trade",
   "grids": [
-    { "reportType": "Stock", "gridId": "gridStock", "columns": ["股票代號", "成本價格", "買入成本"] }
+    {
+      "reportType": "Oversea",
+      "gridId": "gridOversea",
+      "columns": [{ "field": "Code", "title": "商品代號" }],
+      "declaredColumns": [
+        { "field": "Code", "title": "商品代號", "group": null },
+        { "field": "CostAmt", "title": "投資成本", "group": null },
+        { "field": null, "title": "未實現損益", "group": null },
+        { "field": "PnlOrig", "title": "原幣", "group": "未實現損益" }
+      ],
+      "fieldDeclarations": 3
+    }
   ]
 }
 ```
 
-`columns` lists the titles in page order, exactly as the parser matches them. The event never holds a cell value, a row count, an account number, or an amount. Each run of four or more digits in a title becomes `####`, and each title is capped at 48 characters. The host and the store refuse a `sourceStructure` that breaks these rules. The event is stored with the run's other events in `automation_task_runs.record_json` and is kept for 30 days, like every run event. The App does not show it.
+- `columns` lists the field id and title of each column the parser matched, in page order. The parser reads only `field: '…', title: '…'` written in that order with single quotes.
+- `declaredColumns` lists every column object in the grid's `columns: [...]` block, whatever its property order or quoting. A group header has no field, and each column under it names the group titles in `group`.
+- `fieldDeclarations` counts the `field:` properties in that block.
+
+When `columns` is shorter than the declared columns that have a field, the parser misses a column. So a missing cost column can be told apart from a cost column the parser cannot read.
+
+The event never holds a cell value, a row count, an account number, or an amount. Titles and field ids are masked by the [ADR 0081](../adr/0081-error-reports-sent-by-hand.md) rule for Error report notes. Full-width digits and separators are folded first, and six or more digits, however split by spaces, dashes, dots or slashes, become `[已遮蔽]`. Comma-grouped numbers such as `1,234,567` and any run of four digits are masked the same way. Each text is capped at 48 characters, and the whole record at 256 KiB by leaving out its last grids. The host and the store refuse a `sourceStructure` that breaks these rules. The event is stored with the run's other events in `automation_task_runs.record_json` and is kept for 30 days, like every run event. The App does not show it.
 
 ## Print the latest columns
 
@@ -30,14 +47,18 @@ When the last requested holding report has been read, the workflow emits one `so
 
    Without `dataDir`, the script reads `data/pglite` under `OCTOPUSBEAK_USER_DATA`, or under `~/Library/Application Support/OctopusBeak`. Pass `dataDir` to read another PGlite folder, such as a copy of the store.
 
-The script copies the folder to a temporary folder, reads the copy, and removes it. It prints the newest recorded event, one grid at a time:
+The script copies the folder to a temporary folder, reads the copy, and removes it. It prints the newest recorded event, one grid at a time, with each column's field id in brackets:
 
 ```text
 Yuanta Trade run of yuanta-trade, started 2026-12-08T00:00:00.000Z, recorded 2026-12-08T00:00:00.000Z.
-Stock (gridStock), 3 columns:
-  1. 股票代號
-  2. 成本價格
-  3. 買入成本
+Oversea (gridOversea): the parser matched 1 columns; the column block declares 4 column objects and 3 fields.
+  Parser columns:
+    1. 商品代號 [Code]
+  Declared columns:
+    1. 商品代號 [Code]
+    2. 投資成本 [CostAmt]
+    3. 未實現損益 [no field]
+    4. 未實現損益 / 原幣 [PnlOrig]
 ```
 
 It exits with 2 when no Yuanta Trade run has recorded its columns, and with 1 when the folder is not a PGlite store or is held by a running App.
