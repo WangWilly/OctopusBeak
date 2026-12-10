@@ -575,6 +575,18 @@ _Avoid_: Confirmed duplicate, canonical identity conflict, automatic exclusion
 One row of purchase-basis spending, identified by its purchase id: a linked invoice/payment pair (`link:`), an invoice-only purchase (`invoice:`), a bank-only purchase (`transaction:`), or a counted refund (`refund:`). It carries its counted amount, its occurrence date, its Purchase category, and its source views. The Purchase report builds every record under one set of rules (ADR 0076): a linked record never carries pending candidates, a record with a transaction names its payment source, and only an active refund with an amount and an occurrence, of a transaction Direct source precedence does not cover, counts and replaces its transaction's bank-only record.
 _Avoid_: Spending row, transaction record, purchase line
 
+**Purchase search**:
+A text query over Purchase records, scoped to the shown month unless the person widens it to all months. The query splits on spaces into words. A record matches when each word appears in its invoice seller name or bank description, or equals its counted amount, or when the words left over all appear in one of its invoice items. Comparison ignores letter case and full-width versus half-width forms. A search never changes a record's amount, category, or inclusion.
+_Avoid_: Item search, invoice search, activity search
+
+**Matched item**:
+An invoice item of a record found by Purchase search that holds every search word the record's seller name, bank description, and counted amount did not; when those cover every word, any of its items holding one of the words. It is shown under its record with the quantity, unit price, and amount the invoice reports, without inferring one from the others, and never adds a record to Spending or removes one from it.
+_Avoid_: Search hit, line match, item result
+
+**Purchase search summary**:
+The totals above Purchase search results, covering everything the list covers (the same month or day, category, and words), not only the loaded page. It always gives the number of matching purchases, manual expenses included, and their counted amount per currency, with the possible-duplicate caveat when it applies. When the search has Matched items it also gives how many purchases hold one, their item amounts summed as the invoices list them (a matched discount line subtracts; a discount line without the search words is left out, and the summary says so), their quantities summed only when every matched item with a positive amount has a whole quantity, and the most recent, lowest, and highest unit price above zero. Summed item amounts are what invoices list and never stand in for the counted amount.
+_Avoid_: Item total as spending, search total, price history
+
 **Pairing decision**:
 One confirm, deny, or revoke of an invoice/payment pair, applied in one write transaction together with the change it makes to purchase-basis spending: the pair's Purchase records before and after the write, and the summary delta between them. A denial changes no record's amount, date, or category, so its delta is empty.
 _Avoid_: Report patch, targeted patch, summary-line rebuild
