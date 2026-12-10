@@ -19,7 +19,16 @@
     createPurchaseSpendingSession,
     type PurchaseSpendingFeedback,
     type PurchaseSpendingReport,
+    type SpendingSearchScope,
   } from "../purchase-spending-session.ts";
+  import {
+    highlightRuns,
+    manualPurchasesShown,
+    matchedItemLines,
+    parsePurchaseSearch,
+    searchSummaryWithManual,
+    unitPriceRange,
+  } from "../purchase-search-view.ts";
   import {
     createDesktopSpendingReviewTransport,
     createSpendingReviewStore,
@@ -44,6 +53,7 @@
     pairingAmountsDiffer,
     paymentLogo,
     paymentMethodText,
+    plainDecimalText,
     recordCategoryText,
     recordGroups,
     recordMerchant,
@@ -132,6 +142,7 @@
   $: months = $spendingState.months;
   $: selectedDay = $spendingState.selectedDay;
   $: recordFilter = $spendingState.recordFilter;
+  $: recordSearchSummary = $spendingState.recordSearchSummary;
   $: busyAction = $spendingState.busyAction;
   $: actionError = $spendingState.actionError;
   $: pageError = $spendingState.pageError;
@@ -205,7 +216,14 @@
   $: selectedPayment = pairingCandidates?.find((candidate) => candidate.transactionId === selectedPaymentId)
     ?? (validatedSelectedCandidate?.transactionId === selectedPaymentId ? validatedSelectedCandidate : null);
   $: visibleTotals = totalsForMonth(report, activeMonth);
-  $: detailsMonthRecords = report.records.filter((record) => record.occurrence.value.startsWith(`${activeMonth}-`));
+  $: allMonths = recordFilter.scope === "all";
+  $: listMonth = allMonths ? null : activeMonth;
+  $: search = parsePurchaseSearch(recordFilter.query);
+  $: manualShown = manualPurchasesShown(manualPurchases, { month: listMonth, day: selectedDay, group: recordFilter.group, search });
+  $: searchSummary = search && recordSearchSummary ? searchSummaryWithManual(recordSearchSummary, manualShown) : null;
+  // The box mirrors a search the session cleared, such as on a change of month, unless an edit waits to apply.
+  $: if (recordFilter.query === "" && searchTimer === null) searchText = "";
+  $: detailsMonthRecords = report.records.filter((record) => listMonth === null || record.occurrence.value.startsWith(`${listMonth}-`));
   $: detailsVisibleRecords = detailsMonthRecords
     .filter((record) => selectedDay === null || record.occurrence.value.startsWith(selectedDay))
     .slice()
@@ -248,7 +266,7 @@
     ? reading.caveat.kind === "may-include-duplicates"
     : report.totalStatus === "includes-pending-confirmation";
   $: filterActive = recordFilter.group !== null || recordFilter.query !== "";
-  $: liveRecords = visibleRecordsOf(report, activeMonth, selectedDay);
+  $: liveRecords = visibleRecordsOf(report, listMonth, selectedDay);
   $: detailShown = detailRecord ? currentRecordFor(liveRecords, detailRecord) : null;
   $: detailIndex = detailShown ? liveRecords.findIndex((record) => record.purchaseId === detailShown.purchaseId) : -1;
   $: detailPendingItem = detailShown ? pendingItemFor(detailShown) : null;
@@ -305,9 +323,9 @@
     return recordTotals(sourceReport.records.filter((record) => record.occurrence.value.startsWith(`${month}-`)));
   }
 
-  function visibleRecordsOf(sourceReport: PurchaseReport, month: string, day: string | null) {
+  function visibleRecordsOf(sourceReport: PurchaseReport, month: string | null, day: string | null) {
     return sourceReport.records
-      .filter((record) => record.occurrence.value.startsWith(`${month}-`) && (day === null || record.occurrence.value.startsWith(day)))
+      .filter((record) => (month === null || record.occurrence.value.startsWith(`${month}-`)) && (day === null || record.occurrence.value.startsWith(day)))
       .slice()
       .sort((left, right) => right.occurrence.value.localeCompare(left.occurrence.value) || left.purchaseId.localeCompare(right.purchaseId));
   }
@@ -345,35 +363,35 @@
   }
 
   function followToday(date: string) {
-    const before = get(spendingState).activeMonth;
     spendingSession.setToday(date);
-    if (get(spendingState).activeMonth === before) return;
+  }
+
+  /** Apply what the box holds now rather than after the typing pause. */
+  function applySearch(scope: SpendingSearchScope = recordFilter.scope) {
     if (searchTimer !== null) clearTimeout(searchTimer);
     searchTimer = null;
-    searchText = "";
+    spendingSession.setRecordFilter({ ...recordFilter, query: searchText, scope });
   }
 
   function chooseMonth(month: string) {
-    searchText = "";
+    if (searchTimer !== null) applySearch();
     spendingSession.chooseMonth(month);
   }
 
   function chooseGroup(group: CategoryBreakdownKey | null) {
-    spendingSession.setRecordFilter({ group, query: recordFilter.query });
+    spendingSession.setRecordFilter({ ...recordFilter, group });
   }
 
   function searchRecords(value: string) {
     searchText = value;
     if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      searchTimer = null;
-      spendingSession.setRecordFilter({ group: recordFilter.group, query: searchText });
-    }, 250);
+    searchTimer = setTimeout(() => applySearch(), 250);
   }
 
   function clearRecordFilter() {
-    searchText = "";
-    spendingSession.setRecordFilter({ group: null, query: "" });
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    spendingSession.setRecordFilter({ group: null, query: "", scope: "month" });
   }
 
   function openPurchase(record: PurchaseRecord) {
@@ -760,7 +778,9 @@
         <div class="records-title">
           <div>
             <h2 id="spending-records-title">{$t.purchaseSpending.purchases}</h2>
-            <p>{$t.spendingReview.purchasesMeta(selectedDay ? dateText(selectedDay) : monthText(activeMonth, $locale), report.summary ? periodRecordCount : detailsVisibleRecords.length)}</p>
+            <p>{allMonths
+              ? $t.spendingReview.purchasesMeta($t.spendingReview.searchAllMonths, searchSummary?.count ?? detailsVisibleRecords.length)
+              : $t.spendingReview.purchasesMeta(selectedDay ? dateText(selectedDay) : monthText(activeMonth, $locale), report.summary ? periodRecordCount : detailsVisibleRecords.length)}</p>
           </div>
           {#if selectedDay}<button type="button" class="button secondary" onclick={() => spendingSession.chooseDay(null)}>{$t.purchaseSpending.showFullMonth}</button>{/if}
           {#if report.summary}
@@ -775,9 +795,36 @@
                 oninput={(event) => searchRecords(event.currentTarget.value)}
               />
             </label>
+            {#if searchText.trim() !== ""}
+              <div class="filters search-scope" role="group" aria-label={$t.spendingReview.searchScopeAria} data-search-scope>
+                <button type="button" class="filter-btn" aria-pressed={!allMonths} onclick={() => applySearch("month")}>{$t.spendingReview.searchThisMonth}</button>
+                <button type="button" class="filter-btn" aria-pressed={allMonths} data-search-all-months onclick={() => applySearch("all")}>{$t.spendingReview.searchAllMonths}</button>
+              </div>
+            {/if}
           {/if}
         </div>
-        {#if report.summary && breakdown.length > 0}
+        {#if searchSummary && searchSummary.count > 0}
+          <div class="search-summary" data-search-summary>
+            <p data-search-found>
+              {$t.spendingReview.searchFound(searchSummary.count)}
+              {#each searchSummary.counted as total, index (total.currency)}{#if index > 0}{" / "}{/if}<span class="money" data-sensitive>{amountText(total)}</span>{/each}{#if searchSummary.possibleDuplicate}<span class="search-caveat" data-search-pending>{$t.spendingReview.parenthetical.before}{$t.purchaseSpending.includesPending}{$t.spendingReview.parenthetical.after}</span>{/if}
+            </p>
+            {#if searchSummary.items}
+              {@const items = searchSummary.items}
+              <p data-search-items>
+                {$t.spendingReview.searchItemsFound(items.purchaseCount)}
+                {#if items.amount}{" · "}{$t.spendingReview.searchItemAmount} <span class="money" data-sensitive>{amountText(items.amount)}</span>{/if}
+                {#if items.quantity}{" · "}<span data-search-quantity>{$t.spendingReview.searchQuantity(plainDecimalText(items.quantity))}</span>{/if}
+                {#if items.unitPrice}
+                  {@const range = unitPriceRange(items.unitPrice)}
+                  {" · "}{$t.spendingReview.searchUnitPrice} <span class="money" data-sensitive>{amountText(items.unitPrice.latest)}</span>{#if range}{$t.spendingReview.parenthetical.before}<span class="money" data-sensitive>{amountText(range.lowest)}</span>–<span class="money" data-sensitive>{amountText(range.highest)}</span>{$t.spendingReview.parenthetical.after}{/if}
+                {/if}
+                {#if items.excludesSeparateDiscounts}{" · "}<span data-search-excludes-discounts>{$t.spendingReview.searchExcludesDiscounts}</span>{/if}
+              </p>
+            {/if}
+          </div>
+        {/if}
+        {#if report.summary && breakdown.length > 0 && !allMonths}
           <div class="filters category-filter" role="group" aria-label={$t.spendingReview.categoryFilterAria}>
             <button type="button" class="filter-btn" aria-pressed={recordFilter.group === null} onclick={() => chooseGroup(null)}>
               {$t.spendingReview.allCategories}<span class="chip-count num">{monthSummary?.recordCount ?? 0}</span>
@@ -794,12 +841,13 @@
         {#each detailsRecordGroups as group (group.date)}
           <section class="purchase-day-group" data-purchase-day={group.date}>
             <header class="purchase-day-heading">
-              <strong>{dayHeadingText(group.date, $locale)}</strong>
+              <strong>{dayHeadingText(group.date, $locale, allMonths ? today.slice(0, 4) : undefined)}</strong>
               <span>{$t.purchaseSpending.recordsCount(group.records.length)}</span>
               <div class="day-totals">{#each dayTotalsFor(reading, group.date, group.totals) as total (total.currency)}<span class="money" data-sensitive>{amountText(total)}</span>{/each}</div>
             </header>
             {#each group.records as record (record.purchaseId)}
               {@const groups = recordGroups(record)}
+              {@const matched = search ? matchedItemLines(record, search) : null}
               <button
                 type="button"
                 class="purchase-record"
@@ -815,6 +863,18 @@
                 <span class="record-texts">
                   <strong>{recordLabel(record)}</strong>
                   <span>{recordCategoryText($t, record)} · <span class="payment">{#if paymentLogo(record)}<InstitutionLogo institution={paymentLogo(record)} size={14} />{/if}{paymentMethodText($t, record)}</span>{#if occurrenceBasisLabel(record)}{" · "}<span class="fallback-date" data-date-basis="posting-date-fallback">{occurrenceBasisLabel(record)}</span>{/if}</span>
+                  {#if search && matched && matched.lines.length > 0}
+                    <span class="matched-items" data-matched-items>
+                      {#each matched.lines as item (item.itemId)}
+                        <span class="matched-item" data-matched-item>
+                          <span class="matched-name">{#each highlightRuns(item.name ?? "", search) as run, index (index)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</span>
+                          {#if item.quantity && item.unitPrice}{" · "}{plainDecimalText(item.quantity)} × <span class="money" data-sensitive>{amountText(item.unitPrice)}</span>{/if}
+                          {#if item.amount}{" · "}<span class="money" data-sensitive>{amountText(item.amount)}</span>{/if}
+                        </span>
+                      {/each}
+                      {#if matched.more > 0}<span class="matched-item matched-more" data-matched-more>{$t.spendingReview.matchedItemsMore(matched.more)}</span>{/if}
+                    </span>
+                  {/if}
                 </span>
                 {#if record.basis === "linked"}
                   <span class="status-tag merged" data-status="merged"><Link size={12} strokeWidth={2.2} aria-hidden="true" />{$t.spendingReview.statusMerged}</span>
@@ -861,7 +921,7 @@
           </button>
         </div>
       {/if}
-      <ManualSpendingList purchases={manualPurchases} month={activeMonth} day={selectedDay} group={recordFilter.group} query={recordFilter.query} />
+      <ManualSpendingList purchases={manualShown} />
     </section>
     </div>
 
@@ -1062,6 +1122,15 @@
   .record-search:focus-within { border-color: var(--fg); box-shadow: 0 0 0 3px var(--surface-soft); }
   .record-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; }
   .record-search input::placeholder { color: var(--muted); }
+  .records-title > .search-scope { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-soft); }
+  .search-scope .filter-btn { font-weight: 560; }
+  .search-scope .filter-btn[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 0.08); }
+  .search-summary { display: grid; gap: 2px; }
+  .search-summary p { margin: 0; font-size: 13px; line-height: 1.5; }
+  .search-summary [data-search-found] { font-weight: 650; }
+  .search-summary [data-search-items] { color: var(--muted); font-size: 12px; }
+  .search-summary .money { white-space: nowrap; }
+  .search-caveat { color: var(--warn); font-weight: 560; }
   .category-filter { display: flex; flex-wrap: wrap; justify-self: start; gap: 2px; padding: 4px; border-radius: 12px; background: var(--surface-soft); }
   .category-filter .filter-btn { gap: 6px; font-weight: 560; }
   .category-filter .filter-btn[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 0.08); }
@@ -1080,6 +1149,10 @@
   .record-texts { display: grid; flex: 1; gap: 2px; min-width: 0; }
   .record-texts strong { overflow: hidden; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
   .record-texts > span { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .record-texts > .matched-items { display: grid; gap: 1px; margin-top: 3px; overflow: visible; white-space: normal; }
+  .matched-item { display: block; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .matched-name { color: var(--fg); }
+  .matched-item mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent); font-weight: 650; }
   /* The paying Institution's logo leads its name, as in the classify inbox. */
   .payment :global(.institution-logo) { margin-right: 4px; vertical-align: -2px; }
   /* A note on where the date came from, not a warning: it stays in the line's muted voice. */

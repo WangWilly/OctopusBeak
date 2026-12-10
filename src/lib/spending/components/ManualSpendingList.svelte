@@ -2,26 +2,14 @@
   import { locale, t } from "$lib/i18n/i18n.ts";
   import ManualMarker from "$lib/manual-assets/ManualMarker.svelte";
   import { exactFromManualAmount } from "$lib/manual-assets/manual-assets.ts";
-  import { spendingCategoryGroup } from "$lib/spending/category-groups.ts";
   import type { ManualSpendingPurchase } from "$lib/spending/manual-spending.ts";
-  import type { CategoryBreakdownKey } from "$lib/spending/spending-insights.ts";
   import { moneyText } from "./money-text.ts";
 
+  /** The manual purchases the record list shows; the page picks them by its month, day, group, and search. */
   export let purchases: readonly ManualSpendingPurchase[] = [];
-  export let month: string;
-  export let day: string | null = null;
-  export let group: CategoryBreakdownKey | null = null;
-  export let query = "";
-
-  $: needle = query.trim().toLowerCase();
-  $: shown = purchases.filter((purchase) =>
-    purchase.occurredOn.startsWith(`${month}-`)
-    && (day === null || purchase.occurredOn === day)
-    && (group === null || (purchase.personalCategory === null ? group === "unclassified" : spendingCategoryGroup(purchase.personalCategory) === group))
-    && (needle === "" || `${purchase.accountName} ${purchase.note ?? ""}`.toLowerCase().includes(needle)));
 </script>
 
-{#if shown.length > 0}
+{#if purchases.length > 0}
   <section class="manual-spending" aria-labelledby="manual-spending-title" data-manual-spending>
     <div class="head">
       <h3 id="manual-spending-title">{$t.manualAssets.spendingTitle}</h3>
@@ -29,7 +17,7 @@
     </div>
     <p class="note">{$t.manualAssets.spendingNote}</p>
     <ul>
-      {#each shown as purchase (purchase.transactionId)}
+      {#each purchases as purchase (purchase.transactionId)}
         <li data-manual-purchase={purchase.personalCategory ?? "unclassified"}>
           <span class="date num">{purchase.occurredOn}</span>
           <span class="what">

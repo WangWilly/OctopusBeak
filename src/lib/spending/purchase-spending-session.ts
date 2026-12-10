@@ -23,6 +23,7 @@ import {
   spendingMonths,
 } from "./model.ts";
 import { createSpendingPageReader } from "./page-reader.ts";
+import type { PurchaseSearchSummary } from "../../ledger/canonical/purchase-search.ts";
 
 export type PurchaseSpendingReport = SpendingPurchaseReportView & Readonly<{
   summary?: SpendingPurchaseReportSummaryDto;
@@ -86,13 +87,27 @@ export type SpendingPageActionOutcome =
   | Readonly<{ status: "refused" }>
   | Readonly<{ status: "failed"; message: string }>;
 
-/** The 購買明細 filter: a display group (or Unclassified) and a merchant-or-amount search. */
+/** Where a record search looks: the shown month, or every month. */
+export type SpendingSearchScope = "month" | "all";
+
+/**
+ * The 購買明細 filter: a display group (or Unclassified) and a Purchase
+ * search. Every month applies only while the search has words, and lists
+ * no group: recordFilter() keeps every filter to those rules.
+ */
 export type SpendingRecordFilter = Readonly<{
   group: CategoryBreakdownKey | null;
   query: string;
+  scope: SpendingSearchScope;
 }>;
 
-const noRecordFilter: SpendingRecordFilter = Object.freeze({ group: null, query: "" });
+const noRecordFilter: SpendingRecordFilter = Object.freeze({ group: null, query: "", scope: "month" });
+
+function recordFilter(filter: SpendingRecordFilter): SpendingRecordFilter {
+  const query = filter.query.trim();
+  const scope = query === "" ? "month" : filter.scope;
+  return Object.freeze({ group: scope === "all" ? null : filter.group, query, scope });
+}
 
 export type PurchaseSpendingSnapshot = Readonly<{
   report: PurchaseSpendingReport;
@@ -105,6 +120,8 @@ export type PurchaseSpendingSnapshot = Readonly<{
   months: readonly string[];
   selectedDay: string | null;
   recordFilter: SpendingRecordFilter;
+  /** The summary of everything the search lists, from its first page; null without a search. */
+  recordSearchSummary: PurchaseSearchSummary | null;
   busyAction: string | null;
   actionError: PurchaseSpendingFeedback | null;
   pageError: string;
@@ -143,6 +160,7 @@ export interface PurchaseSpendingSession {
   chooseMonth(month: string): void;
   /** Moves the default month forward when the date crosses into a new month. */
   setToday(today: string): void;
+  /** A day of the shown month; it brings an every-month search back to the month. */
   chooseDay(day: string | null): void;
   setRecordFilter(filter: SpendingRecordFilter): void;
   selectPayment(transactionId: string): void;
@@ -231,7 +249,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
   private recordRefreshTimer: PurchaseSpendingTimer | null = null;
   private pendingRecordRefresh: Readonly<{
     knowledgeAt: number;
-    month: string;
+    month: string | null;
     day: string | null;
     key: string;
     requestToken: number;
@@ -258,6 +276,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       selectedMonth: null,
       selectedDay: null,
       recordFilter: noRecordFilter,
+      recordSearchSummary: null,
       busyAction: null,
       actionError: null,
       pageError: "",
@@ -356,9 +375,14 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     }
   }
 
+  /** The filter a change of month keeps: an every-month search lists the same records whatever month shows. */
+  private filterAcrossMonths() {
+    return this.value.recordFilter.scope === "all" ? this.value.recordFilter : noRecordFilter;
+  }
+
   chooseMonth(month: string) {
     if (this.disposed) return;
-    this.publish({ selectedMonth: month, selectedDay: null, recordFilter: noRecordFilter });
+    this.publish({ selectedMonth: month, selectedDay: null, recordFilter: this.filterAcrossMonths() });
     this.ensureMonthData();
   }
 
@@ -371,35 +395,40 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       this.publish({});
       return;
     }
-    this.publish({ selectedDay: null, recordFilter: noRecordFilter });
+    this.publish({ selectedDay: null, recordFilter: this.filterAcrossMonths() });
     this.ensureMonthData();
   }
 
   chooseDay(day: string | null) {
     if (this.disposed) return;
-    this.publish({ selectedDay: day });
+    const filter = this.value.recordFilter;
+    this.publish({ selectedDay: day, ...(day !== null && filter.scope === "all" ? { recordFilter: recordFilter({ ...filter, scope: "month" }) } : {}) });
     this.ensureMonthData();
   }
 
   setRecordFilter(filter: SpendingRecordFilter) {
     if (this.disposed) return;
-    const next = Object.freeze({ group: filter.group, query: filter.query.trim() });
-    if (next.group === this.value.recordFilter.group && next.query === this.value.recordFilter.query) return;
-    this.publish({ recordFilter: next });
+    const next = recordFilter(filter);
+    const current = this.value.recordFilter;
+    if (next.group === current.group && next.query === current.query && next.scope === current.scope) return;
+    this.publish({ recordFilter: next, ...(next.scope === "all" ? { selectedDay: null } : {}) });
     this.ensureMonthData();
   }
 
-  private recordFilterKey() {
+  /** What the record list shows: the shown month and day, or every month; its key names the page it needs. */
+  private recordView(): Readonly<{ month: string | null; day: string | null; key: string }> {
     const filter = this.value.recordFilter;
-    return `${filter.group ?? ""}\u0000${filter.query}`;
+    const month = filter.scope === "all" ? null : this.value.activeMonth;
+    const day = month !== null && this.value.selectedDay?.startsWith(`${month}-`) ? this.value.selectedDay : null;
+    return { month, day, key: `${month ?? "all"}:${day ?? ""}:${filter.group ?? ""}\u0000${filter.query}` };
   }
 
-  private recordPageRequest(knowledgeAt: number, month: string, day: string | null, cursor: string | null = null) {
+  private recordPageRequest(knowledgeAt: number, month: string | null, day: string | null, cursor: string | null = null) {
     const filter = this.value.recordFilter;
     return {
       knowledgeAt,
       month,
-      day: day && day.startsWith(`${month}-`) ? day : null,
+      day: month !== null && day?.startsWith(`${month}-`) ? day : null,
       ...(cursor ? { cursor } : {}),
       limit: 50,
       ...(filter.group === null ? {} : {
@@ -442,6 +471,23 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     return Promise.resolve();
   }
 
+  /**
+   * Point the month panel's pending pairs at the shown month. An every-month
+   * list does not reload when the month changes, so the panel follows here.
+   */
+  private followCandidateMonth(knowledgeAt: number) {
+    const month = this.value.activeMonth;
+    const key = `${knowledgeAt}:${month}`;
+    if (this.candidatePageMonthKey === key) return;
+    void this.cancelPendingCandidatePage();
+    this.candidatePageMonthKey = key;
+    this.candidatePageItems = [];
+    this.candidatePageNextOffset = null;
+    this.publish({ monthCandidateCount: null, candidateItems: [] });
+    this.publishMonthPageRecords();
+    this.scheduleCandidatePageLoad(knowledgeAt, month, key);
+  }
+
   private resetMonthPageState(retainSnapshot = false) {
     this.cancelPendingRecordRefresh();
     this.monthDataRequestToken += 1;
@@ -459,7 +505,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       recordPageLoading: false,
       hasMoreRecords: false,
       monthCandidateCount: null,
-      ...(retainSnapshot ? {} : { candidateItems: [] }),
+      ...(retainSnapshot ? {} : { candidateItems: [], recordSearchSummary: null }),
       pageError: "",
     });
   }
@@ -467,19 +513,20 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
   private ensureMonthData() {
     if (!this.started || this.disposed) return;
     const report = this.pendingReport ?? this.value.report;
-    const month = this.value.activeMonth;
     if (!report.summary) return;
-    const day = this.value.selectedDay;
-    const key = `${report.knowledgeAt}:${month}:${day ?? ""}:${this.recordFilterKey()}`;
+    const view = this.recordView();
+    const key = `${report.knowledgeAt}:${view.key}`;
     if (key !== this.requestedMonthDataKey && key !== this.loadedMonthDataKey)
-      void this.loadMonthData(report.knowledgeAt, month, key, day);
+      void this.loadMonthData(report.knowledgeAt, view.month, key, view.day);
+    else if (key === this.loadedMonthDataKey) this.followCandidateMonth(report.knowledgeAt);
   }
 
-  private async loadMonthData(knowledgeAt: number, month: string, key: string, day: string | null) {
+  private async loadMonthData(knowledgeAt: number, month: string | null, key: string, day: string | null) {
     if (this.requestedMonthDataKey === key || this.loadedMonthDataKey === key || this.disposed) return;
     this.requestedMonthDataKey = key;
     const requestToken = ++this.monthDataRequestToken;
-    const candidateKeyForMonth = `${knowledgeAt}:${month}`;
+    const candidateMonth = this.value.activeMonth;
+    const candidateKeyForMonth = `${knowledgeAt}:${candidateMonth}`;
     const replaceCandidates = this.candidatePageMonthKey !== candidateKeyForMonth;
     if (replaceCandidates) {
       await this.cancelPendingCandidatePage();
@@ -491,7 +538,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     this.publish({ recordPageLoading: true, pageError: "" });
     try {
       const page = await this.reader.read(knowledgeAt, () => this.options.transport.loadRecordPage(this.recordPageRequest(knowledgeAt, month, day)));
-      if (!page || !this.isCurrentMonthRequest(requestToken) || this.value.activeMonth !== month) return;
+      if (!page || !this.isCurrentMonthRequest(requestToken) || this.recordView().month !== month) return;
       let report = this.value.report;
       let pendingReport = this.pendingReport;
       if (pendingReport) {
@@ -511,10 +558,12 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
         report,
         isUpdating: pendingReport !== null,
         hasMoreRecords: page.nextCursor !== null,
+        recordSearchSummary: page.summary ?? null,
       });
       this.loadedMonthDataKey = key;
       this.publishMonthPageRecords();
-      this.scheduleCandidatePageLoad(knowledgeAt, month, candidateKeyForMonth);
+      this.scheduleCandidatePageLoad(knowledgeAt, candidateMonth, candidateKeyForMonth);
+      this.followCandidateMonth(knowledgeAt);
       this.syncPairingForCurrentVersion();
     } catch (error) {
       if (this.isCurrentMonthRequest(requestToken)) this.publish({ pageError: errorMessage(error) });
@@ -575,11 +624,13 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
   private publishMonthPageRecords() {
     const currentReport = this.value.report;
     if (!currentReport.summary) return;
-    const byId = new Map<string, PurchaseRecord>();
-    for (const record of [...this.recordPageRecords, ...this.candidatePageItems.flatMap((item) => [item.invoiceRecord, item.paymentRecord].filter((value): value is PurchaseRecord => value !== null))]) {
+    const byId = new Map<string, PurchaseRecord>(this.recordPageRecords.map((record) => [record.purchaseId, record]));
+    // A pending pair's records join an unfiltered month; a filtered list only marks the ones it already shows.
+    const filtered = this.value.recordFilter.group !== null || this.value.recordFilter.query !== "";
+    for (const record of this.candidatePageItems.flatMap((item) => [item.invoiceRecord, item.paymentRecord].filter((value): value is PurchaseRecord => value !== null))) {
       const prior = byId.get(record.purchaseId);
       if (!prior) {
-        byId.set(record.purchaseId, record);
+        if (!filtered) byId.set(record.purchaseId, record);
         continue;
       }
       byId.set(record.purchaseId, Object.freeze({
@@ -610,21 +661,20 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
 
   async loadMoreRecords() {
     const cursor = this.recordPageNextCursor;
-    const month = this.value.activeMonth;
+    const { month, day } = this.recordView();
     if (!cursor || !this.value.report.summary || this.value.recordPageLoading || this.disposed) return;
     const knowledgeAt = this.value.report.knowledgeAt;
-    const day = this.value.selectedDay;
     const requestToken = this.monthDataRequestToken;
     this.publish({ recordPageLoading: true });
     try {
       const page = await this.reader.read(knowledgeAt, () => this.options.transport.loadRecordPage(this.recordPageRequest(knowledgeAt, month, day, cursor)));
-      if (!page || !this.isCurrentMonthRequest(requestToken) || this.value.report.knowledgeAt !== knowledgeAt || this.value.activeMonth !== month) return;
+      if (!page || !this.isCurrentMonthRequest(requestToken) || this.value.report.knowledgeAt !== knowledgeAt || this.recordView().month !== month) return;
       this.recordPageRecords = this.recordPageRecords.concat(page.records);
       this.recordPageNextCursor = page.nextCursor;
       this.publish({ hasMoreRecords: page.nextCursor !== null });
       this.publishMonthPageRecords();
     } catch (error) {
-      if (this.isCurrentMonthRequest(requestToken) && this.value.report.knowledgeAt === knowledgeAt && this.value.activeMonth === month)
+      if (this.isCurrentMonthRequest(requestToken) && this.value.report.knowledgeAt === knowledgeAt && this.recordView().month === month)
         this.publish({ pageError: errorMessage(error) });
     } finally {
       if (this.isCurrentMonthRequest(requestToken)) this.publish({ recordPageLoading: false });
@@ -642,8 +692,8 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     const reconciliation = reconcileSpendingPageActionSummary(report.summary, report.knowledgeAt, result);
     if (reconciliation.state === "newer-live-version") return;
     const liveAlreadyPublishedAction = reconciliation.state === "already-current";
-    const month = this.value.activeMonth;
-    const day = this.value.selectedDay?.startsWith(`${month}-`) ? this.value.selectedDay : null;
+    const view = this.recordView();
+    const { month, day } = view;
     const summary = reconciliation.summary;
     const unfiltered = this.value.recordFilter.group === null && this.value.recordFilter.query === "";
     const matchesView = (record: PurchaseRecord) => unfiltered
@@ -661,14 +711,14 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       records: nextRecords,
       candidates: Object.freeze([]),
     }) as PurchaseSpendingReport;
-    const monthKey = month ? `${result.knowledgeAt}:${month}:${day ?? ""}:${this.recordFilterKey()}` : "";
+    const monthKey = `${result.knowledgeAt}:${view.key}`;
     const currentPageRequestPending = liveAlreadyPublishedAction
       && this.requestedMonthDataKey === monthKey
       && this.loadedMonthDataKey !== monthKey;
     if (!liveAlreadyPublishedAction) this.monthDataRequestToken += 1;
     const requestToken = this.monthDataRequestToken;
     void this.cancelPendingCandidatePage();
-    this.candidatePageMonthKey = month ? `${result.knowledgeAt}:${month}` : "";
+    this.candidatePageMonthKey = `${result.knowledgeAt}:${this.value.activeMonth}`;
     this.candidatePageItems = [];
     this.candidatePageNextOffset = null;
     this.recordPageRecords = nextRecords;
@@ -678,7 +728,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       monthCandidateCount: null,
       candidateItems: [],
       hasMoreRecords: false,
-      ...(liveAlreadyPublishedAction ? {} : { recordPageLoading: Boolean(month) }),
+      ...(liveAlreadyPublishedAction ? {} : { recordPageLoading: true }),
       pageError: "",
       isUpdating: false,
       report: nextReport,
@@ -692,17 +742,17 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     }
     this.reader.observe(result.knowledgeAt);
     this.prewarmPairingCandidates(result.knowledgeAt);
-    if (month && liveAlreadyPublishedAction && !currentPageRequestPending) {
+    if (liveAlreadyPublishedAction && !currentPageRequestPending) {
       this.publish({ recordPageLoading: true });
       this.scheduleRecordRefreshAfterAction(result.knowledgeAt, month, day, monthKey, requestToken);
-    } else if (month && !liveAlreadyPublishedAction) {
+    } else if (!liveAlreadyPublishedAction) {
       this.scheduleRecordRefreshAfterAction(result.knowledgeAt, month, day, monthKey, requestToken);
     }
   }
 
   private scheduleRecordRefreshAfterAction(
     knowledgeAt: number,
-    month: string,
+    month: string | null,
     day: string | null,
     key: string,
     requestToken: number,
@@ -747,19 +797,19 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
     void this.refreshRecordsAfterAction(request.knowledgeAt, request.month, request.day, request.key, request.requestToken);
   }
 
-  private async refreshRecordsAfterAction(knowledgeAt: number, month: string, day: string | null, key: string, requestToken: number) {
+  private async refreshRecordsAfterAction(knowledgeAt: number, month: string | null, day: string | null, key: string, requestToken: number) {
     try {
       const page = await this.reader.read(knowledgeAt, () => this.options.transport.loadRecordPage(this.recordPageRequest(knowledgeAt, month, day)));
-      if (!page || !this.isCurrentMonthRequest(requestToken) || this.value.report.knowledgeAt !== knowledgeAt || this.value.activeMonth !== month) return;
+      if (!page || !this.isCurrentMonthRequest(requestToken) || this.value.report.knowledgeAt !== knowledgeAt || this.recordView().month !== month) return;
       this.recordPageRecords = page.records;
       this.recordPageNextCursor = page.nextCursor;
-      this.publish({ hasMoreRecords: page.nextCursor !== null });
+      this.publish({ hasMoreRecords: page.nextCursor !== null, recordSearchSummary: page.summary ?? null });
       this.loadedMonthDataKey = key;
       this.publishMonthPageRecords();
-      this.scheduleCandidatePageLoad(knowledgeAt, month, `${knowledgeAt}:${month}`);
+      this.scheduleCandidatePageLoad(knowledgeAt, this.value.activeMonth, `${knowledgeAt}:${this.value.activeMonth}`);
       this.syncPairingForCurrentVersion();
     } catch (error) {
-      if (this.isCurrentMonthRequest(requestToken) && this.value.report.knowledgeAt === knowledgeAt && this.value.activeMonth === month)
+      if (this.isCurrentMonthRequest(requestToken) && this.value.report.knowledgeAt === knowledgeAt && this.recordView().month === month)
         this.publish({ pageError: errorMessage(error) });
     } finally {
       if (this.isCurrentMonthRequest(requestToken)) this.publish({ recordPageLoading: false });

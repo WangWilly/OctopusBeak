@@ -21,6 +21,7 @@ export const BROWSER_CHECK_FILES = Object.freeze([
   "scripts/spending-page-recovery.check.mjs",
   "scripts/spending-pairing-browser.check.mjs",
   "scripts/spending-review-modals.check.mjs",
+  "scripts/spending-record-search.check.mjs",
   "scripts/spending-empty-state.check.mjs",
   "scripts/accounts-empty-state.check.mjs",
   "scripts/balance-chart-zoom.check.mjs",
