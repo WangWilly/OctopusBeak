@@ -47,7 +47,7 @@ A Yuanta Trade sync recorded the column titles and field ids of every holding gr
 **Each row confirms its own currency.** A title does not say which currency a figure is in, so each row is checked when it is captured. A holding carries its cost only when both of these hold:
 
 - The value the holding keeps is that original-currency value. A row without one is valued in TWD and has no cost.
-- The value minus the cost equals the grid's original-currency unrealized gain, 未實現損益 (原幣) or, in the Wealth grids, 未實現損益, within one unit of the finest decimal place the three figures show. When the most precise of them shows two decimals, that unit is 0.01. One unit allows for the page rounding each figure separately. A row whose rounding drifts further has no cost.
+- The value minus the cost equals the grid's original-currency unrealized gain, 未實現損益 (原幣) or, in the Wealth grids, 未實現損益, within 1.5 units of the coarsest decimal place the three figures show. The page rounds each figure to its own last shown place, so each can be off by half a unit of that place, and three of them by 1.5 units of the coarsest. When all three show two decimals, their difference is a whole number of hundredths, so 0.01 passes and 0.02 does not. When the cost shows whole units beside a value and gain in hundredths, up to 1.50 passes. The App compares exact decimals, never floating-point numbers.
 
 A row that fails either check, or whose cost, value or gain is not a plain decimal, has no cost and shows 「—」. The capture does not fail. A cost in TWD beside a value in USD misses the identity, and so does a gain that nets fees the cost leaves out.
 

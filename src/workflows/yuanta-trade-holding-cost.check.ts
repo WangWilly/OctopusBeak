@@ -119,10 +119,12 @@ test("an Oversea stock whose value minus cost is its original-currency gain carr
   assert.equal(uncosted.sourceRecordKey, holding.sourceRecordKey, "cost never feeds the record key, so it can never re-key a holding (ADR 0055, 0175)");
 });
 
-test("a row carries cost only when the identity holds within one unit of the finest decimal place shown", async () => {
+test("a row carries cost only when the identity holds within 1.5 units of the coarsest decimal place shown", async () => {
   const captured = await capture([holdingPage("Oversea", [{ gridId: "gridStock", columns: FOREIGN_SECURITY, rows: [
     foreignRow("ONE-UNIT", { value: "1,250.50", cost: "1,000.25", gain: "250.24" }),
     foreignRow("MIXED-SCALES", { value: "1,250.5", cost: "1,000", gain: "250.49" }),
+    foreignRow("ONE-AND-A-HALF-UNITS", { value: "1,251.50", cost: "1,000", gain: "250.00" }),
+    foreignRow("ONE-POINT-SIX-UNITS", { value: "1,251.60", cost: "1,000", gain: "250.00" }),
     foreignRow("LOSS", { value: "900.00", cost: "1,000.25", gain: "-100.25" }),
     foreignRow("TWO-UNITS", { value: "1,250.50", cost: "1,000.25", gain: "250.23" }),
     foreignRow("FEES-NETTED", { value: "1,250.50", cost: "1,000.25", gain: "240.25" }),
@@ -133,8 +135,10 @@ test("a row carries cost only when the identity holds within one unit of the fin
   ] }])]);
   assert.deepEqual(holdingOf(captured, "ONE-UNIT").cost, { coefficient: "100025", scale: 2, currency: "USD" });
   assert.deepEqual(holdingOf(captured, "MIXED-SCALES").cost, { coefficient: "1000", scale: 0, currency: "USD" });
+  assert.deepEqual(holdingOf(captured, "ONE-AND-A-HALF-UNITS").cost, { coefficient: "1000", scale: 0, currency: "USD" },
+    "a cost shown in whole units may be 1.5 off the value and gain shown in cents");
   assert.deepEqual(holdingOf(captured, "LOSS").cost, { coefficient: "100025", scale: 2, currency: "USD" });
-  for (const code of ["TWO-UNITS", "FEES-NETTED", "GAIN-IN-TWD", "NO-COST"]) {
+  for (const code of ["TWO-UNITS", "ONE-POINT-SIX-UNITS", "FEES-NETTED", "GAIN-IN-TWD", "NO-COST"]) {
     const holding = holdingOf(captured, code);
     assert.equal(holding.cost, undefined, `${code} carries no cost`);
     assert.equal(holding.valuation?.currency, "USD", `${code} keeps its value`);

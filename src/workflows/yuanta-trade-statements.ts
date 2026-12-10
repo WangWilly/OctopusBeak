@@ -1279,15 +1279,24 @@ function signedDecimal(text: string): Decimal | null {
   return { units: match[1] ? -units : units, scale: fraction.length };
 }
 
+/**
+ * Yuanta rounds each figure to its own last shown place, so each can be off by half a unit of that
+ * place and three of them by 1.5 units of the coarsest.
+ */
+function differsOnlyByRounding(worth: Decimal, paid: Decimal, gain: Decimal): boolean {
+  const finest = Math.max(paid.scale, worth.scale, gain.scale);
+  const coarsest = Math.min(paid.scale, worth.scale, gain.scale);
+  const at = (decimal: Decimal) => decimal.units * 10n ** BigInt(finest - decimal.scale);
+  const gap = at(worth) - at(paid) - at(gain);
+  return 2n * (gap < 0n ? -gap : gap) <= 3n * 10n ** BigInt(finest - coarsest);
+}
+
 function confirmedCost(columns: CostColumns, row: Record<string, unknown>, value: string, currency: string): string {
   if (!currency || rowValue(row, [columns.currency]) !== currency || rowValue(row, [columns.value]) !== value) return "";
   const cost = rowValue(row, [columns.cost]);
   const [paid, worth, gain] = [cost, value, rowValue(row, [columns.gain])].map(signedDecimal);
   if (!paid || !worth || !gain || paid.units < 0n || worth.units < 0n) return "";
-  const scale = Math.max(paid.scale, worth.scale, gain.scale);
-  const at = (decimal: Decimal) => decimal.units * 10n ** BigInt(scale - decimal.scale);
-  const gap = at(worth) - at(paid) - at(gain);
-  return gap >= -1n && gap <= 1n ? cost : "";
+  return differsOnlyByRounding(worth, paid, gain) ? cost : "";
 }
 
 function normalizeHoldingRows(
