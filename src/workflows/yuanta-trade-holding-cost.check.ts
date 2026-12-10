@@ -22,8 +22,6 @@ const dateRange = { startDate: "2026/08/01", endDate: "2026/08/31" };
 type Column = readonly [field: string, title: string];
 type Grid = Readonly<{ gridId: string; columns: readonly Column[]; rows: readonly Record<string, string>[] }>;
 
-// Column titles a live sync recorded (ADR 0175), with its field ids where it recorded them.
-// Every other field id and every cell value is synthetic.
 const FOREIGN_SECURITY: readonly Column[] = [
   ["TargetStockID_C1", "商品代號"], ["MarketPriceDate_C7", "市價日期"], ["ReferenceMarketPrice_C8", "參考市價"],
   ["PresentValue_C45", "原幣現值"], ["PresentValueTWD_C6", "台幣現值"], ["UnrealizedGainTWD_C10", "未實現損益 (約當台幣)"],
@@ -31,21 +29,20 @@ const FOREIGN_SECURITY: readonly Column[] = [
   ["TransactionCost_C17", "成本價格"], ["TransactionCost_C9", "買入成本"], ["Amount_C4", "面額/股數"],
   ["UnrealizedGain_C11", "未實現損益 (原幣)"], ["ReferenceRateOfReturn_C12", "參考報酬率"], ["ExchangeRate_C5", "參考匯率 (原幣)"],
 ];
-// The recorded Wealth grid lists no 交易帳號 or 商品代號, and a row needs both to reach the ledger.
-// Both are added so the rows do and their cost can be checked.
+const UNRECORDED_ACCOUNT_COLUMN: Column = ["BrkAccount_C50", "交易帳號"];
+const UNRECORDED_PRODUCT_CODE_COLUMN: Column = ["ProductID", "商品代號"];
 const WEALTH_FUND: readonly Column[] = [
   ["StockID_C1", "基金名稱"], ["PresentValueOriginal_C7", "參考現值 (原幣)"], ["NetValue_C8", "參考淨值"],
   ["UnrealizedGainTWD_C9", "未實現損益 (台幣)"], ["PresentValueTWD_C6", "參考現值 (約當台幣)"], ["Currency_C3", "計價幣別"],
   ["NetValueDate_C5", "淨值日"], ["Lots_C4", "單位數"], ["CostOfInvestmentOriginal_C11", "投資成本"],
   ["UnrealizedGainOriginal_C12", "未實現損益"], ["Dividend_C13", "累計配息"], ["DividendRateOfReturn_C14", "含息報酬率"],
   ["RateOfReturnOriginal_C15", "不含息報酬率"], ["EstimateFee_C16", "手續費"], ["ExchangeRate_C17", "參考匯率"],
-  ["BrkAccount_C50", "交易帳號"], ["ProductID", "商品代號"],
+  UNRECORDED_ACCOUNT_COLUMN, UNRECORDED_PRODUCT_CODE_COLUMN,
 ];
-// The recorded Stock grid lists no 交易帳號 either; it is added for the same reason.
 const DOMESTIC_STOCK: readonly Column[] = [
   ["StockID_C1", "證券代號"], ["StockName", "證券名稱"], ["RefMarket_B1", "交易類別"], ["DealPrice", "參考市價"],
   ["Lots_C5", "股數"], ["Assets", "市值"], ["UnrealizedGain", "損益"], ["Financing", "融資金額"],
-  ["ShortMargin", "融券保證金"], ["ShortCollateral", "融券擔保品"], ["BrkAccount_C50", "交易帳號"],
+  ["ShortMargin", "融券保證金"], ["ShortCollateral", "融券擔保品"], UNRECORDED_ACCOUNT_COLUMN,
 ];
 
 function foreignRow(code: string, figures: Readonly<{ value: string; cost: string; gain: string }>): Record<string, string> {
@@ -73,6 +70,8 @@ ${grids.map((grid) => `$('#${grid.gridId}').kendoGrid({
   return parseReportPage(html, `https://global.yuanta.com.tw/NexusWebTrade/AssetReport/${assetType}`, assetType);
 }
 
+const sentOverChildRpc = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
 const tradePage = parseReportPage(`<script>
 var currTradeType = 'StockTrade';
 var queryDateType = '6';
@@ -97,8 +96,7 @@ async function capture(holdings: readonly YuantaTradeReportPage[], now = "2026-0
   const staged: PGliteWorkflowRunItem[] = [];
   await stageYuantaTrade({ holdings, trades: [tradePage] }, input, yuantaCollectionContext({ now }), yuantaStagingHandle(staged));
   assert.equal(staged.length, 1);
-  // The commit crosses the PGlite child RPC as a JSON line, which drops undefined members.
-  return JSON.parse(JSON.stringify((staged[0]!.command.request as { capture: InvestmentValidatedCapture }).capture));
+  return sentOverChildRpc((staged[0]!.command.request as { capture: InvestmentValidatedCapture }).capture);
 }
 
 const holdingOf = (captured: InvestmentValidatedCapture, code: string) => {

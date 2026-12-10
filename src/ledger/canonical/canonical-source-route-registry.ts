@@ -463,8 +463,6 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     contractVersions: ["yuanta-trade/investment/canonical-v1"],
     ruleCombinations: [sameRuleTuple("yuanta-trade/investment/canonical-v1", "yuanta-trade/investment/canonical-v1")],
     occurrenceGroups: "required",
-    // ADR 0175: a holding admitted before its cost was read lacks it. Cost
-    // never feeds the record key, which is also the collision key's only input.
     revisablePayloadFields: ["cost"],
   },
   {

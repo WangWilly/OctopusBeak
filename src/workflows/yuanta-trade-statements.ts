@@ -276,7 +276,6 @@ type CapturedGrid = {
   rows: Record<string, unknown>[];
   /** True only when the response embeds the complete, non-remote row array. */
   sourceRowsComplete: boolean;
-  /** Every column object of the column block, group headers included. */
   declaredColumns: SourceStructureDeclaredColumn[];
   fieldDeclarations: number;
 };
@@ -529,10 +528,7 @@ function extractDataArray(gridChunk: string): unknown[] | null {
   }
 }
 
-/**
- * Every object anywhere in the grid's options that names both a field and a title, in page order.
- * Not only the column block: SecuritiesLending's gridBorrow writes column pairs outside it.
- */
+/** SecuritiesLending's gridBorrow writes column pairs outside its column block. */
 function extractColumns(gridChunk: string): GridColumn[] {
   return objectLiterals(gridChunk).flatMap((object) => {
     const { strings } = objectProperties(object);
@@ -542,7 +538,6 @@ function extractColumns(gridChunk: string): GridColumn[] {
   });
 }
 
-/** Every object literal of `source` outside its string literals, nested ones included, in the order they open. */
 function objectLiterals(source: string): string[] {
   const objects: string[] = [];
   for (let index = 0; index < source.length; index += 1) {
@@ -1054,10 +1049,6 @@ function tradeParams(
   return params;
 }
 
-/**
- * Every holding grid's columns as the parser matched them, beside every column its column block
- * declares, so a column the parser misses shows.
- */
 function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
   return sourceStructure("yuanta-trade", holdings.flatMap((page) => page.grids.map((grid) => ({
     reportType: page.reportType,
@@ -1262,17 +1253,11 @@ export function normalizeTradeRows(
   return rows.sort(compareTradeRowsByDateDesc);
 }
 
-/** The titles of a holding grid's cost and of the currency, value and unrealized gain that confirm it. */
 type CostColumns = Readonly<{ cost: string; currency: string; value: string; gain: string }>;
 
 const FOREIGN_SECURITY_COST: CostColumns = { cost: "買入成本", currency: "交易幣別", value: "原幣現值", gain: "未實現損益 (原幣)" };
 const WEALTH_COST: CostColumns = { cost: "投資成本", currency: "計價幣別", value: "參考現值 (原幣)", gain: "未實現損益" };
 
-/**
- * The holding grids that report a cost in the row's own currency, by report and grid id (ADR 0175).
- * Every other grid has none. A domestic stock's 市值 − 損益 would be an inferred cost, and its 損益
- * often nets estimated fees and tax.
- */
 const COST_COLUMNS: ReadonlyMap<string, CostColumns> = new Map([
   ["Oversea / gridStock", FOREIGN_SECURITY_COST],
   ["Oversea / gridBond", FOREIGN_SECURITY_COST],
@@ -1294,11 +1279,6 @@ function signedDecimal(text: string): Decimal | null {
   return { units: match[1] ? -units : units, scale: fraction.length };
 }
 
-/**
- * The row's cost text when its value minus its cost is its reported original-currency gain, within
- * one unit of the finest decimal place the three show. A cost in another currency misses it. Empty
- * when the check fails, or when the value or currency is not the one the holding keeps.
- */
 function confirmedCost(columns: CostColumns, row: Record<string, unknown>, value: string, currency: string): string {
   if (!currency || rowValue(row, [columns.currency]) !== currency || rowValue(row, [columns.value]) !== value) return "";
   const cost = rowValue(row, [columns.cost]);

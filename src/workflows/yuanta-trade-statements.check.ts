@@ -477,7 +477,6 @@ test("reads a bond grid's 買入成本 whatever its property order, quoting or e
 });
 
 test("keeps reading the column pairs a grid writes outside its column block", () => {
-  // SecuritiesLending's gridBorrow parsed 11 columns from a block that declares 8.
   const page = parseReportPage(holdingGridHtml("SecuritiesLending", "gridBorrow", `
     dataSource: { data: [{ "StockID": "SYN1", "Lots": "1000", "Note": "synthetic" }] },
     columns: [{ field: 'StockID', title: '證券代號' }, { field: 'Lots', title: '股數' }],

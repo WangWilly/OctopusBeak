@@ -209,7 +209,6 @@ test("Yuanta Trade typed provider admits complete in-memory sources before injec
 const STOCK_COLUMNS = ["交易帳號", "股票代號", "股票名稱", "幣別", "股數", "市值", "成本價格", "買入成本", "未實現損益", "參考報酬率"];
 const STOCK_FIELDS = STOCK_COLUMNS.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
 const SYNTHETIC_CELLS = ["984C-0123457", "S9X1", "SYN-HOLDING-NAME", "TWD", "37", "73519.25", "88.5", "61022.5", "12496.75", "20.48%"];
-// The ways a Kendo column can be written: either property order, either quote, extra properties, a group.
 const OVERSEA_COLUMN_BLOCK = `[
     { field: 'Code', title: '商品代號' },
     { field: 'CostAmt', format: '{0:n2}', title: '投資成本' },
