@@ -71,3 +71,58 @@ export function transactionCategorizationAtSql(input: Readonly<{
     params: [cutoff, ...ids.params, ...standing.params],
   };
 }
+
+export function userTagsAtSql(cutoffSequence: number): SelectionSql {
+  return {
+    sql: `WITH label AS (
+      SELECT DISTINCT ON (revision.tag_id) revision.tag_id, revision.display_label, revision.normalized_label
+        FROM user_tag_label_revisions revision
+        JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
+       WHERE commit_row.commit_sequence <= ?
+       ORDER BY revision.tag_id, commit_row.commit_sequence DESC, encode(revision.label_revision_id, 'hex') DESC
+    ), lifecycle_event AS (
+      SELECT revision.tag_id, revision.lifecycle, commit_row.commit_sequence, false AS status_revision, encode(revision.label_revision_id, 'hex') AS revision_key
+        FROM user_tag_label_revisions revision
+        JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
+       WHERE commit_row.commit_sequence <= ?
+      UNION ALL
+      SELECT revision.tag_id, revision.lifecycle, commit_row.commit_sequence, true AS status_revision, encode(revision.status_revision_id, 'hex') AS revision_key
+        FROM user_tag_status_revisions revision
+        JOIN canonical_commits commit_row ON commit_row.commit_id = revision.created_commit_id
+       WHERE commit_row.commit_sequence <= ?
+    ), lifecycle AS (
+      SELECT DISTINCT ON (tag_id) tag_id, lifecycle
+        FROM lifecycle_event
+       ORDER BY tag_id, commit_sequence DESC, status_revision DESC, revision_key DESC
+    )
+    SELECT tag.tag_id, tag.user_id, label.display_label, label.normalized_label, lifecycle.lifecycle
+      FROM user_tags tag
+      JOIN label ON label.tag_id = tag.tag_id
+      JOIN lifecycle ON lifecycle.tag_id = tag.tag_id`,
+    params: [cutoffSequence, cutoffSequence, cutoffSequence],
+  };
+}
+
+export function transactionTagsAtSql(input: Readonly<{
+  cutoffSequence: number;
+  transactionIds?: readonly Uint8Array[];
+}>): SelectionSql {
+  const { cutoffSequence: cutoff } = input;
+  const tags = userTagsAtSql(cutoff);
+  const ids = inIdsSql("value.transaction_id", input.transactionIds);
+  const standing = standingAtSql("assertion", cutoff);
+  return {
+    sql: `SELECT DISTINCT ON (value.transaction_id, value.tag_id)
+            value.transaction_id, value.tag_id, value.assertion_id, tag.user_id,
+            tag.display_label, tag.normalized_label, tag.lifecycle
+       FROM transaction_tag_assertion_values value
+       JOIN assertions assertion ON assertion.assertion_id = value.assertion_id
+       JOIN canonical_commits created ON created.commit_id = assertion.created_commit_id
+       JOIN (${tags.sql}) tag ON tag.tag_id = value.tag_id AND tag.lifecycle = 'active'
+      WHERE created.commit_sequence <= ?
+        ${ids.sql}
+        AND ${standing.sql}
+      ORDER BY value.transaction_id, value.tag_id, created.commit_sequence DESC, encode(assertion.assertion_id, 'hex') DESC`,
+    params: [...tags.params, cutoff, ...ids.params, ...standing.params],
+  };
+}

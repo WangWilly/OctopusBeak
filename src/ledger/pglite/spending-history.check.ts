@@ -104,6 +104,26 @@ test("historical Spending reads a category allocation as it stood at the knowled
   });
 });
 
+test("historical Spending reads the Transaction Tags a transaction had at the knowledge point", async () => {
+  await withFixture(async (fixture) => {
+    const tagged = await fixture.addTransaction({ amount: "800", date: "2026-09-08" });
+    const other = await fixture.addTransaction({ amount: "850", date: "2026-09-09" });
+    const trip = await tag(fixture, tagged, "Trip");
+    await tag(fixture, other, "Work");
+    const first = await fixture.knowledgeAt();
+
+    await tag(fixture, tagged, "Work");
+    await tag(fixture, tagged, "Home");
+    await untag(fixture, tagged, trip);
+
+    const atFirst = await read(fixture, "historical", first);
+    assert.deepEqual(tagLabels(atFirst, tagged), ["Trip"],
+      "a Tag removed after the knowledge point is present, and Tags put on after it are absent");
+    assert.deepEqual(tagLabels(atFirst, other), ["Work"]);
+    assert.deepEqual(tagLabels(await read(fixture, "current"), tagged), ["Home", "Work"]);
+  });
+});
+
 test("a historical read at the current knowledge point selects the same user categories and Tags as the current read", async () => {
   await withFixture(async (fixture) => {
     const single = await fixture.addTransaction({ amount: "500", date: "2026-09-03" });

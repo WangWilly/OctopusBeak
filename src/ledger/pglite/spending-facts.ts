@@ -61,7 +61,7 @@ import {
   type Row,
 } from "./spending-sql.ts";
 import { transactionEnrichmentAtSql } from "./enrichment-selection-sql.ts";
-import { transactionCategorizationAtSql } from "./user-assertion-selection-sql.ts";
+import { transactionCategorizationAtSql, transactionTagsAtSql } from "./user-assertion-selection-sql.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
 import { latestCardDetailsByRevisionSql, latestCardDetailsSql } from "./card-details-sql.ts";
 
@@ -403,20 +403,21 @@ async function tagRows(
   transactionIds?: readonly string[],
 ): Promise<readonly TagRow[]> {
   if (transactionIds?.length === 0) return [];
-  const filter = transactionIds === undefined
-    ? ""
-    : ` AND tags.transaction_id IN (${transactionIds.map(() => "?").join(",")})`;
-  const params = kind === "current"
-    ? transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? []
-    : [knowledgeAt, ...(transactionIds?.map((value) => bytes(value, "Transaction identity")) ?? [])];
+  const ids = transactionIds?.map((value) => bytes(value, "Transaction identity"));
+  if (kind === "historical") {
+    const selected = transactionTagsAtSql({ cutoffSequence: knowledgeAt, ...(ids === undefined ? {} : { transactionIds: ids }) });
+    return rows(await pgliteQuery<TagRow>(reader,
+      `SELECT * FROM (${selected.sql}) tags ORDER BY tags.transaction_id, tags.normalized_label, tags.tag_id`,
+      selected.params));
+  }
+  const filter = ids === undefined ? "" : `WHERE tags.transaction_id IN (${ids.map(() => "?").join(",")})`;
   const result = await pgliteQuery<TagRow>(reader,
       `SELECT tags.transaction_id, tags.tag_id, tags.assertion_id, tags.user_id,
               tags.display_label, tags.normalized_label, tags.lifecycle
          FROM current_transaction_tags tags
-         JOIN canonical_commits commit_row ON commit_row.commit_id = tags.projection_commit_id
-        WHERE ${kind === "current" ? "TRUE" : "commit_row.commit_sequence <= ?"}${filter}
+         ${filter}
         ORDER BY tags.transaction_id, tags.normalized_label, tags.tag_id`,
-      params,
+      ids ?? [],
   );
   return rows(result);
 }
