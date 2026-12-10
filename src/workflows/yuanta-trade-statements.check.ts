@@ -455,25 +455,58 @@ $('#${gridId}').kendoGrid({ ${options} });
 </script>`;
 const holdingUrl = (assetType: string) => `https://global.yuanta.com.tw/NexusWebTrade/AssetReport/${assetType}`;
 
-test("reads a bond grid's 買入成本 whatever its property order, quoting or extra properties", () => {
-  const page = parseReportPage(holdingGridHtml("Oversea", "gridBond", `
-    dataSource: { data: [{ "TargetStockID_C1": "SYN-BOND", "TransactionCost_C9": "1,000.00", "PresentValue_C45": "1,012.50", "TransactionCost_C17": "100.00" }] },
+const bondGridOptions = `
+    dataSource: { data: [{ "TargetStockID_C1": "SYN-BOND", "Amount_C4": "10", "TransactionCost_C9": "1,000.00", "PresentValue_C45": "1,012.50",
+      "Currency_C3": "USD", "UnrealizedGain_C11": "12.50", "TransactionCost_C17": "100.00" }] },
     columns: [
       { field: 'TargetStockID_C1', title: '商品代號' },
       { title: '買入成本', format: '{0:n2}', field: 'TransactionCost_C9' },
       { field: "PresentValue_C45", width: 120, title: "原幣現值" },
-      { field: 'TransactionCost_C17', title: '成本價格' },
-      { field: 'Hidden_C99', hidden: true },
-      { title: '動作' }
-    ]`), holdingUrl("Oversea"), "Oversea");
-  const [grid] = page.grids;
+      { title: '交易幣別', field: 'Currency_C3' },
+      { field: "UnrealizedGain_C11", title: "未實現損益 (原幣)" },
+      { title: '成本價格', field: 'TransactionCost_C17' },
+      { field: 'Amount_C4', title: '面額/股數' }
+    ]`;
+
+test("a cost grid gains only the cost and gain columns the pattern missed, after every column it read", () => {
+  const [grid] = parseReportPage(holdingGridHtml("Oversea", "gridBond", bondGridOptions), holdingUrl("Oversea"), "Oversea").grids;
   assert.deepEqual(grid?.columns, [
     { field: "TargetStockID_C1", title: "商品代號" },
+    { field: "Amount_C4", title: "面額/股數" },
     { field: "TransactionCost_C9", title: "買入成本" },
-    { field: "PresentValue_C45", title: "原幣現值" },
-    { field: "TransactionCost_C17", title: "成本價格" },
-  ], "a column object without both a field and a title is skipped");
-  assert.deepEqual(grid?.rows, [{ 商品代號: "SYN-BOND", 買入成本: "1,000.00", 原幣現值: "1,012.50", 成本價格: "100.00" }]);
+    { field: "UnrealizedGain_C11", title: "未實現損益 (原幣)" },
+  ], "the value, currency and every other missed column stay unread");
+  assert.deepEqual(grid?.rows, [{ 商品代號: "SYN-BOND", "面額/股數": "10", 買入成本: "1,000.00", "未實現損益 (原幣)": "12.50" }]);
+
+  const [other] = parseReportPage(holdingGridHtml("Bond", "gridBond", bondGridOptions), holdingUrl("Bond"), "Bond").grids;
+  assert.deepEqual(other?.columns, [
+    { field: "TargetStockID_C1", title: "商品代號" },
+    { field: "Amount_C4", title: "面額/股數" },
+  ], "a grid that reports no cost reads only what the pattern reads");
+});
+
+test("a trade grid reads only the columns the pattern reads, so its fingerprint fields do not change", () => {
+  const page = parseReportPage(`<script>
+var currAssetType = 'Oversea';
+var currTradeType = 'OverseaTrade';
+var queryDateType = '6';
+var startDate = '2026/08/01';
+var endDate = '2026/08/31';
+$('#gridOversea').kendoGrid({
+  dataSource: { data: [{ "TradeDate_T2": "2026/08/30", "StockID_T3": "SYN1", "TradeType_T5": "買進", "Fee": "15", "SettlementCurrency_T16": "USD" }] },
+  columns: [
+    { field: 'TradeDate_T2', title: '交易日期' },
+    { field: 'StockID_T3', title: '股票代號' },
+    { field: 'TradeType_T5', title: '交易類別' },
+    { field: 'Fee', format: '{0:n0}', title: '手續費' },
+    { title: '買入成本', field: 'Fee' },
+    { field: 'SettlementCurrency_T16', title: '交割幣別' }
+  ]
+});
+</script>`, "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/OverseaTrade", "OverseaTrade");
+  assert.deepEqual(page.grids[0]?.columns.map((column) => column.field), ["TradeDate_T2", "StockID_T3", "TradeType_T5", "SettlementCurrency_T16"]);
+  const [row] = normalizeTradeRows([page], { startDate: "2026/08/01", endDate: "2026/08/31" });
+  assert.equal(row?.fee, "", "the fee written in another shape stays unread, as on main");
 });
 
 test("keeps reading the column pairs a grid writes outside its column block", () => {

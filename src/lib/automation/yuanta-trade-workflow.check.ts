@@ -209,6 +209,7 @@ test("Yuanta Trade typed provider admits complete in-memory sources before injec
 const STOCK_COLUMNS = ["交易帳號", "股票代號", "股票名稱", "幣別", "股數", "市值", "成本價格", "買入成本", "未實現損益", "參考報酬率"];
 const STOCK_FIELDS = STOCK_COLUMNS.map((_title, index) => `F${String.fromCharCode(65 + index)}`);
 const SYNTHETIC_CELLS = ["984C-0123457", "S9X1", "SYN-HOLDING-NAME", "TWD", "37", "73519.25", "88.5", "61022.5", "12496.75", "20.48%"];
+// The parser reads only `field: '…', title: '…'`; these are the other ways a Kendo column can be written.
 const OVERSEA_COLUMN_BLOCK = `[
     { field: 'Code', title: '商品代號' },
     { field: 'CostAmt', format: '{0:n2}', title: '投資成本' },
@@ -245,7 +246,7 @@ const stockPage = () => parseReportPage(
 const recordedStructures = (events: readonly WorkflowRunEvent[]) =>
   events.filter((event) => event.code === "source-structure-recorded");
 
-test("Yuanta Trade records every holding grid's parsed and declared columns and none of its cells", async () => {
+test("Yuanta Trade records every holding grid's columns, those the parser misses too, and none of its cells", async () => {
   const harness = createHarness();
   const pages: Record<string, () => YuantaTradeReportPage> = {
     Stock: stockPage,
@@ -276,15 +277,13 @@ test("Yuanta Trade records every holding grid's parsed and declared columns and 
         columns: stockColumns,
         declaredColumns: stockColumns.map((column) => ({ ...column, group: null })),
         fieldDeclarations: 10,
+        costRows: null,
       },
       {
         reportType: "Oversea",
         gridId: "gridOversea",
         columns: [
           { field: "Code", title: "商品代號" },
-          { field: "CostAmt", title: "投資成本" },
-          { field: "MarketValue", title: "參考現值 (原幣)" },
-          { field: "CostTwd", title: "期初投入 (約當台幣)" },
           { field: "PnlOrig", title: "原幣" },
           { field: "PnlTwd", title: "帳號 [已遮蔽]" },
         ],
@@ -298,12 +297,61 @@ test("Yuanta Trade records every holding grid's parsed and declared columns and 
           { field: "PnlTwd", title: "帳號 [已遮蔽]", group: "未實現損益" },
         ],
         fieldDeclarations: 6,
+        costRows: null,
       },
     ],
   });
   const serialized = JSON.stringify(recorded[0]?.sourceStructure);
   for (const cell of SYNTHETIC_CELLS) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
   assert.doesNotMatch(serialized, /\d(?:[\s.,\/-]*\d){3,}/u);
+});
+
+const COST_GRID_TITLES = [
+  ["TargetStockID_C1", "商品代號"], ["BrkAccount_C50", "交易帳號"], ["Currency_C3", "交易幣別"], ["ProductCurrency", "商品幣別"],
+  ["PresentValue_C45", "原幣現值"], ["NetAssetValue", "資產淨值"], ["TransactionCost_C9", "買入成本"],
+  ["UnrealizedGain_C11", "未實現損益 (原幣)"], ["Amount_C4", "面額/股數"],
+] as const;
+const costRow = (code: string, cells: Partial<Record<(typeof COST_GRID_TITLES)[number][0], string>>) => ({
+  TargetStockID_C1: code, BrkAccount_C50: "984C-0123457", Currency_C3: "USD", ProductCurrency: "", PresentValue_C45: "7,351.92",
+  NetAssetValue: "", TransactionCost_C9: "6,102.25", UnrealizedGain_C11: "1,249.67", Amount_C4: "37", ...cells,
+});
+const COST_ROWS = [
+  costRow("CARRIED", {}),
+  costRow("NO-CURRENCY", { Currency_C3: "" }),
+  costRow("CURRENCY-MISMATCH", { Currency_C3: "", ProductCurrency: "USD" }),
+  costRow("VALUE-MISMATCH", { PresentValue_C45: "", NetAssetValue: "7,351.92" }),
+  costRow("NOT-DECIMAL", { TransactionCost_C9: "--" }),
+  costRow("NEGATIVE", { TransactionCost_C9: "-6,102.25" }),
+  costRow("IDENTITY", { UnrealizedGain_C11: "1,149.67" }),
+  costRow("ALSO-CARRIED", { PresentValue_C45: "7,351.93" }),
+  { BrkAccount_C50: "984C-0123457" },
+];
+
+test("Yuanta Trade records how many of a cost grid's rows carried a cost and why the rest did not, without a value", async () => {
+  const harness = createHarness();
+  const columnBlock = `[${COST_GRID_TITLES.map(([field, title]) => `{ field: '${field}', title: '${title}' }`).join(", ")}]`;
+  const html = holdingReportHtml("Oversea", columnBlock, COST_ROWS).replace("#gridOversea", "#gridStock");
+  const pages: Record<string, () => YuantaTradeReportPage> = {
+    Stock: stockPage,
+    Oversea: () => parseReportPage(html, "https://global.yuanta.com.tw/NexusWebTrade/AssetReport/Oversea", "Oversea"),
+    StockTrade: () => report("StockTrade"),
+  };
+  await runYuantaTrade(harness.context, { ...selectedInput, holdingTypes: ["Stock", "Oversea"] },
+    readingReports(async (reportType) => pages[reportType]!()));
+
+  const grids = recordedStructures(harness.events)[0]?.sourceStructure?.grids;
+  assert.deepEqual(grids?.map((grid) => [grid.reportType, grid.gridId, grid.costRows]), [
+    ["Stock", "gridStock", null],
+    ["Oversea", "gridStock", {
+      considered: 8,
+      carried: 2,
+      refused: { "no-currency": 1, "currency-mismatch": 1, "value-mismatch": 1, "not-decimal": 1, negative: 1, identity: 1 },
+    }],
+  ]);
+  const serialized = JSON.stringify(grids);
+  for (const cell of COST_ROWS.flatMap((row) => Object.values(row))) {
+    if (cell.length > 2) assert.ok(!serialized.includes(cell), `cell ${cell} is not recorded`);
+  }
 });
 
 test("Yuanta Trade records the holding columns before its first trade report and keeps them when it fails", async () => {

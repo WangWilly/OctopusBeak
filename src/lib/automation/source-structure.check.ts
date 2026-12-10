@@ -8,6 +8,7 @@ const grid = (columns: readonly string[]): SourceStructureGrid => ({
   columns: columns.map((title, index) => ({ field: `F${index}`, title })),
   declaredColumns: columns.map((title, index) => ({ field: `F${index}`, title, group: null })),
   fieldDeclarations: columns.length,
+  costRows: null,
 });
 
 test("a title loses account numbers and amounts however they are written, and keeps short numbers", () => {
@@ -46,6 +47,25 @@ test("a source structure is admitted only in the shape the builder produces", ()
     { ...only, fieldDeclarations: -1 },
     { ...only, rows: [] },
   ]) assert.equal(isSourceStructure({ ...valid, grids: [changed] }), false, JSON.stringify(changed));
+});
+
+test("a cost grid's row counts are admitted only as counts that add up", () => {
+  const refused = { "no-currency": 1, "currency-mismatch": 0, "value-mismatch": 0, "not-decimal": 2, negative: 0, identity: 1 };
+  const costRows = { considered: 7, carried: 3, refused };
+  const valid = sourceStructure("yuanta-trade", [{ ...grid(["買入成本"]), costRows }]);
+  const only = valid.grids[0]!;
+  assert.deepEqual(only.costRows, costRows);
+  assert.equal(isSourceStructure(valid), true);
+  for (const changed of [
+    { considered: 8, carried: 3, refused },
+    { considered: 7, carried: 3, refused: { ...refused, identity: 0, "not-decimal": 3, rounding: 0 } },
+    { considered: 7, carried: 3, refused: { ...refused, negative: -1, identity: 2 } },
+    { considered: 7, carried: "3", refused },
+    { considered: 7, carried: 3, refused, cost: "6,102.25" },
+    { considered: 7, carried: 3, refused: { ...refused, identity: 0.5, "not-decimal": 2.5 } },
+  ]) assert.equal(isSourceStructure({ ...valid, grids: [{ ...only, costRows: changed }] }), false, JSON.stringify(changed));
+  const { costRows: _costRows, ...withoutCostRows } = only;
+  assert.equal(isSourceStructure({ ...valid, grids: [withoutCostRows] }), false, "every grid says whether it is a cost grid");
 });
 
 test("a source structure stays far below the worker frame limit by dropping its last grids", () => {

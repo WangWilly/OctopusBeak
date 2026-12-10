@@ -2,7 +2,8 @@
  * Prints the holding grid columns the latest Yuanta Trade sync recorded (its
  * `source-structure-recorded` run event): those the parser matched beside
  * every column the grid declares, so a live page's cost columns can be
- * confirmed before they are mapped (ADR 0175).
+ * confirmed (ADR 0175). For each cost grid it also prints how many rows
+ * carried a cost and why the others did not.
  *
  *   npm run yuanta-trade:grid-columns -- [dataDir]
  *
@@ -48,6 +49,15 @@ function latestStructure(rows) {
 const columnLine = ({ field, title, group }, index) =>
   `    ${index + 1}. ${group ? `${group} / ` : ""}${title ?? "(no title)"} [${field ?? "no field"}]`;
 
+/** A cost grid's row counts; a grid without them, or recorded before they were, prints none. */
+function costLines(costRows) {
+  if (!costRows) return [];
+  const refused = Object.entries(costRows.refused).filter(([, count]) => count > 0)
+    .map(([reason, count]) => `${reason} ${count}`);
+  return [`  Cost rows: ${costRows.considered} considered, ${costRows.carried} carried a cost; `
+    + `refused: ${refused.length === 0 ? "none" : refused.join(", ")}.`];
+}
+
 function format({ taskId, startedAt, event }) {
   return [
     `Yuanta Trade run of ${taskId}, started ${startedAt}, recorded ${event.occurredAt}.`,
@@ -58,6 +68,7 @@ function format({ taskId, startedAt, event }) {
       ...grid.columns.map((column, index) => columnLine({ ...column, group: null }, index)),
       "  Declared columns:",
       ...grid.declaredColumns.map(columnLine),
+      ...costLines(grid.costRows),
     ]),
   ].join("\n");
 }

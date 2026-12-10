@@ -13,6 +13,23 @@ export type SourceStructureDeclaredColumn = Readonly<{
   group: string | null;
 }>;
 
+export const SOURCE_STRUCTURE_COST_REFUSALS = [
+  "no-currency",
+  "currency-mismatch",
+  "value-mismatch",
+  "not-decimal",
+  "negative",
+  "identity",
+] as const;
+export type SourceStructureCostRefusal = typeof SOURCE_STRUCTURE_COST_REFUSALS[number];
+
+/** How many of a cost grid's holding rows carried a cost, and why the others did not (ADR 0175). */
+export type SourceStructureCostRows = Readonly<{
+  considered: number;
+  carried: number;
+  refused: Readonly<Record<SourceStructureCostRefusal, number>>;
+}>;
+
 /** One source grid as its column definitions, without a single cell of it. */
 export type SourceStructureGrid = Readonly<{
   reportType: string;
@@ -21,6 +38,8 @@ export type SourceStructureGrid = Readonly<{
   declaredColumns: readonly SourceStructureDeclaredColumn[];
   /** How many `field:` properties the grid's column block spells out. */
   fieldDeclarations: number;
+  /** Null for a grid that reports no cost. */
+  costRows: SourceStructureCostRows | null;
 }>;
 
 /** The column definitions a run read, kept so a live page's columns can be confirmed before they are mapped. */
@@ -65,6 +84,7 @@ export function sourceStructure(source: SourceStructureSource, grids: readonly S
       group: optionalText(column.group),
     })),
     fieldDeclarations: grid.fieldDeclarations,
+    costRows: grid.costRows,
   }));
   while (recorded.length > 0 && byteLength({ source, grids: recorded }) > MAX_BYTES) recorded.pop();
   return { source, grids: recorded };
@@ -79,9 +99,21 @@ function isRecordWithKeys(value: unknown, keys: readonly string[]): value is Rec
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** Counts that add up: every considered row either carried a cost or was refused for one reason. */
+function isCostRows(value: unknown): boolean {
+  if (value === null) return true;
+  if (!isRecordWithKeys(value, ["considered", "carried", "refused"])) return false;
+  const { considered, carried, refused } = value;
+  if (!isCount(considered) || !isCount(carried) || !isRecordWithKeys(refused, SOURCE_STRUCTURE_COST_REFUSALS)) return false;
+  const counts = SOURCE_STRUCTURE_COST_REFUSALS.map((reason) => refused[reason]);
+  return counts.every(isCount) && carried + counts.reduce((total, count) => total + count, 0) === considered;
+}
+
 function isGrid(value: unknown): boolean {
-  if (!isRecordWithKeys(value, ["reportType", "gridId", "columns", "declaredColumns", "fieldDeclarations"])) return false;
-  const { reportType, gridId, columns, declaredColumns, fieldDeclarations } = value;
+  if (!isRecordWithKeys(value, ["reportType", "gridId", "columns", "declaredColumns", "fieldDeclarations", "costRows"])) return false;
+  const { reportType, gridId, columns, declaredColumns, fieldDeclarations, costRows } = value;
   return isText(reportType)
     && isText(gridId)
     && Array.isArray(columns)
@@ -91,8 +123,8 @@ function isGrid(value: unknown): boolean {
     && declaredColumns.length <= MAX_COLUMNS
     && declaredColumns.every((column) => isRecordWithKeys(column, ["field", "title", "group"])
       && isOptionalText(column.field) && isOptionalText(column.title) && isOptionalText(column.group))
-    && Number.isSafeInteger(fieldDeclarations)
-    && (fieldDeclarations as number) >= 0;
+    && isCount(fieldDeclarations)
+    && isCostRows(costRows);
 }
 
 /** Boundary check: only what `sourceStructure` can produce is admitted. */

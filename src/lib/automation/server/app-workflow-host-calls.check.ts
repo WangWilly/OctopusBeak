@@ -125,6 +125,11 @@ test("an event's source structure crosses only when no title carries a long numb
     columns: [{ field: "CostAmt", title: "買入成本" }],
     declaredColumns: [{ field: "CostAmt", title: "買入成本", group: null }],
     fieldDeclarations: 1,
+    costRows: {
+      considered: 2,
+      carried: 1,
+      refused: { "no-currency": 0, "currency-mismatch": 0, "value-mismatch": 0, "not-decimal": 0, negative: 0, identity: 1 },
+    },
   };
   const sourceStructure = { source: "yuanta-trade", grids: [grid] };
   host.channel.receive(call("event", { event: { ...event, sourceStructure } }));
@@ -136,6 +141,12 @@ test("an event's source structure crosses only when no title carries a long numb
   } }));
   await settle();
   assert.equal(host.failures(), 1);
+  host.channel.receive(call("event", { event: {
+    ...event,
+    sourceStructure: { ...sourceStructure, grids: [{ ...grid, costRows: { ...grid.costRows, carried: 2 } }] },
+  } }));
+  await settle();
+  assert.equal(host.failures(), 2, "row counts that do not add up do not cross");
   assert.equal(handled.length, 1);
 });
 

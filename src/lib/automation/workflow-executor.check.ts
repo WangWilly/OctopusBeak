@@ -60,6 +60,7 @@ test("a stage event carries the source structure its workflow records", async ()
       columns: [{ field: "CostAmt", title: "買入成本" }],
       declaredColumns: [{ field: "CostAmt", title: "買入成本", group: null }],
       fieldDeclarations: 1,
+      costRows: null,
     }],
   } as const;
   const executor = createWorkflowExecutor([{

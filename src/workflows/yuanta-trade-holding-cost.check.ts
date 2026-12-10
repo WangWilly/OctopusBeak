@@ -57,11 +57,11 @@ function foreignRow(code: string, figures: Readonly<{ value: string; cost: strin
 
 const columnObject = ([field, title]: Column) => `{ field: '${field}', title: '${title}' }`;
 
-function holdingPage(assetType: string, grids: readonly Grid[], columnText = columnObject): YuantaTradeReportPage {
+function holdingPage(assetType: string, grids: readonly Grid[], columnText = columnObject, endDate = dateRange.endDate): YuantaTradeReportPage {
   const html = `<script>
 var currAssetType = '${assetType}';
 var startDate = '${dateRange.startDate}';
-var endDate = '${dateRange.endDate}';
+var endDate = '${endDate}';
 ${grids.map((grid) => `$('#${grid.gridId}').kendoGrid({
   dataSource: { data: ${JSON.stringify(grid.rows)} },
   columns: [${grid.columns.map(columnText).join(", ")}]
@@ -168,14 +168,15 @@ test("an Oversea bond's 買入成本 written title first in double quotes is rea
   assert.deepEqual(holdingOf(await capture([page]), "SYN-BOND").cost, { coefficient: "100025", scale: 2, currency: "USD" });
 });
 
+const fund = (code: string, gain: string): Record<string, string> => ({
+  StockID_C1: code, PresentValueOriginal_C7: "10,512.3456", NetValue_C8: "10.5123", UnrealizedGainTWD_C9: "16,394",
+  PresentValueTWD_C6: "336,395", Currency_C3: "USD", NetValueDate_C5: "2026/08/29", Lots_C4: "1,000.0000",
+  CostOfInvestmentOriginal_C11: "10,000.00", UnrealizedGainOriginal_C12: gain, Dividend_C13: "0",
+  DividendRateOfReturn_C14: "5.12%", RateOfReturnOriginal_C15: "5.12%", EstimateFee_C16: "0", ExchangeRate_C17: "32.0",
+  BrkAccount_C50: ACCOUNT, ProductID: code,
+});
+
 test("a Wealth fund carries 投資成本 in its 計價幣別", async () => {
-  const fund = (code: string, gain: string) => ({
-    StockID_C1: code, PresentValueOriginal_C7: "10,512.3456", NetValue_C8: "10.5123", UnrealizedGainTWD_C9: "16,394",
-    PresentValueTWD_C6: "336,395", Currency_C3: "USD", NetValueDate_C5: "2026/08/29", Lots_C4: "1,000.0000",
-    CostOfInvestmentOriginal_C11: "10,000.00", UnrealizedGainOriginal_C12: gain, Dividend_C13: "0",
-    DividendRateOfReturn_C14: "5.12%", RateOfReturnOriginal_C15: "5.12%", EstimateFee_C16: "0", ExchangeRate_C17: "32.0",
-    BrkAccount_C50: ACCOUNT, ProductID: code,
-  });
   const captured = await capture([holdingPage("Wealth", [
     { gridId: "gridFund", columns: WEALTH_FUND, rows: [fund("SYN-FUND", "512.3456")] },
     { gridId: "gridStructured", columns: WEALTH_FUND, rows: [fund("SYN-NOTE", "500.00")] },
@@ -184,6 +185,26 @@ test("a Wealth fund carries 投資成本 in its 計價幣別", async () => {
   assert.deepEqual(funded.valuation, { coefficient: "105123456", scale: 4, currency: "USD" });
   assert.deepEqual(funded.cost, { coefficient: "1000000", scale: 2, currency: "USD" });
   assert.equal(holdingOf(captured, "SYN-NOTE").cost, undefined, "a structured note whose gain misses the identity carries no cost");
+});
+
+test("a row whose kept currency or value is not the cost grid's carries no cost, though its own figures agree", async () => {
+  const columns: readonly Column[] = [...WEALTH_FUND, ["TradeCurrency", "交易幣別"], ["PresentValue_C45", "原幣現值"]];
+  const row = (code: string, cells: Record<string, string>) => ({ ...fund(code, "512.3456"), TradeCurrency: "", PresentValue_C45: "", ...cells });
+  const captured = await capture([holdingPage("Wealth", [{ gridId: "gridFund", columns, rows: [
+    row("AGREES", {}),
+    row("TWD-KEPT", { TradeCurrency: "TWD" }),
+    row("OTHER-VALUE-KEPT", { PresentValue_C45: "10,512.3456", PresentValueOriginal_C7: "10,600.0000" }),
+  ] }])]);
+  assert.deepEqual(holdingOf(captured, "AGREES").cost, { coefficient: "1000000", scale: 2, currency: "USD" });
+  assert.equal(holdingOf(captured, "TWD-KEPT").cost, undefined, "the holding keeps 交易幣別 TWD, not the 計價幣別 the cost is in");
+  assert.equal(holdingOf(captured, "OTHER-VALUE-KEPT").cost, undefined, "the holding keeps 原幣現值, not the 參考現值 (原幣) the cost was checked against");
+});
+
+test("a grid outside the cost grids carries no cost, even with every cost title and agreeing figures", async () => {
+  const captured = await capture([holdingPage("Bond", [{ gridId: "gridBond", columns: FOREIGN_SECURITY, rows: [foreignRow("SYN-DOMESTIC-BOND", consistent)] }])]);
+  const holding = holdingOf(captured, "SYN-DOMESTIC-BOND");
+  assert.deepEqual(holding.valuation, { coefficient: "125050", scale: 2, currency: "USD" });
+  assert.equal(holding.cost, undefined);
 });
 
 test("a domestic stock carries no cost, even when 市值 minus 損益 would give one", async () => {
@@ -196,7 +217,8 @@ test("a domestic stock carries no cost, even when 市值 minus 損益 would give
   assert.equal(holding.cost, undefined);
 });
 
-const overseaPage = () => holdingPage("Oversea", [{ gridId: "gridStock", columns: FOREIGN_SECURITY, rows: [foreignRow("SYN1", consistent)] }]);
+const overseaPage = (figures = consistent, endDate = dateRange.endDate) =>
+  holdingPage("Oversea", [{ gridId: "gridStock", columns: FOREIGN_SECURITY, rows: [foreignRow("SYN1", figures)] }], columnObject, endDate);
 
 test("the overview reads a Yuanta Trade holding's cost from the observation that carries its value, and the page shows its return", async () => {
   const database = await createTestPGlite("ledger");
@@ -207,11 +229,25 @@ test("the overview reads a Yuanta Trade holding's cost from the observation that
     const [position] = projection.positions;
     assert.deepEqual(position?.cost?.exact, { coefficient: "100025", scale: 2 });
     assert.equal(position?.cost?.currency, "USD");
-    assert.deepEqual(position?.cost?.traces, position?.amount?.traces, "cost and value cite the same observation");
     const [row] = Object.values(mapCanonicalProduct(projection, "assets").positionsByAccount).flat();
     assert.ok(row);
     assert.equal(positionReturnTenths(row), 250, "(1,250.50 − 1,000.25) / 1,000.25 is 25.0%");
     assert.equal(formatPositionReturn(row, "en"), "+25.0%");
+  } finally {
+    await database.close();
+  }
+});
+
+test("a later observation without a cost reads no cost, never the earlier observation's", async () => {
+  const database = await createTestPGlite("ledger");
+  try {
+    const store = new PGliteStore(database);
+    await commitPGliteCanonicalInvestmentCapture(store, { capture: await capture([overseaPage(consistent, "2026/08/30")], "2026-08-30T12:00:00.000Z") });
+    const later = { value: "1,300.00", cost: "1,000.25", gain: "250.25" };
+    await commitPGliteCanonicalInvestmentCapture(store, { capture: await capture([overseaPage(later, "2026/08/31")], "2026-08-31T12:00:00.000Z") });
+    const [position] = (await createPGliteCanonicalOverviewQuery(store).current()).projection.positions;
+    assert.deepEqual(position?.amount?.exact, { coefficient: "130000", scale: 2 }, "the value is the later observation's");
+    assert.equal(position?.cost, null, "the later observation reports no confirmed cost");
   } finally {
     await database.close();
   }

@@ -39,7 +39,13 @@ import {
   YUANTA_TRADE_CHALLENGE_SUBMIT_SEMANTIC_ID,
 } from "../lib/automation/yuanta-trade-captcha.ts";
 import type { VerificationStage } from "../lib/automation/verification-stage.ts";
-import { sourceStructure, type SourceStructure, type SourceStructureDeclaredColumn } from "../lib/automation/source-structure.ts";
+import {
+  sourceStructure,
+  type SourceStructure,
+  type SourceStructureCostRefusal,
+  type SourceStructureCostRows,
+  type SourceStructureDeclaredColumn,
+} from "../lib/automation/source-structure.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
 import {
@@ -276,6 +282,7 @@ type CapturedGrid = {
   rows: Record<string, unknown>[];
   /** True only when the response embeds the complete, non-remote row array. */
   sourceRowsComplete: boolean;
+  /** Every column object of the column block, found without the parser's order and quoting rules. */
   declaredColumns: SourceStructureDeclaredColumn[];
   fieldDeclarations: number;
 };
@@ -528,31 +535,36 @@ function extractDataArray(gridChunk: string): unknown[] | null {
   }
 }
 
-/** SecuritiesLending's gridBorrow writes column pairs outside its column block. */
 function extractColumns(gridChunk: string): GridColumn[] {
-  return objectLiterals(gridChunk).flatMap((object) => {
-    const { strings } = objectProperties(object);
-    const field = strings.get("field");
-    const title = strings.get("title");
-    return field && title !== undefined ? [{ field, title: stripTags(title) || field }] : [];
-  });
+  const columns: GridColumn[] = [];
+  for (const match of gridChunk.matchAll(
+    /field:\s*'([^']+)'\s*,\s*title:\s*'([^']*)'/g,
+  )) {
+    columns.push({
+      field: match[1],
+      title: stripTags(match[2]) || match[1],
+    });
+  }
+  return columns;
 }
 
-function objectLiterals(source: string): string[] {
-  const objects: string[] = [];
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index];
-    if (isQuote(char)) {
-      const literal = readStringLiteral(source, index);
-      if (!literal) break;
-      index = literal.end - 1;
-    } else if (char === "{") {
-      const closeIndex = findMatchingDelimiter(source, index, "{", "}");
-      if (closeIndex < 0) break;
-      objects.push(source.slice(index, closeIndex + 1));
-    }
-  }
-  return objects;
+/**
+ * A cost grid's cost and gain columns that `extractColumns` missed, appended from the declared
+ * columns. Every other column stays as `extractColumns` read it, because a holding's value and
+ * currency feed its record key and a trade grid's columns feed its occurrence fingerprint.
+ */
+function withCostColumns(
+  columns: GridColumn[],
+  costColumns: CostColumns | undefined,
+  declared: readonly SourceStructureDeclaredColumn[],
+): GridColumn[] {
+  if (!costColumns) return columns;
+  const missing = [costColumns.cost, costColumns.gain].flatMap((title) => {
+    if (columns.some((column) => column.title === title)) return [];
+    const field = declared.find((column) => column.title === title && column.field !== null)?.field;
+    return field && !columns.some((column) => column.field === field) ? [{ field, title }] : [];
+  });
+  return [...columns, ...missing];
 }
 
 /** The JavaScript string literal that starts at `start`, unescaped, and the index after it. */
@@ -715,7 +727,7 @@ function gridCategory(gridId: string): string {
   return gridId.replace(/^grid/, "") || gridId;
 }
 
-function extractGrids(html: string): CapturedGrid[] {
+function extractGrids(html: string, reportType: string): CapturedGrid[] {
   const grids: CapturedGrid[] = [];
   const gridRegex = /\$\(['"]#(grid[^'"]+)['"]\)\.kendoGrid\(/g;
   let match: RegExpExecArray | null;
@@ -726,7 +738,9 @@ function extractGrids(html: string): CapturedGrid[] {
     if (closeIndex < 0) continue;
 
     const gridChunk = html.slice(openIndex + 1, closeIndex);
-    const columns = extractColumns(gridChunk);
+    const block = columnBlock(gridChunk);
+    const declared = block === null ? [] : declaredColumns(block);
+    const columns = withCostColumns(extractColumns(gridChunk), costColumnsOf(reportType, match[1]), declared);
     const rawRows = extractDataArray(gridChunk);
     const hasTransport = /\btransport\s*:/u.test(gridChunk);
     const serverPagingDeclarations = [...gridChunk.matchAll(
@@ -740,8 +754,6 @@ function extractGrids(html: string): CapturedGrid[] {
       /^\d+$/u.test(value ?? "") && Number(value) === rawRows?.length,
     );
 
-    const block = columnBlock(gridChunk);
-
     grids.push({
       gridId: match[1],
       category: gridCategory(match[1]),
@@ -750,7 +762,7 @@ function extractGrids(html: string): CapturedGrid[] {
       sourceRowsComplete: rawRows !== null &&
         rawRows.every((row) => typeof row === "object" && row !== null && !Array.isArray(row)) &&
         !hasTransport && hasSafePaging && hasValidTotals,
-      declaredColumns: block === null ? [] : declaredColumns(block),
+      declaredColumns: declared,
       fieldDeclarations: block === null ? 0 : [...block.matchAll(/(?<![\w$])["']?field["']?\s*:/gu)].length,
     });
   }
@@ -807,7 +819,7 @@ export function parseReportPage(
     subCategory: getStringVar(html, "subCategory"),
     accountOptions: extractJsonArrayVar(html, "accountData"),
     summaryRows: extractAssetSummaryRows(html),
-    grids: extractGrids(html),
+    grids: extractGrids(html, reportType),
   };
 }
 
@@ -1056,6 +1068,7 @@ function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
     columns: grid.columns,
     declaredColumns: grid.declaredColumns,
     fieldDeclarations: grid.fieldDeclarations,
+    costRows: costRowCounts(costColumnsOf(page.reportType, grid.gridId), grid.rows),
   }))));
 }
 
@@ -1269,6 +1282,18 @@ const COST_COLUMNS: ReadonlyMap<string, CostColumns> = new Map([
   ["Wealth / gridStructured", WEALTH_COST],
 ]);
 
+function costColumnsOf(reportType: string, gridId: string): CostColumns | undefined {
+  return COST_COLUMNS.get(`${reportType} / ${gridId}`);
+}
+
+type GridRow = Record<string, unknown>;
+
+const productCodeOf = (row: GridRow) => rowValue(row, ["商品代號", "證券代號", "股票代號", "標的代號"]);
+const productNameOf = (row: GridRow) => rowValue(row, ["商品名稱", "證券名稱", "股票名稱", "基金名稱", "商品", "標的"]);
+const isHoldingRow = (row: GridRow) => Boolean(productCodeOf(row) || productNameOf(row));
+const currencyOf = (row: GridRow) => rowValue(row, ["交易幣別", "商品幣別", "計價幣別", "幣別"]);
+const originalValueOf = (row: GridRow) => rowValue(row, ["原幣現值", "參考現值 (原幣)", "資產淨值"]);
+
 type Decimal = Readonly<{ units: bigint; scale: number }>;
 
 function signedDecimal(text: string): Decimal | null {
@@ -1291,12 +1316,34 @@ function differsOnlyByRounding(worth: Decimal, paid: Decimal, gain: Decimal): bo
   return 2n * (gap < 0n ? -gap : gap) <= 3n * 10n ** BigInt(finest - coarsest);
 }
 
-function confirmedCost(columns: CostColumns, row: Record<string, unknown>, value: string, currency: string): string {
-  if (!currency || rowValue(row, [columns.currency]) !== currency || rowValue(row, [columns.value]) !== value) return "";
+type CostOutcome = Readonly<{ cost: string }> | Readonly<{ refused: SourceStructureCostRefusal }>;
+
+function costOutcome(columns: CostColumns, row: GridRow): CostOutcome {
+  const currency = currencyOf(row);
+  const value = originalValueOf(row);
+  if (!currency) return { refused: "no-currency" };
+  if (rowValue(row, [columns.currency]) !== currency) return { refused: "currency-mismatch" };
+  if (rowValue(row, [columns.value]) !== value) return { refused: "value-mismatch" };
   const cost = rowValue(row, [columns.cost]);
   const [paid, worth, gain] = [cost, value, rowValue(row, [columns.gain])].map(signedDecimal);
-  if (!paid || !worth || !gain || paid.units < 0n || worth.units < 0n) return "";
-  return differsOnlyByRounding(worth, paid, gain) ? cost : "";
+  if (!paid || !worth || !gain) return { refused: "not-decimal" };
+  if (paid.units < 0n || worth.units < 0n) return { refused: "negative" };
+  return differsOnlyByRounding(worth, paid, gain) ? { cost } : { refused: "identity" };
+}
+
+function costRowCounts(columns: CostColumns | undefined, rows: readonly GridRow[]): SourceStructureCostRows | null {
+  if (!columns) return null;
+  const holdingRows = rows.filter(isHoldingRow);
+  const refused: Record<SourceStructureCostRefusal, number> = {
+    "no-currency": 0, "currency-mismatch": 0, "value-mismatch": 0, "not-decimal": 0, negative: 0, identity: 0,
+  };
+  let carried = 0;
+  for (const row of holdingRows) {
+    const outcome = costOutcome(columns, row);
+    if ("cost" in outcome) carried += 1;
+    else refused[outcome.refused] += 1;
+  }
+  return { considered: holdingRows.length, carried, refused };
 }
 
 function normalizeHoldingRows(
@@ -1310,39 +1357,19 @@ function normalizeHoldingRows(
     const period = reportPeriod(page) || asOfDate;
 
     for (const grid of page.grids) {
+      const costColumns = costColumnsOf(page.reportType, grid.gridId);
       for (const row of grid.rows) {
-        const productCode = rowValue(row, [
-          "商品代號",
-          "證券代號",
-          "股票代號",
-          "標的代號",
-        ]);
-        const productName = rowValue(row, [
-          "商品名稱",
-          "證券名稱",
-          "股票名稱",
-          "基金名稱",
-          "商品",
-          "標的",
-        ]);
+        if (!isHoldingRow(row)) continue;
 
-        if (!productCode && !productName) continue;
-
-        const currency = rowValue(row, ["交易幣別", "商品幣別", "計價幣別", "幣別"]);
-        const marketValueOriginal = rowValue(row, [
-          "原幣現值",
-          "參考現值 (原幣)",
-          "資產淨值",
-        ]);
-        const costColumns = COST_COLUMNS.get(`${page.reportType} / ${grid.gridId}`);
+        const outcome = costColumns && costOutcome(costColumns, row);
         rows.push({
           as_of_date: asOfDate,
           account_number: rowValue(row, ["交易帳號"]),
           asset_type: page.currentAssetType ?? page.reportType,
           sub_category: page.subCategory || grid.category,
-          product_code: productCode,
-          product_name: productName,
-          currency,
+          product_code: productCodeOf(row),
+          product_name: productNameOf(row),
+          currency: currencyOf(row),
           quantity: rowValue(row, [
             "面額/股數",
             "股數",
@@ -1360,7 +1387,7 @@ function normalizeHoldingRows(
             "交易日",
           ]),
           market_price: rowValue(row, ["參考市價", "參考價格", "參考淨值"]),
-          market_value_original: marketValueOriginal,
+          market_value_original: originalValueOf(row),
           market_value_twd: rowValue(row, [
             "台幣現值",
             "市值",
@@ -1369,7 +1396,7 @@ function normalizeHoldingRows(
             "約當台幣",
           ]),
           cost_price: rowValue(row, ["成本價格"]),
-          cost_original: costColumns ? confirmedCost(costColumns, row, marketValueOriginal, currency) : "",
+          cost_original: outcome && "cost" in outcome ? outcome.cost : "",
           unrealized_pnl_original: rowValue(row, [
             "未實現損益 (原幣)",
             "未實現損益",
