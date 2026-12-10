@@ -1,5 +1,6 @@
 import { TYPED_WORKFLOW_ERROR_CODES } from "../workflow-failures.ts";
 import { WORKFLOW_STAGES } from "../task-row.ts";
+import { maskNumbers } from "../number-mask.ts";
 import type { WorkflowFailureDiagnostic } from "./workflow-failure-diagnostics.ts";
 import {
   MAX_NOTE_LENGTH,
@@ -12,23 +13,9 @@ const TASK_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,189}\.[^\s@<>"]{2,}$/u;
 const CODES = new Set<string>(TYPED_WORKFLOW_ERROR_CODES);
 const STAGES = new Set<string>(WORKFLOW_STAGES);
-/**
- * Six or more digits, however they are split by spaces, dashes, dots or slashes, look like an
- * account or card number. Full-width digits, dashes, dots and slashes are folded first.
- */
-const LONG_NUMBER = /\d(?:[\s.\/\-\u2010-\u2015]*\d){5,}/gu;
 /** The receiver accepts frames only inside the app bundle; source-tree frames would refuse the report. */
 const BUNDLE_FRAME = /^build-electron\/[A-Za-z0-9_.-]{1,96}\.cjs$/u;
 const REQUEST_TIMEOUT_MS = 10_000;
-
-/** The receiver masks again; masking here means the preview shows exactly what leaves the Mac. */
-export function maskNumbers(note: string): string {
-  // Only digits and dashes are folded, so the rest of the note keeps its punctuation.
-  const folded = note
-    .replace(/[\uff10-\uff19]/gu, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
-    .replace(/[\uff0d\uff0e\uff0f]/gu, (mark) => String.fromCharCode(mark.charCodeAt(0) - 0xfee0));
-  return folded.replace(LONG_NUMBER, "[已遮蔽]");
-}
 
 const latest = new Map<string, WorkflowFailureDiagnostic>();
 
@@ -97,6 +84,7 @@ export function buildErrorReport(
           })),
         }
       : null,
+    // The receiver masks again; masking here means the preview shows exactly what leaves the Mac.
     note: maskNumbers(input.note.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, "").trim()),
     email,
   };

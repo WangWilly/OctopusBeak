@@ -33,6 +33,7 @@ import {
   upgradeStoredRunEvent,
   type WorkflowRunEvent,
 } from "../../lib/automation/run-event.ts";
+import { isSourceStructure } from "../../lib/automation/source-structure.ts";
 import { WORKFLOW_STAGES } from "../../lib/automation/task-row.ts";
 import {
   applyCommitAttemptReport,
@@ -223,6 +224,7 @@ function assertRunEvent(event: WorkflowRunEvent): void {
     || Number.isNaN(Date.parse(event.occurredAt))
     || (event.completed !== undefined && (!Number.isSafeInteger(event.completed) || event.completed < 0))
     || (event.total !== undefined && (!Number.isSafeInteger(event.total) || event.total < 0))
+    || (event.sourceStructure !== undefined && !isSourceStructure(event.sourceStructure))
   ) throw new Error("Invalid automation run event.");
 }
 

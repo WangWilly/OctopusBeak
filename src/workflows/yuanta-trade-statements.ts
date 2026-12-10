@@ -39,6 +39,7 @@ import {
   YUANTA_TRADE_CHALLENGE_SUBMIT_SEMANTIC_ID,
 } from "../lib/automation/yuanta-trade-captcha.ts";
 import type { VerificationStage } from "../lib/automation/verification-stage.ts";
+import { sourceStructure, type SourceStructure, type SourceStructureDeclaredColumn } from "../lib/automation/source-structure.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
 import {
@@ -275,6 +276,9 @@ type CapturedGrid = {
   rows: Record<string, unknown>[];
   /** True only when the response embeds the complete, non-remote row array. */
   sourceRowsComplete: boolean;
+  /** Every column object of the column block, found without the parser's order and quoting rules. */
+  declaredColumns: SourceStructureDeclaredColumn[];
+  fieldDeclarations: number;
 };
 
 type AssetSummaryRow = {
@@ -538,6 +542,119 @@ function extractColumns(gridChunk: string): GridColumn[] {
   return columns;
 }
 
+/** The JavaScript string literal that starts at `start`, unescaped, and the index after it. */
+function readStringLiteral(source: string, start: number): { value: string; end: number } | null {
+  const quote = source[start];
+  let value = "";
+  for (let index = start + 1; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === quote) return { value, end: index + 1 };
+    if (char !== "\\") {
+      value += char;
+      continue;
+    }
+    const next = source[index + 1] ?? "";
+    const hex = /^u([0-9a-f]{4})/iu.exec(source.slice(index + 1));
+    if (hex) {
+      value += String.fromCharCode(Number.parseInt(hex[1], 16));
+      index += hex[0].length;
+    } else {
+      value += next === "n" || next === "t" ? " " : next;
+      index += 1;
+    }
+  }
+  return null;
+}
+
+const CLOSING: Readonly<Record<string, string>> = { "[": "]", "{": "}", "(": ")" };
+const isQuote = (char: string) => char === "'" || char === '"' || char === "`";
+
+/** The object literals among the elements of the array literal `array`. */
+function arrayObjects(array: string): string[] {
+  const objects: string[] = [];
+  let index = 1;
+  while (index < array.length - 1) {
+    const char = array[index];
+    if (isQuote(char)) {
+      const literal = readStringLiteral(array, index);
+      if (!literal) break;
+      index = literal.end;
+    } else if (char in CLOSING) {
+      const closeIndex = findMatchingDelimiter(array, index, char, CLOSING[char]);
+      if (closeIndex < 0) break;
+      if (char === "{") objects.push(array.slice(index, closeIndex + 1));
+      index = closeIndex + 1;
+    } else {
+      index += 1;
+    }
+  }
+  return objects;
+}
+
+/** The own string- and array-valued properties of the object literal `object`, in any order and quoting. */
+function objectProperties(object: string): { strings: Map<string, string>; arrays: Map<string, string> } {
+  const strings = new Map<string, string>();
+  const arrays = new Map<string, string>();
+  let key: string | null = null;
+  let index = 1;
+  const takeColon = () => {
+    const colon = /^\s*:/u.exec(object.slice(index));
+    if (colon) index += colon[0].length;
+    return colon !== null;
+  };
+  while (index < object.length - 1) {
+    const char = object[index];
+    if (isQuote(char)) {
+      const literal = readStringLiteral(object, index);
+      if (!literal) break;
+      index = literal.end;
+      if (key !== null) {
+        if (!strings.has(key)) strings.set(key, literal.value);
+        key = null;
+      } else if (takeColon()) {
+        key = literal.value;
+      }
+    } else if (char in CLOSING) {
+      const closeIndex = findMatchingDelimiter(object, index, char, CLOSING[char]);
+      if (closeIndex < 0) break;
+      if (key !== null && char === "[" && !arrays.has(key)) arrays.set(key, object.slice(index, closeIndex + 1));
+      key = null;
+      index = closeIndex + 1;
+    } else if (/[A-Za-z_$]/u.test(char)) {
+      const word = /^[\w$]+/u.exec(object.slice(index))![0];
+      index += word.length;
+      key = key === null && takeColon() ? word : null;
+    } else {
+      if (!/[\s,]/u.test(char)) key = null;
+      index += 1;
+    }
+  }
+  return { strings, arrays };
+}
+
+/** Every column object of a column block, group headers included; a child keeps its group titles as `group`. */
+function declaredColumns(block: string, group: string | null = null): SourceStructureDeclaredColumn[] {
+  return arrayObjects(block).flatMap((object) => {
+    const { strings, arrays } = objectProperties(object);
+    const rawTitle = strings.get("title");
+    const title = rawTitle === undefined ? null : stripTags(rawTitle);
+    const column = { field: strings.get("field") ?? null, title, group };
+    const children = arrays.get("columns");
+    if (children === undefined) return [column];
+    const path = group === null ? title ?? "(no title)" : `${group} / ${title ?? "(no title)"}`;
+    return [column, ...declaredColumns(children, path)];
+  });
+}
+
+/** The grid's inline `columns: [...]` array literal. */
+function columnBlock(gridChunk: string): string | null {
+  const match = /(?<![\w$])["']?columns["']?\s*:\s*\[/u.exec(gridChunk);
+  if (!match) return null;
+  const openIndex = match.index + match[0].length - 1;
+  const closeIndex = findMatchingDelimiter(gridChunk, openIndex, "[", "]");
+  return closeIndex < 0 ? null : gridChunk.slice(openIndex, closeIndex + 1);
+}
+
 function uniqueKey(
   baseKey: string,
   record: Record<string, unknown>,
@@ -610,6 +727,8 @@ function extractGrids(html: string): CapturedGrid[] {
       /^\d+$/u.test(value ?? "") && Number(value) === rawRows?.length,
     );
 
+    const block = columnBlock(gridChunk);
+
     grids.push({
       gridId: match[1],
       category: gridCategory(match[1]),
@@ -618,6 +737,8 @@ function extractGrids(html: string): CapturedGrid[] {
       sourceRowsComplete: rawRows !== null &&
         rawRows.every((row) => typeof row === "object" && row !== null && !Array.isArray(row)) &&
         !hasTransport && hasSafePaging && hasValidTotals,
+      declaredColumns: block === null ? [] : declaredColumns(block),
+      fieldDeclarations: block === null ? 0 : [...block.matchAll(/(?<![\w$])["']?field["']?\s*:/gu)].length,
     });
   }
 
@@ -913,6 +1034,21 @@ function tradeParams(
   if (subCategory) params.subCategory = subCategory;
 
   return params;
+}
+
+/**
+ * Every holding grid's columns as the parser matched them, beside every column its column block
+ * declares, so a column the parser misses shows. Yuanta Trade's cost columns are unconfirmed
+ * until a live sync records them (ADR 0175).
+ */
+function holdingStructure(holdings: readonly ReportPage[]): SourceStructure {
+  return sourceStructure("yuanta-trade", holdings.flatMap((page) => page.grids.map((grid) => ({
+    reportType: page.reportType,
+    gridId: grid.gridId,
+    columns: grid.columns,
+    declaredColumns: grid.declaredColumns,
+    fieldDeclarations: grid.fieldDeclarations,
+  }))));
 }
 
 function gridCount(pages: readonly ReportPage[]): number {
@@ -1745,6 +1881,11 @@ export async function readYuantaTradeSource(
         completed: index + 1,
         total: requests.length,
       });
+      if (request.category === "holding" && holdings.length === input.holdingTypes.length) {
+        await product.event("collection", "advanced", "source-structure-recorded", {
+          sourceStructure: holdingStructure(holdings),
+        });
+      }
     }
   } catch (error) {
     await product.event("collection", "failed", "source-collection-failed", {

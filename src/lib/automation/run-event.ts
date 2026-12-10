@@ -3,6 +3,7 @@ import type {
   WorkflowProgressStatementType,
   WorkflowStage,
 } from "./workflow-executor.ts";
+import type { SourceStructure } from "./source-structure.ts";
 
 /** ADR 0059: readers take an event's meaning from its outcome and signal, never its code. */
 export const RUN_EVENT_OUTCOMES = ["started", "advanced", "completed", "failed"] as const;
@@ -25,6 +26,7 @@ type RunEventDetail = Readonly<{
   activity?: WorkflowProgressActivity;
   statementType?: WorkflowProgressStatementType;
   retrying?: boolean;
+  sourceStructure?: SourceStructure;
 }>;
 
 type PlainRunEvent = RunEventDetail & Readonly<{
