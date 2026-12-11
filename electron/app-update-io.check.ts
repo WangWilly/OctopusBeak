@@ -130,6 +130,32 @@ test("a checksum or size mismatch deletes the file and never leaves a ZIP behind
   }
 });
 
+test("a download that breaks on its first read leaves no partial file", async () => {
+  // The body breaks before the partial file could have opened, so a remove that
+  // runs before the open lands would leave the file behind; repeat to meet that order.
+  const brokenFetch = async () => new Response(
+    new ReadableStream({ pull: (controller) => controller.error(new Error("connection reset")) }),
+    { status: 200 },
+  );
+  // Each attempt gets its own directory: a later attempt's remove would clean an earlier one's leftover.
+  const directories = Array.from({ length: 100 }, () => temporaryDirectory());
+  try {
+    for (const directory of directories) {
+      const outcome = await downloadAppRelease({
+        directory,
+        release: release("http://127.0.0.1:1"),
+        onProgress: () => {},
+        fetch: brokenFetch as typeof fetch,
+      });
+      assert.equal(outcome, "download-failed");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(directories.flatMap((directory) => readdirSync(directory)), [], "no partial file outlives its failed download");
+  } finally {
+    for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("a refused or broken download is a download failure", async () => {
   const { origin, server } = await serve((request, response) => {
     if (request.url === "/missing.zip") response.writeHead(404).end();

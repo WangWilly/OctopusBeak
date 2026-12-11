@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -79,6 +79,9 @@ export async function downloadAppRelease(input: {
       signal: controller.signal,
     });
     if (!response.ok || !response.body) throw new Error(`download answered ${response.status}`);
+    // Open the partial file before streaming: a write stream opens its file in the background, so a body
+    // that breaks at once would let the remove below run first and the file appear after it.
+    const file = await open(partial, "w");
     // pipeline() rejects on a write error (a full disk, say) instead of leaving it uncaught and the download pending.
     await pipeline(
       Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
@@ -97,7 +100,7 @@ export async function downloadAppRelease(input: {
           }
         }
       },
-      createWriteStream(partial),
+      file.createWriteStream(),
     );
   } catch {
     await rm(partial, { recursive: true, force: true });
