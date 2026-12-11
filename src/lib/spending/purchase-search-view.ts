@@ -75,10 +75,13 @@ export function matchedItemLines(
   return Object.freeze({ lines: matched.slice(0, limit), more: Math.max(0, matched.length - limit) });
 }
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** An item name in runs, each run holding a search word marked as a hit. */
 export function highlightRuns(name: string, search: PurchaseSearch): readonly Readonly<{ text: string; hit: boolean }>[] {
-  const chars = [...name];
-  // Fold one character at a time so a hit in the folded text maps back to the characters shown.
+  // Fold one grapheme at a time so a hit in the folded text maps back to what is shown. A whole
+  // grapheme folds as the matcher folds the name: ｶﾞ becomes ガ and a combining accent joins its letter.
+  const chars = Array.from(GRAPHEMES.segment(name), (part) => part.segment);
   const owner = chars.flatMap((char, index) => [...foldSearchText(char)].map(() => index));
   const folded = chars.map(foldSearchText).join("");
   const foldedChars = [...folded];

@@ -113,6 +113,18 @@ test("the summary sums counted amounts and Matched items as the invoices list th
   });
 });
 
+test("the latest unit price is the newest purchase's, and only a purchase holding Matched items notes a left-out discount", () => {
+  const dearer = item("拿鐵", "80", "1", "80");
+  const cheaper = item("拿鐵", "65", "1", "65");
+  const summary = summarizePurchaseSearch([
+    found("invoice:old", "2026-09-01", [dearer], [dearer], "80"),
+    found("invoice:new", "2026-10-01", [cheaper], [cheaper], "65"),
+    found("invoice:seller", "2026-10-05", [item("會員折扣", "-5", "1", "-5")], [], "95"),
+  ]);
+  assert.deepEqual(summary.items?.unitPrice, { latest: twd("65"), lowest: twd("65"), highest: twd("80") });
+  assert.equal(summary.items?.excludesSeparateDiscounts, false, "a seller match's discount is no Matched item's");
+});
+
 test("a fractional quantity leaves the quantity out, and no Matched item leaves the item line out", () => {
   const loose = item("香蕉", "35", "0.35", "100");
   const bunch = item("香蕉", "60", "2", "30");

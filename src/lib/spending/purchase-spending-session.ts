@@ -243,6 +243,8 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
   private pairingNextOffset: number | null = null;
   private requestedMonthDataKey = "";
   private loadedMonthDataKey = "";
+  /** The record view the published search summary was read for. */
+  private searchSummaryViewKey = "";
   private candidatePageMonthKey = "";
   private candidatePageRequestId: string | null = null;
   private candidatePageTimer: PurchaseSpendingTimer | null = null;
@@ -535,7 +537,10 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       this.candidatePageNextOffset = null;
       this.publish({ monthCandidateCount: null });
     }
-    this.publish({ recordPageLoading: true, pageError: "" });
+    // A summary read for another search must not sit beside this one's manual
+    // matches while it loads; a newer read of the same search keeps it.
+    const viewKey = this.recordView().key;
+    this.publish({ recordPageLoading: true, pageError: "", ...(viewKey === this.searchSummaryViewKey ? {} : { recordSearchSummary: null }) });
     try {
       const page = await this.reader.read(knowledgeAt, () => this.options.transport.loadRecordPage(this.recordPageRequest(knowledgeAt, month, day)));
       if (!page || !this.isCurrentMonthRequest(requestToken) || this.recordView().month !== month) return;
@@ -560,6 +565,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
         hasMoreRecords: page.nextCursor !== null,
         recordSearchSummary: page.summary ?? null,
       });
+      this.searchSummaryViewKey = viewKey;
       this.loadedMonthDataKey = key;
       this.publishMonthPageRecords();
       this.scheduleCandidatePageLoad(knowledgeAt, candidateMonth, candidateKeyForMonth);
@@ -804,6 +810,7 @@ class PurchaseSpendingSessionImplementation implements PurchaseSpendingSession {
       this.recordPageRecords = page.records;
       this.recordPageNextCursor = page.nextCursor;
       this.publish({ hasMoreRecords: page.nextCursor !== null, recordSearchSummary: page.summary ?? null });
+      this.searchSummaryViewKey = this.recordView().key;
       this.loadedMonthDataKey = key;
       this.publishMonthPageRecords();
       this.scheduleCandidatePageLoad(knowledgeAt, this.value.activeMonth, `${knowledgeAt}:${this.value.activeMonth}`);

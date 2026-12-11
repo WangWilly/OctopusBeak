@@ -913,6 +913,30 @@ test("a search's summary comes from its first page and stays while later pages l
   session.dispose();
 });
 
+test("widening a search drops the month's summary until the every-month page arrives", async () => {
+  const everyMonth = deferred<any>();
+  const { calls, transport } = makeTransport({
+    loadRecordPage: async (input: any) => {
+      calls.recordPages.push(input);
+      if (input.month === null) return everyMonth.promise;
+      return { ...recordPage(input, [invoiceRecord("Invoice")]), summary: input.query ? searchSummary(1) : null };
+    },
+  });
+  const { session, current } = createSession(report(1), transport);
+  session.start();
+  session.setRecordFilter({ group: null, query: "拿鐵", scope: "month" });
+  await waitFor(() => current().recordSearchSummary?.count === 1);
+
+  session.setRecordFilter({ ...current().recordFilter, scope: "all" });
+  await waitFor(() => (calls.recordPages.at(-1) as any)?.month === null);
+  assert.equal(current().recordPageLoading, true);
+  assert.equal(current().recordSearchSummary, null, "the month's summary never stands for every month");
+
+  everyMonth.resolve({ ...recordPage(calls.recordPages.at(-1) as any, [invoiceRecord("Invoice")]), summary: searchSummary(3) });
+  await waitFor(() => current().recordSearchSummary?.count === 3);
+  session.dispose();
+});
+
 test("a page action under an every-month search reads the every-month page and its summary again", async () => {
   let found = 1;
   const { calls, transport } = makeTransport({

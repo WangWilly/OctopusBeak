@@ -53,6 +53,8 @@ test("the words a name holds are marked where the name shows them, full-width fo
   assert.deepEqual(highlightRuns("ＣＯＫＥ 可樂", search("coke")), [{ text: "ＣＯＫＥ", hit: true }, { text: " 可樂", hit: false }]);
   assert.deepEqual(highlightRuns("拿鐵 大杯", search("拿鐵 杯")), [{ text: "拿鐵", hit: true }, { text: " 大", hit: false }, { text: "杯", hit: true }]);
   assert.deepEqual(highlightRuns("司康", search("拿鐵")), [{ text: "司康", hit: false }]);
+  assert.deepEqual(highlightRuns("ｶﾞﾑ 1個", search("ガム")), [{ text: "ｶﾞﾑ", hit: true }, { text: " 1個", hit: false }]);
+  assert.deepEqual(highlightRuns("cafe\u0301 latte", search("café")), [{ text: "cafe\u0301", hit: true }, { text: " latte", hit: false }]);
 });
 
 function manual(occurredOn: string, note: string | null, amount = "65", personalCategory: ManualSpendingPurchase["personalCategory"] = "dining", currency = "TWD"): ManualSpendingPurchase {
