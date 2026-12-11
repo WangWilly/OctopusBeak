@@ -91,7 +91,8 @@ test("Spending page reads stop failed retries, recover stale versions and preser
           await page.addInitScript(spendingDesktopApiInitScript(model) + `;(${installReads.toString()})(${JSON.stringify({ model, scenario })});`);
           await page.goto(runtime.url + "#/spending");
           if (scenario === "failure") {
-            await page.getByRole("alert").filter({ hasText: "Synthetic query failure" }).waitFor();
+            await page.locator(".purchase-records-card [data-records-error='page']").waitFor();
+            assert.equal(await page.getByText("Synthetic query failure").count(), 0, "the raw error stays off the screen");
             await page.waitForTimeout(200);
             assert.deepEqual(await page.evaluate(() => window.__recordCalls), [1]);
             await page.evaluate(() => { window.__fail = false; window.__publish(1); });

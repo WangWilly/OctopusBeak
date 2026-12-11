@@ -45,6 +45,7 @@ export type SpendingPurchaseItemView = Readonly<{
   itemId: string;
   name: string | null;
   quantity: Readonly<{ coefficient: string; scale: number }> | null;
+  unitPrice: SpendingMatchingMoney | null;
   amount: SpendingMatchingMoney | null;
   sourceFacts: Readonly<Record<string, unknown>>;
 }>;

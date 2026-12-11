@@ -12,7 +12,7 @@ import { queryCurrentSpendingSummary } from "./purchase-report.ts";
 import { spendingIncludedKindSql } from "./pairing-projection-sql.ts";
 import { applyPGliteFinancialPageAction } from "./spending-command.ts";
 import type { FinancialCommittingPageActionRequest } from "../../lib/financial/page-actions.ts";
-import { applySpendingSummaryDelta } from "../../lib/spending/model.ts";
+import { applySpendingSummaryDelta, type SpendingRecordPageRequest } from "../../lib/spending/model.ts";
 import { rankSpendingManualPaymentCandidates } from "../canonical/spending-manual-pairing.ts";
 
 const transactions = Number(process.env.PGLITE_BENCHMARK_TRANSACTIONS ?? 100_000);
@@ -146,6 +146,38 @@ const after = await query.current();
 if (after.purchaseReport.knowledgeAt !== confirmed.result.knowledgeAt)
   throw new Error("warm candidate action version differs from the committed report");
 const verifyMs = performance.now() - totalStart;
+// The fixture lists no invoice items; two per invoice, a large latte on every fourth, give an item search rows to read.
+await store.exec(`
+  INSERT INTO einvoice_items(item_id, revision_id, sequence, completeness, name, quantity_coefficient, quantity_scale,
+    unit_price_coefficient, unit_price_scale, unit_price_currency, unit_price_currency_authority,
+    amount_coefficient, amount_scale, amount_currency, amount_currency_authority, source_fact_json)
+  SELECT decode(md5(encode(revision.revision_id, 'hex') || ':' || item.sequence), 'hex'), revision.revision_id, item.sequence, 'complete',
+         CASE WHEN item.sequence = 2 THEN '司康'
+              WHEN substring(revision.invoice_number from 3)::bigint % 4 = 0 THEN '拿鐵 大杯'
+              ELSE '美式 中杯' END,
+         '1', 0, '65', 0, 'TWD', 'taiwan/e-invoice/twd/v1', '65', 0, 'TWD', 'taiwan/e-invoice/twd/v1', '{}'
+    FROM einvoice_invoice_revisions revision CROSS JOIN (VALUES (1), (2)) AS item(sequence)
+`);
+const searchMonth = "2026-06";
+/** Two reads of one record page request: the first pays for what the query facade then holds for the version. */
+async function timedRecordPage(request: Omit<SpendingRecordPageRequest, "knowledgeAt">) {
+  const timings: number[] = [];
+  let page: Awaited<ReturnType<typeof query.recordPage>> | null = null;
+  for (let run = 0; run < 2; run += 1) {
+    const startedAt = performance.now();
+    page = await query.recordPage({ knowledgeAt: after.purchaseReport.knowledgeAt, limit: 50, ...request });
+    timings.push(performance.now() - startedAt);
+  }
+  if (!page || "stale" in page) throw new Error(`record page ${JSON.stringify(request)} was stale`);
+  return { firstMs: timings[0], secondMs: timings[1], records: page.records.length, matched: page.summary?.count ?? null };
+}
+const recordSearch = {
+  monthPage: await timedRecordPage({ month: searchMonth }),
+  monthSearch: await timedRecordPage({ month: searchMonth, query: "benchmark" }),
+  monthItemSearch: await timedRecordPage({ month: searchMonth, query: "拿鐵" }),
+  allMonthsSearch: await timedRecordPage({ month: null, query: "benchmark" }),
+  allMonthsItemSearch: await timedRecordPage({ month: null, query: "拿鐵 大杯" }),
+};
 const actualCounts = {
   transactions: Number(countRows.transactions),
   invoices: Number(countRows.invoices),
@@ -204,6 +236,7 @@ console.log(JSON.stringify({
   rankedCount: ranked.totalCandidateCount,
   affectedRecords: confirmed.result.affectedRecords.length,
   actualCounts,
+  recordSearch,
   timingGates,
   adr0028Pass,
 }, null, 2));

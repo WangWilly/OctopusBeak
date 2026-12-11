@@ -19,6 +19,7 @@ import type {
 } from "../../ledger/canonical/spending-match-strength.ts";
 import type { MerchantIdentity } from "../../ledger/canonical/spending-month-insights.ts";
 import type { ManualSpendingDto } from "./manual-spending.ts";
+import type { PurchaseSearchSummary } from "../../ledger/canonical/purchase-search.ts";
 import type { FinancialPageActionResult } from "../financial/page-actions.ts";
 export type { SpendingPairingCandidateView } from "./pairing-presentation.ts";
 export type {
@@ -145,9 +146,11 @@ export type SpendingRecordPageRequest = Readonly<{
   /** Canonical codes, or SPENDING_UNCLASSIFIED_CATEGORY_SELECTOR; the renderer expands display groups. */
   categoryCodes?: readonly string[] | null;
   /**
-   * Search within the month: a case-insensitive substring of the invoice
-   * seller or bank description, or an exact counted amount such as `1,444`.
-   * Requires month.
+   * A Purchase search over the month, or every month when month is null. The
+   * query splits on spaces into words; a record matches when each word
+   * appears in its invoice seller name or bank description or equals its
+   * counted amount (such as `1,444`), or when the words left over all appear
+   * in one of its invoice items. Letter case and full-width forms are ignored.
    */
   query?: string | null;
   /** `linked` lists only merged purchases (已合併). */
@@ -183,6 +186,8 @@ export type SpendingRecordPageDto = Readonly<{
   basis: SpendingRecordBasisFilter | null;
   records: readonly SpendingPurchaseReportView["records"][number][];
   nextCursor: string | null;
+  /** The Purchase search summary on a search's first page; null on later pages and without a search. */
+  summary: PurchaseSearchSummary | null;
 }>;
 
 export type SpendingCandidatePageRequest = Readonly<{

@@ -367,7 +367,7 @@ test("record search and the linked filter compose with day, category, and the ke
     const teaInvoice = await fixture.commitInvoice({ stableKey: "SR00000003:2026-09-07", date: "2026-09-07", sellerTaxId: "30000003", sellerName: "Tea", items: [{ sequence: 1, name: "Tea", amount: "300" }] });
     const teaBank = await fixture.addTransaction({ amount: "301", date: "2026-09-07", description: "Tea" });
     await fixture.link(teaInvoice, teaBank);
-    await fixture.addTransaction({ amount: "50", date: "2026-10-01", description: "coffee" });
+    const octoberCoffee = await fixture.addTransaction({ amount: "50", date: "2026-10-01", description: "coffee" });
     const query = createPGliteSpendingQuery(fixture.store);
     const knowledgeAt = await fixture.knowledgeAt();
     const ids = (read: Awaited<ReturnType<typeof page>>) => read.records.map((record) => record.purchaseId).sort();
@@ -402,7 +402,7 @@ test("record search and the linked filter compose with day, category, and the ke
     assert.equal(linkedSecond.nextCursor, null);
     assert.equal((await page({ month: "2026-09", basis: "linked", query: "coffee", limit: 100 })).records.length, 1);
     assert.equal((await page({ month: "2026-09", basis: "linked", query: "books", limit: 100 })).records.length, 0);
-    await assert.rejects(page({ month: null, query: "coffee" }), /needs a month/u);
+    assert.deepEqual(ids(await page({ month: null, query: "coffee", limit: 100 })), [...ids(coffee), `transaction:${octoberCoffee}`].sort(), "all months add October's coffee");
   } finally {
     await fixture.close();
   }

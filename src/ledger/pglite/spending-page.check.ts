@@ -58,6 +58,31 @@ test("the Spending page and its version read canonical purchases and Manual Asse
   });
 });
 
+test("a manual purchase counts in the Spending summary only, never as a Purchase record or in the ledger's search summary", async () => {
+  await withStore(async (store) => {
+    const spending = createPGliteSpendingQuery(store);
+    const { knowledgeAt } = await readSpendingPageVersion(store);
+    const search = () => spending.recordPage({ knowledgeAt, month: null, query: "拿鐵 外帶" });
+    const before = { records: (await spending.current()).purchaseReport.records.map((record) => record.purchaseId), search: await search(), page: await readSpendingPage(store) };
+    const { assetId } = await apply(store, {
+      kind: "createAsset", category: "cash", name: "Wallet", currency: "TWD",
+      firstValuation: { valuedOn: "2026-10-01", amount: "500", source: "counted", note: null },
+    });
+    await apply(store, {
+      kind: "addTransaction", accountId: assetId,
+      transaction: { kind: "purchase", personalCategory: "dining", occurredOn: "2026-10-02", amount: "65", note: "拿鐵 外帶" },
+    });
+
+    const page = await readSpendingPage(store);
+    assert.equal(page.purchaseReport.summary!.recordCount, before.page.purchaseReport.summary!.recordCount + 1, "the Spending summary counts it");
+    assert.deepEqual(page.manual?.purchases.map((purchase) => purchase.note), ["拿鐵 外帶"]);
+    assert.deepEqual((await spending.current()).purchaseReport.records.map((record) => record.purchaseId), before.records, "no Purchase record carries it");
+    const after = await search();
+    assert.deepEqual(after, before.search, "the ledger's search neither lists nor sums it");
+    assert.ok(!("stale" in after) && after.records.length === 0 && after.summary?.count === 0);
+  });
+});
+
 test("a page is behind when canonical data moved forward or Manual Assets changed, and not otherwise", () => {
   const page = { purchaseReport: { knowledgeAt: 5 }, manual: { revision: 2, purchases: [] } } as unknown as SpendingPageDto;
   assert.equal(spendingPageBehind(page, { knowledgeAt: 5, manualRevision: 2 }), false);

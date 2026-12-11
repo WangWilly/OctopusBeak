@@ -4,7 +4,9 @@ import { translations } from "../i18n/i18n.ts";
 import { PERSONAL_CATEGORY_CODES } from "../../ledger/canonical/personal-category-codes.ts";
 import { personalCategoryLabels } from "../../ledger/canonical/transaction-taxonomy.ts";
 import {
+  dayHeadingText,
   decidedAtText,
+  longDateText,
   mergedReasons,
   pairingAmountsDiffer,
   paymentLogo,
@@ -173,4 +175,11 @@ test("a plain decimal drops trailing zeros, so a quantity of 1 stored at scale 3
   assert.equal(plainDecimalText({ coefficient: "250", scale: 2 }), "2.5");
   assert.equal(plainDecimalText({ coefficient: "12", scale: 0 }), "12");
   assert.equal(plainDecimalText({ coefficient: "-1500", scale: 3 }), "-1.5");
+});
+
+test("a day heading carries its year only beside the current year it is not in", () => {
+  assert.equal(dayHeadingText("2025-12-28", "zh-TW", "2026"), longDateText("2025-12-28", "zh-TW"));
+  assert.match(dayHeadingText("2025-12-28", "en", "2026"), /2025/u);
+  assert.doesNotMatch(dayHeadingText("2026-10-05", "zh-TW", "2026"), /2026/u);
+  assert.doesNotMatch(dayHeadingText("2025-12-28", "zh-TW"), /2025/u, "a one-month list leaves the year to the month title");
 });

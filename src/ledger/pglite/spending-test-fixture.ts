@@ -80,6 +80,10 @@ export type FixtureInvoiceItem = Readonly<{
   sequence: number;
   name: string | null;
   amount: string | null;
+  /** A decimal such as `0.35`; one by default. */
+  quantity?: string;
+  /** The listed unit price; the amount by default. */
+  unitPrice?: string;
   completeness?: "complete" | "incomplete";
 }>;
 
@@ -136,6 +140,11 @@ export function uuidText(value: Uint8Array): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function decimal(value: string) {
+  const [whole = "0", fraction = ""] = value.split(".");
+  return { coefficient: BigInt(`${whole}${fraction}`).toString(), scale: fraction.length };
+}
+
 function money(coefficient: string) {
   return { coefficient, scale: 0, currency: "TWD" as const, currencyAuthority: PGLITE_EINVOICE_CURRENCY_AUTHORITY };
 }
@@ -149,8 +158,8 @@ export function fixtureInvoice(input: FixtureInvoiceInput): CanonicalEInvoiceInp
         sequence: item.sequence,
         completeness: "complete",
         name: item.name,
-        quantity: { coefficient: "1", scale: 0 },
-        unitPrice: money(item.amount),
+        quantity: decimal(item.quantity ?? "1"),
+        unitPrice: money(item.unitPrice ?? item.amount),
         amount: money(item.amount),
         sourceFacts: { providerItemOrdinal: item.sequence },
       });
@@ -465,6 +474,9 @@ export async function createSpendingCategoryFixture() {
 
   async function commitInvoice(input: FixtureInvoiceInput): Promise<string> {
     const ordinal = ++captureCount;
+    // A capture admits only invoices inside its scope, so each captures the invoice's own month.
+    const month = (input.date ?? "2026-09-01").slice(0, 7);
+    const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
     await commitPGliteCanonicalEInvoiceCapture(store, {
       captureId: `fixture-invoice-capture-${ordinal}`,
       sourceConnectionKey: CONNECTION,
@@ -472,8 +484,8 @@ export async function createSpendingCategoryFixture() {
       subjectDigest: SUBJECT,
       observedAt: `2026-09-02T00:00:${String(ordinal % 60).padStart(2, "0")}Z`,
       scope: {
-        startDate: "2026-09-01",
-        endDate: "2026-09-30",
+        startDate: `${month}-01`,
+        endDate: monthEnd,
         kind: "bounded-range",
         completeness: "complete-range",
         invoiceCompleteness: "complete",

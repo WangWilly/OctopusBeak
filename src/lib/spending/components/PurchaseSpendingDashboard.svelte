@@ -19,7 +19,18 @@
     createPurchaseSpendingSession,
     type PurchaseSpendingFeedback,
     type PurchaseSpendingReport,
+    type SpendingSearchScope,
   } from "../purchase-spending-session.ts";
+  import {
+    countedForDisplay,
+    highlightRuns,
+    manualPurchasesShown,
+    matchedItemLines,
+    matchedLineAmount,
+    parsePurchaseSearch,
+    searchSummaryWithManual,
+    unitPriceRange,
+  } from "../purchase-search-view.ts";
   import {
     createDesktopSpendingReviewTransport,
     createSpendingReviewStore,
@@ -44,6 +55,7 @@
     pairingAmountsDiffer,
     paymentLogo,
     paymentMethodText,
+    plainDecimalText,
     recordCategoryText,
     recordGroups,
     recordMerchant,
@@ -59,7 +71,7 @@
   import SpendingPurchaseModal from "./SpendingPurchaseModal.svelte";
   import ManualSpendingList from "./ManualSpendingList.svelte";
   import type { ManualSpendingPurchase } from "$lib/spending/manual-spending.ts";
-  import { moneyText, type ExactMoney } from "./money-text.ts";
+  import { moneyRangeText, moneyText, type ExactMoney } from "./money-text.ts";
 
   type PurchaseReport = PurchaseSpendingReport;
 
@@ -108,13 +120,12 @@
   let selectedPaymentId = "";
   let paymentVisibleCount = 10;
   let monthCandidateCount: number | null = null;
-  let recordPageLoading = false;
   let hasMoreRecords = false;
   let pairingCandidates: readonly SpendingPairingCandidateView[] | null = null;
   let validatedSelectedCandidate: SpendingPairingCandidateView | null = null;
   let pairingCandidateTotal = 0;
   let pairingCandidatesLoading = false;
-  let pageError = "";
+  let candidatePageError = "";
   let searchText = "";
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let mergeTab: "pending" | "merged" | null = null;
@@ -132,15 +143,19 @@
   $: months = $spendingState.months;
   $: selectedDay = $spendingState.selectedDay;
   $: recordFilter = $spendingState.recordFilter;
+  $: recordSearchSummary = $spendingState.recordSearchSummary;
   $: busyAction = $spendingState.busyAction;
   $: actionError = $spendingState.actionError;
-  $: pageError = $spendingState.pageError;
+  $: candidatePageError = $spendingState.candidatePageError;
   $: pairingFeedback = $spendingState.pairingFeedback;
   $: pairingInvoice = $spendingState.pairingInvoice;
   $: selectedPaymentId = $spendingState.selectedPaymentId;
   $: paymentVisibleCount = $spendingState.paymentVisibleCount;
   $: monthCandidateCount = $spendingState.monthCandidateCount;
-  $: recordPageLoading = $spendingState.recordPageLoading;
+  $: recordPage = $spendingState.recordPage;
+  // A refresh of the list keeps what it shows and marks the card; a next page marks its own button.
+  $: refreshingRecords = recordPage.status === "loading" && recordPage.read === "page";
+  $: recordReadFailed = recordPage.status === "failed" ? recordPage.read : null;
   $: hasMoreRecords = $spendingState.hasMoreRecords;
   $: pairingCandidates = $spendingState.pairingCandidates;
   $: validatedSelectedCandidate = $spendingState.validatedSelectedCandidate;
@@ -205,7 +220,17 @@
   $: selectedPayment = pairingCandidates?.find((candidate) => candidate.transactionId === selectedPaymentId)
     ?? (validatedSelectedCandidate?.transactionId === selectedPaymentId ? validatedSelectedCandidate : null);
   $: visibleTotals = totalsForMonth(report, activeMonth);
-  $: detailsMonthRecords = report.records.filter((record) => record.occurrence.value.startsWith(`${activeMonth}-`));
+  $: allMonths = recordFilter.scope === "all";
+  $: listMonth = allMonths ? null : activeMonth;
+  $: search = parsePurchaseSearch(recordFilter.query);
+  $: manualShown = manualPurchasesShown(manualPurchases, { month: listMonth, day: selectedDay, group: recordFilter.group, search });
+  $: searchSummary = search && recordSearchSummary && recordReadFailed !== "page" ? searchSummaryWithManual(recordSearchSummary, manualShown) : null;
+  $: searchAnnouncement = searchSummary === null ? ""
+    : searchSummary.count === 0 ? $t.spendingReview.noMatches
+    : $t.spendingReview.searchAnnounce(searchSummary.count);
+  // The box mirrors a search the session cleared, such as with Clear filter, unless an edit waits to apply.
+  $: if (recordFilter.query === "" && searchTimer === null) searchText = "";
+  $: detailsMonthRecords = report.records.filter((record) => listMonth === null || record.occurrence.value.startsWith(`${listMonth}-`));
   $: detailsVisibleRecords = detailsMonthRecords
     .filter((record) => selectedDay === null || record.occurrence.value.startsWith(selectedDay))
     .slice()
@@ -217,6 +242,9 @@
       ? report.summary.dayTotals.find((summary) => summary.date === selectedDay)?.recordCount ?? 0
       : monthSummary?.recordCount ?? 0
     : 0;
+  $: listPeriod = allMonths ? $t.spendingReview.searchAllMonths : selectedDay ? dateText(selectedDay) : monthText(activeMonth, $locale);
+  // A search counts what it found, the number its summary gives, and nothing until that arrives.
+  $: listCount = search ? searchSummary?.count ?? null : report.summary ? periodRecordCount : detailsVisibleRecords.length;
   $: cards = report.summary ? readSpendingCards(report.summary, { month: activeMonth, today }) : null;
   $: monthEmpty = cards?.monthPanel === "empty";
   $: reading = report.summary ? readSpendingMonth(report.summary, { month: activeMonth, today }) : null;
@@ -248,7 +276,7 @@
     ? reading.caveat.kind === "may-include-duplicates"
     : report.totalStatus === "includes-pending-confirmation";
   $: filterActive = recordFilter.group !== null || recordFilter.query !== "";
-  $: liveRecords = visibleRecordsOf(report, activeMonth, selectedDay);
+  $: liveRecords = visibleRecordsOf(report, listMonth, selectedDay);
   $: detailShown = detailRecord ? currentRecordFor(liveRecords, detailRecord) : null;
   $: detailIndex = detailShown ? liveRecords.findIndex((record) => record.purchaseId === detailShown.purchaseId) : -1;
   $: detailPendingItem = detailShown ? pendingItemFor(detailShown) : null;
@@ -292,6 +320,22 @@
     return recordMerchant($t, record);
   }
 
+  /** The id a row's parts take, so the row names itself by merchant and amount and describes the rest. */
+  function rowId(record: PurchaseRecord) {
+    return `purchase-${encodeURIComponent(record.purchaseId)}`;
+  }
+
+  /** One id per line, so a screen reader hears each Matched item line apart. */
+  function rowDescription(record: PurchaseRecord, matched: Readonly<{ lines: readonly unknown[]; more: number }> | null) {
+    const id = rowId(record);
+    return [
+      `${id}-meta`,
+      ...(matched?.lines.map((_, index) => `${id}-item-${index}`) ?? []),
+      ...(matched && matched.more > 0 ? [`${id}-more`] : []),
+      ...(record.basis === "linked" || record.possibleDuplicate ? [`${id}-status`] : []),
+    ].join(" ");
+  }
+
   function pairingRecordLabel(candidate: SpendingPairingCandidateView) {
     return candidate.description ?? $t.purchaseSpending.merchantUnavailable;
   }
@@ -305,9 +349,9 @@
     return recordTotals(sourceReport.records.filter((record) => record.occurrence.value.startsWith(`${month}-`)));
   }
 
-  function visibleRecordsOf(sourceReport: PurchaseReport, month: string, day: string | null) {
+  function visibleRecordsOf(sourceReport: PurchaseReport, month: string | null, day: string | null) {
     return sourceReport.records
-      .filter((record) => record.occurrence.value.startsWith(`${month}-`) && (day === null || record.occurrence.value.startsWith(day)))
+      .filter((record) => (month === null || record.occurrence.value.startsWith(`${month}-`)) && (day === null || record.occurrence.value.startsWith(day)))
       .slice()
       .sort((left, right) => right.occurrence.value.localeCompare(left.occurrence.value) || left.purchaseId.localeCompare(right.purchaseId));
   }
@@ -345,35 +389,38 @@
   }
 
   function followToday(date: string) {
-    const before = get(spendingState).activeMonth;
     spendingSession.setToday(date);
-    if (get(spendingState).activeMonth === before) return;
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = null;
-    searchText = "";
   }
 
+  /** Apply what the box holds now rather than after the typing pause. */
+  function applySearch(scope: SpendingSearchScope = recordFilter.scope) {
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    spendingSession.setRecordFilter({ ...recordFilter, query: searchText, scope });
+  }
+
+  /** Words still waiting out the typing pause go with the change, so the new month reads them once. */
   function chooseMonth(month: string) {
-    searchText = "";
-    spendingSession.chooseMonth(month);
+    const heldWords = searchTimer === null ? undefined : searchText;
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    spendingSession.chooseMonth(month, heldWords);
   }
 
   function chooseGroup(group: CategoryBreakdownKey | null) {
-    spendingSession.setRecordFilter({ group, query: recordFilter.query });
+    spendingSession.setRecordFilter({ ...recordFilter, group });
   }
 
   function searchRecords(value: string) {
     searchText = value;
     if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      searchTimer = null;
-      spendingSession.setRecordFilter({ group: recordFilter.group, query: searchText });
-    }, 250);
+    searchTimer = setTimeout(() => applySearch(), 250);
   }
 
   function clearRecordFilter() {
-    searchText = "";
-    spendingSession.setRecordFilter({ group: null, query: "" });
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    spendingSession.setRecordFilter({ group: null, query: "", scope: "month" });
   }
 
   function openPurchase(record: PurchaseRecord) {
@@ -426,6 +473,15 @@
   }
 </script>
 
+{#snippet countText(parts: Readonly<{ before: string; after: string }>, count: number)}{parts.before}<span class="num">{count}</span>{parts.after}{/snippet}
+
+{#snippet recordsError(read: "page" | "more")}
+  <div class="records-error" role="alert" data-records-error={read}>
+    <span>{$t.spendingReview.recordsLoadFailed}</span>
+    <button type="button" class="button secondary" data-records-retry onclick={() => spendingSession.retryRecordPage()}>{$t.common.retry}</button>
+  </div>
+{/snippet}
+
 <DashboardShell
   active="spending"
   eyebrow={$t.spending.eyebrow}
@@ -466,11 +522,12 @@
   </svelte:fragment>
 
   <div class="content spending-dashboard purchase-spending" data-spending-canonical data-purchase-report>
-    {#if recordPageLoading || isUpdating}
+    {#if recordPage.status === "loading" || isUpdating}
       <p class="visually-hidden" role="status" data-spending-updating>{$t.common.loading}</p>
     {/if}
-    {#if actionErrorText || pageError}
-      <section class="card purchase-action-error" role="alert">{actionErrorText || pageError}</section>
+    <p class="visually-hidden" role="status" data-search-announcement>{searchAnnouncement}</p>
+    {#if actionErrorText || candidatePageError}
+      <section class="card purchase-action-error" role="alert">{actionErrorText || candidatePageError}</section>
     {/if}
 
     <div class="block-frame">
@@ -755,12 +812,13 @@
     {/if}
 
     <div class="block-frame">
-    <section class="card purchase-records-card" aria-labelledby="spending-records-title">
+    <section class="card purchase-records-card" aria-labelledby="spending-records-title" aria-busy={refreshingRecords}>
+      {#if refreshingRecords}<span class="records-spinner" aria-hidden="true" data-records-refreshing></span>{/if}
       <header class="records-head">
         <div class="records-title">
           <div>
             <h2 id="spending-records-title">{$t.purchaseSpending.purchases}</h2>
-            <p>{$t.spendingReview.purchasesMeta(selectedDay ? dateText(selectedDay) : monthText(activeMonth, $locale), report.summary ? periodRecordCount : detailsVisibleRecords.length)}</p>
+            <p>{$t.spendingReview.purchasesMeta(listPeriod, listCount)}</p>
           </div>
           {#if selectedDay}<button type="button" class="button secondary" onclick={() => spendingSession.chooseDay(null)}>{$t.purchaseSpending.showFullMonth}</button>{/if}
           {#if report.summary}
@@ -775,93 +833,159 @@
                 oninput={(event) => searchRecords(event.currentTarget.value)}
               />
             </label>
+            {#if searchText.trim() !== ""}
+              <div class="filters search-scope" role="group" aria-label={$t.spendingReview.searchScopeAria} data-search-scope>
+                <button type="button" class="filter-btn" aria-pressed={!allMonths} onclick={() => applySearch("month")}>{$t.spendingReview.searchThisMonth}</button>
+                <button type="button" class="filter-btn" aria-pressed={allMonths} data-search-all-months onclick={() => applySearch("all")}>{$t.spendingReview.searchAllMonths}</button>
+              </div>
+            {/if}
           {/if}
         </div>
-        {#if report.summary && breakdown.length > 0}
+        {#if searchSummary && searchSummary.count > 0}
+          {@const found = $t.spendingReview.searchFound(searchSummary.count)}
+          {@const paren = $t.spendingReview.parenthetical}
+          <div class="search-summary" data-search-summary>
+            <p data-search-found>{found.beforeCount}<span class="num">{searchSummary.count}</span>{found.afterCount}{#each countedForDisplay(searchSummary.counted) as total, index (total.currency)}{#if index > 0}<span data-sensitive>{" / "}</span>{/if}<span class="money" data-sensitive>{amountText(total)}</span>{/each}{found.afterAmounts}{#if searchSummary.possibleDuplicate}<span class="search-caveat" data-search-pending>{paren.before}{$t.purchaseSpending.includesPending}{paren.after}</span>{/if}</p>
+            {#if searchSummary.items}
+              {@const items = searchSummary.items}
+              <p data-search-items>
+                {@render countText($t.spendingReview.searchItemsFound(items.purchaseCount), items.purchaseCount)}
+                {#if items.amount}{" · "}{$t.spendingReview.searchItemAmount} <span class="money" data-sensitive>{amountText(items.amount)}</span>{/if}
+                {#if items.quantity}{" · "}<span data-search-quantity>{$t.spendingReview.searchQuantity} <span class="num">{plainDecimalText(items.quantity)}</span></span>{/if}
+                {#if items.excludesSeparateDiscounts}{" · "}<span data-search-excludes-discounts>{$t.spendingReview.searchExcludesDiscounts}</span>{/if}
+              </p>
+              {#if items.unitPrices.length > 0}
+                <div class="unit-prices" data-search-unit-prices>
+                  <span class="unit-prices-label" id="search-unit-prices-label">{$t.spendingReview.searchUnitPrices}</span>
+                  <ul aria-labelledby="search-unit-prices-label">
+                    {#each items.unitPrices.slice(0, 3) as price (price.name)}
+                      {@const range = unitPriceRange(price)}
+                      <li data-search-unit-price>
+                        <span class="unit-name">{price.name}</span>
+                        <span class="unit-figures">{$t.spendingReview.searchLatestPrice} <span class="money" data-sensitive>{amountText(price.latest)}</span>{#if range}<span class="unit-range" data-sensitive>{paren.before}<span class="num">{moneyRangeText(range.lowest, range.highest, $locale)}</span>{paren.after}</span>{/if}</span>
+                      </li>
+                    {/each}
+                    {#if items.unitPrices.length > 3}
+                      <li class="unit-more" data-search-unit-prices-more>{@render countText($t.spendingReview.searchUnitPricesMore(items.unitPrices.length - 3), items.unitPrices.length - 3)}</li>
+                    {/if}
+                  </ul>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+        {#if report.summary && breakdown.length > 0 && !allMonths}
           <div class="filters category-filter" role="group" aria-label={$t.spendingReview.categoryFilterAria}>
             <button type="button" class="filter-btn" aria-pressed={recordFilter.group === null} onclick={() => chooseGroup(null)}>
-              {$t.spendingReview.allCategories}<span class="chip-count num">{monthSummary?.recordCount ?? 0}</span>
+              {$t.spendingReview.allCategories}{#if !search}<span class="chip-count num">{monthSummary?.recordCount ?? 0}</span>{/if}
             </button>
             {#each breakdown.filter((row) => row.count > 0) as row (row.key)}
               <button type="button" class="filter-btn" aria-pressed={recordFilter.group === row.key} data-category-filter={row.key} onclick={() => chooseGroup(row.key)}>
-                <span class="category-dot" style:background={SPENDING_GROUP_COLORS[row.key]} aria-hidden="true"></span>{groupLabel($t, row.key)}<span class="chip-count num">{row.count}</span>
+                <span class="category-dot" style:background={SPENDING_GROUP_COLORS[row.key]} aria-hidden="true"></span>{groupLabel($t, row.key)}{#if !search}<span class="chip-count num">{row.count}</span>{/if}
               </button>
             {/each}
           </div>
         {/if}
       </header>
       <div class="purchase-record-list">
-        {#each detailsRecordGroups as group (group.date)}
-          <section class="purchase-day-group" data-purchase-day={group.date}>
-            <header class="purchase-day-heading">
-              <strong>{dayHeadingText(group.date, $locale)}</strong>
-              <span>{$t.purchaseSpending.recordsCount(group.records.length)}</span>
-              <div class="day-totals">{#each dayTotalsFor(reading, group.date, group.totals) as total (total.currency)}<span class="money" data-sensitive>{amountText(total)}</span>{/each}</div>
-            </header>
-            {#each group.records as record (record.purchaseId)}
-              {@const groups = recordGroups(record)}
-              <button
-                type="button"
-                class="purchase-record"
-                data-purchase-record
-                data-purchase-id={record.purchaseId}
-                data-basis={record.basis}
-                data-transaction-id={record.transaction?.transactionId ?? ""}
-                data-possible-duplicate={record.possibleDuplicate}
-                aria-label={$t.spendingReview.openPurchase(recordLabel(record))}
-                onclick={() => openPurchase(record)}
-              >
-                <span class="category-dot" style:background={SPENDING_GROUP_COLORS[groups[0] ?? "unclassified"]} aria-hidden="true"></span>
-                <span class="record-texts">
-                  <strong>{recordLabel(record)}</strong>
-                  <span>{recordCategoryText($t, record)} · <span class="payment">{#if paymentLogo(record)}<InstitutionLogo institution={paymentLogo(record)} size={14} />{/if}{paymentMethodText($t, record)}</span>{#if occurrenceBasisLabel(record)}{" · "}<span class="fallback-date" data-date-basis="posting-date-fallback">{occurrenceBasisLabel(record)}</span>{/if}</span>
-                </span>
-                {#if record.basis === "linked"}
-                  <span class="status-tag merged" data-status="merged"><Link size={12} strokeWidth={2.2} aria-hidden="true" />{$t.spendingReview.statusMerged}</span>
-                {:else if record.possibleDuplicate}
-                  <span class="status-tag pending" data-status="pending"><GitMerge size={12} strokeWidth={2.2} aria-hidden="true" />{$t.spendingReview.statusPending}</span>
-                {/if}
-                <strong class="record-amount money" data-sensitive>{amountText(record.amount, record.basis === "refund")}</strong>
-                <span class="record-chevron" aria-hidden="true"><ChevronRight size={16} strokeWidth={2} /></span>
-              </button>
-            {/each}
-          </section>
-        {:else}
-          <div class="purchase-empty">
-            {#if filterActive}
-              <strong>{$t.spendingReview.noMatches}</strong>
-              <button type="button" class="button" onclick={clearRecordFilter}>{$t.spendingReview.clearFilter}</button>
-            {:else if monthEmpty}
-              <div class="records-empty" data-records-empty>
-                <span class="records-empty-icon" aria-hidden="true"><ReceiptText size={24} strokeWidth={1.8} /></span>
-                <strong>{$t.spendingReview.recordsEmptyTitle}</strong>
-                <p>{$t.spendingReview.recordsEmptyBody}</p>
-                <div class="records-empty-actions">
-                  <a class="button primary" href="#/automation" data-go-automation><RefreshCw size={15} strokeWidth={2} aria-hidden="true" />{$t.spendingReview.goToAutomation}</a>
-                  <button type="button" class="button" aria-expanded={basisOpen} aria-controls="spending-basis" data-learn-basis onclick={() => basisOpen = !basisOpen}><Info size={15} strokeWidth={2} aria-hidden="true" />{$t.spendingReview.learnBasis}</button>
-                </div>
-                {#if basisOpen}
-                  <section class="spending-basis" id="spending-basis" aria-labelledby="spending-basis-title" data-spending-basis>
-                    <h3 id="spending-basis-title">{$t.purchaseSpending.basisTitle}</h3>
-                    <p>{$t.purchaseSpending.basisDescription}</p>
-                    <p>{$t.purchaseSpending.refundPeriod}</p>
-                  </section>
-                {/if}
-              </div>
-            {:else}
-              <strong>{$t.purchaseSpending.noPurchases}</strong><span>{$t.purchaseSpending.chooseOtherPeriod}</span>
-            {/if}
+        {#if recordReadFailed === "page"}
+          <div class="records-failed">
+            {@render recordsError("page")}
           </div>
-        {/each}
+        {:else}
+          {#each detailsRecordGroups as group (group.date)}
+            <section class="purchase-day-group" data-purchase-day={group.date}>
+              <header class="purchase-day-heading">
+                <strong>{dayHeadingText(group.date, $locale, allMonths ? today.slice(0, 4) : undefined)}</strong>
+                <span>{$t.purchaseSpending.recordsCount(group.records.length)}</span>
+                <div class="day-totals">{#each dayTotalsFor(reading, group.date, group.totals) as total (total.currency)}<span class="money" data-sensitive>{amountText(total)}</span>{/each}</div>
+              </header>
+              {#each group.records as record (record.purchaseId)}
+                {@const groups = recordGroups(record)}
+                {@const matched = search ? matchedItemLines(record, search) : null}
+                {@const id = rowId(record)}
+                <button
+                  type="button"
+                  class="purchase-record"
+                  data-purchase-record
+                  data-purchase-id={record.purchaseId}
+                  data-basis={record.basis}
+                  data-transaction-id={record.transaction?.transactionId ?? ""}
+                  data-possible-duplicate={record.possibleDuplicate}
+                  aria-labelledby="{id}-name {id}-amount"
+                  aria-describedby={rowDescription(record, matched)}
+                  onclick={() => openPurchase(record)}
+                >
+                  <span class="category-dot" style:background={SPENDING_GROUP_COLORS[groups[0] ?? "unclassified"]} aria-hidden="true"></span>
+                  <span class="record-texts">
+                    <strong id="{id}-name">{recordLabel(record)}</strong>
+                    <span id="{id}-meta">{recordCategoryText($t, record)} · <span class="payment">{#if paymentLogo(record)}<InstitutionLogo institution={paymentLogo(record)} size={14} />{/if}{paymentMethodText($t, record)}</span>{#if occurrenceBasisLabel(record)}{" · "}<span class="fallback-date" data-date-basis="posting-date-fallback">{occurrenceBasisLabel(record)}</span>{/if}</span>
+                    {#if search && matched && matched.lines.length > 0}
+                      <span class="matched-items" data-matched-items>
+                        {#each matched.lines as item, line (item.itemId)}
+                          {@const lineAmount = matchedLineAmount(item)}
+                          <span class="matched-item" id="{id}-item-{line}" data-matched-item>
+                            <span class="matched-name">{#each highlightRuns(item.name ?? "", search) as run, index (index)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</span>
+                            <span class="matched-figures">{#if item.quantity && item.unitPrice}{" · "}<span class="num">{plainDecimalText(item.quantity)}</span> × <span class="money" data-sensitive>{amountText(item.unitPrice)}</span>{/if}{#if lineAmount}{" · "}<span class="money" data-sensitive>{amountText(lineAmount)}</span>{/if}</span>
+                          </span>
+                        {/each}
+                        {#if matched.more > 0}<span class="matched-item matched-more" id="{id}-more" data-matched-more>{@render countText($t.spendingReview.matchedItemsMore(matched.more), matched.more)}</span>{/if}
+                      </span>
+                    {/if}
+                  </span>
+                  {#if record.basis === "linked"}
+                    <span class="status-tag merged" id="{id}-status" data-status="merged"><Link size={12} strokeWidth={2.2} aria-hidden="true" />{$t.spendingReview.statusMerged}</span>
+                  {:else if record.possibleDuplicate}
+                    <span class="status-tag pending" id="{id}-status" data-status="pending"><GitMerge size={12} strokeWidth={2.2} aria-hidden="true" />{$t.spendingReview.statusPending}</span>
+                  {/if}
+                  <strong class="record-amount money" id="{id}-amount" data-sensitive>{amountText(record.amount, record.basis === "refund")}</strong>
+                  <span class="record-chevron" aria-hidden="true"><ChevronRight size={16} strokeWidth={2} /></span>
+                </button>
+              {/each}
+            </section>
+          {:else}
+            <div class="purchase-empty" data-records-pending={refreshingRecords ? "" : undefined}>
+              {#if refreshingRecords}
+                <!-- A first page on its way is no answer yet, so no empty state shows. -->
+              {:else if filterActive}
+                <strong>{$t.spendingReview.noMatches}</strong>
+                <button type="button" class="button" onclick={clearRecordFilter}>{$t.spendingReview.clearFilter}</button>
+              {:else if monthEmpty}
+                <div class="records-empty" data-records-empty>
+                  <span class="records-empty-icon" aria-hidden="true"><ReceiptText size={24} strokeWidth={1.8} /></span>
+                  <strong>{$t.spendingReview.recordsEmptyTitle}</strong>
+                  <p>{$t.spendingReview.recordsEmptyBody}</p>
+                  <div class="records-empty-actions">
+                    <a class="button primary" href="#/automation" data-go-automation><RefreshCw size={15} strokeWidth={2} aria-hidden="true" />{$t.spendingReview.goToAutomation}</a>
+                    <button type="button" class="button" aria-expanded={basisOpen} aria-controls="spending-basis" data-learn-basis onclick={() => basisOpen = !basisOpen}><Info size={15} strokeWidth={2} aria-hidden="true" />{$t.spendingReview.learnBasis}</button>
+                  </div>
+                  {#if basisOpen}
+                    <section class="spending-basis" id="spending-basis" aria-labelledby="spending-basis-title" data-spending-basis>
+                      <h3 id="spending-basis-title">{$t.purchaseSpending.basisTitle}</h3>
+                      <p>{$t.purchaseSpending.basisDescription}</p>
+                      <p>{$t.purchaseSpending.refundPeriod}</p>
+                    </section>
+                  {/if}
+                </div>
+              {:else}
+                <strong>{$t.purchaseSpending.noPurchases}</strong><span>{$t.purchaseSpending.chooseOtherPeriod}</span>
+              {/if}
+            </div>
+          {/each}
+        {/if}
       </div>
       {#if hasMoreRecords}
         <div class="records-more">
-          <button type="button" class="button" disabled={recordPageLoading} data-load-more-records onclick={() => void loadMoreRecords()}>
-            {recordPageLoading ? $t.common.loading : $t.purchaseSpending.showMore}
-          </button>
+          {#if recordReadFailed === "more"}
+            {@render recordsError("more")}
+          {:else}
+            <button type="button" class="button" disabled={recordPage.status === "loading"} data-load-more-records onclick={() => void loadMoreRecords()}>
+              {recordPage.status === "loading" && recordPage.read === "more" ? $t.common.loading : $t.purchaseSpending.showMore}
+            </button>
+          {/if}
         </div>
       {/if}
-      <ManualSpendingList purchases={manualPurchases} month={activeMonth} day={selectedDay} group={recordFilter.group} query={recordFilter.query} />
+      <ManualSpendingList purchases={manualShown} currentYear={allMonths ? today.slice(0, 4) : undefined} />
     </section>
     </div>
 
@@ -974,7 +1098,7 @@
   .icon-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--fg); cursor: pointer; }
   .icon-button:hover:not(:disabled) { background: var(--surface-soft); }
   .icon-button:disabled { opacity: 0.48; cursor: not-allowed; }
-  .icon-button:focus-visible, .text-link:focus-visible, .purchase-record:focus-visible, .merge-trigger:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent); }
+  .icon-button:focus-visible, .text-link:focus-visible, .merge-trigger:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent); }
   .text-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
   .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -1054,7 +1178,9 @@
   .trend-stats dd { margin: 0; font-size: 14px; font-weight: 750; text-align: right; white-space: nowrap; }
   .trend-stats dd .muted { font-size: 12px; font-weight: 400; white-space: normal; }
 
-  .purchase-records-card { min-width: 0; overflow: hidden; }
+  .purchase-records-card { position: relative; min-width: 0; overflow: hidden; }
+  /* In the corner gutter, clear of the search box and scope toggle at the header's edge. */
+  .records-spinner { position: absolute; top: 8px; right: 8px; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: pairing-spin 700ms linear infinite; }
   .records-head { display: grid; gap: 14px; padding: var(--space-5) var(--space-5) var(--space-4); }
   .records-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .records-title > div { flex: 1; min-width: 0; }
@@ -1062,6 +1188,23 @@
   .record-search:focus-within { border-color: var(--fg); box-shadow: 0 0 0 3px var(--surface-soft); }
   .record-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; }
   .record-search input::placeholder { color: var(--muted); }
+  /* The field's border draws its focus, so the input inside draws none. */
+  .record-search input:focus-visible { box-shadow: none; }
+  .records-title > .search-scope { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-soft); }
+  .search-scope .filter-btn { font-weight: 560; }
+  .search-scope .filter-btn[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 0.08); }
+  .search-summary { display: grid; gap: 2px; }
+  .search-summary p { margin: 0; font-size: 13px; line-height: 1.5; }
+  .search-summary [data-search-found] { font-weight: 650; }
+  .search-summary [data-search-items] { color: var(--muted); font-size: 12px; }
+  .search-summary .money { white-space: nowrap; }
+  .search-caveat { color: var(--warn); font-weight: 560; }
+  .unit-prices { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .unit-prices ul { display: grid; grid-template-columns: minmax(0, max-content) max-content; column-gap: var(--space-3); justify-content: start; margin: 0; padding: 0; list-style: none; }
+  .unit-prices li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .unit-prices .unit-more { display: block; }
+  .unit-name { overflow: hidden; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+  .unit-figures { white-space: nowrap; }
   .category-filter { display: flex; flex-wrap: wrap; justify-self: start; gap: 2px; padding: 4px; border-radius: 12px; background: var(--surface-soft); }
   .category-filter .filter-btn { gap: 6px; font-weight: 560; }
   .category-filter .filter-btn[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 0.08); }
@@ -1077,9 +1220,18 @@
   .purchase-day-group .purchase-record:last-child { border-bottom: 0; }
   .purchase-record { cursor: pointer; }
   .purchase-record:hover { background: color-mix(in oklch, var(--accent) 4%, white); }
+  /* Inset: the card clips an outer ring on a full-width row. */
+  .purchase-record:focus-visible { outline: none; background: color-mix(in oklch, var(--accent) 4%, white); box-shadow: inset 0 0 0 2px var(--accent); }
   .record-texts { display: grid; flex: 1; gap: 2px; min-width: 0; }
   .record-texts strong { overflow: hidden; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
   .record-texts > span { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .record-texts > .matched-items { display: grid; gap: 1px; margin-top: 3px; overflow: visible; white-space: normal; }
+  /* A long name gives way first; the quantity, unit price, and amount stay whole. */
+  .matched-item { display: flex; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .matched-name { overflow: hidden; min-width: 0; color: var(--fg); text-overflow: ellipsis; }
+  .matched-figures { flex: none; white-space: pre; }
+  .matched-item.matched-more { display: block; }
+  .matched-item mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent); font-weight: 650; }
   /* The paying Institution's logo leads its name, as in the classify inbox. */
   .payment :global(.institution-logo) { margin-right: 4px; vertical-align: -2px; }
   /* A note on where the date came from, not a warning: it stays in the line's muted voice. */
@@ -1089,7 +1241,10 @@
   .record-amount { flex: none; min-width: 110px; font-size: 14px; font-weight: 750; text-align: right; white-space: nowrap; }
   .record-chevron { display: grid; flex: none; place-items: center; width: 16px; color: var(--muted); }
   .records-more { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border); }
-  .records-more .button { width: 100%; }
+  .records-more > .button { width: 100%; }
+  .records-failed { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border); }
+  .records-error { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); border-radius: var(--radius); color: var(--danger); font-size: 13px; }
+  .records-error .button { min-height: 32px; margin-left: auto; }
   .purchase-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-5); border-top: 1px solid var(--border); color: var(--muted); text-align: center; }
   .purchase-empty strong { color: var(--fg); }
   .records-empty { display: grid; justify-items: center; gap: 12px; padding: 32px 0 40px; }
@@ -1121,7 +1276,7 @@
   .pairing-spinner { width: 12px; height: 12px; border: 2px solid color-mix(in oklch, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: pairing-spin 700ms linear infinite; }
   @keyframes pairing-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
-    .pairing-spinner { animation: none; }
+    .pairing-spinner, .records-spinner { animation: none; }
   }
 
   @media (max-width: 1100px) {

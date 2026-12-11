@@ -9,6 +9,7 @@ const detailSource = readFileSync(new URL("./SpendingPurchaseModal.svelte", impo
 const chartSources = [["pace", paceSource], ["trend", trendSource]] as const;
 const dictionarySource = readFileSync(new URL("../copy.ts", import.meta.url), "utf8");
 const matchingSource = readFileSync(new URL("../purchase-matching.ts", import.meta.url), "utf8");
+const manualListSource = readFileSync(new URL("./ManualSpendingList.svelte", import.meta.url), "utf8");
 const entry = readFileSync(new URL("../../../routes/+page.svelte", import.meta.url), "utf8");
 
 assert.match(entry, /<PurchaseSpendingDashboard\s+purchaseReport=\{spendingRenderValue\.purchaseReport\}/);
@@ -129,12 +130,42 @@ assert.doesNotMatch(source, /ledger\/canonical\/|node:/u);
 assert.doesNotMatch(matchingSource, /from ["']node:/u);
 assert.doesNotMatch(matchingSource, /from ["'][^"']*(?:canonical|server)[^"']*["']/u);
 
+// Purchase search: the session owns the scope and its resets; the page reads
+// one search, lists each record's Matched items, and sums what the list covers.
+assert.match(dictionarySource, /searchPlaceholder: "搜尋商家、品項或金額"/u);
+assert.match(dictionarySource, /searchPlaceholder: "Search merchant, item, or amount"/u);
+for (const marker of ["本月", "所有月份", " 筆消費，計入支出 ", " 筆含相符品項", "不含另列的折扣", " 種品項", "無法載入購買明細。"])
+  assert.ok(dictionarySource.includes(marker), marker);
+assert.match(source, /\$: search = parsePurchaseSearch\(recordFilter\.query\);/);
+assert.match(source, /\{#if searchText\.trim\(\) !== ""\}\s*<div class="filters search-scope"/u, "the scope toggle shows while the box has text");
+assert.match(source, /onclick=\{\(\) => applySearch\("all"\)\}/);
+assert.match(source, /spendingSession\.setRecordFilter\(\{ \.\.\.recordFilter, query: searchText, scope \}\)/);
+assert.doesNotMatch(source, /searchText = "";\s*spendingSession\.chooseMonth/u, "the session, not the page, decides whether a month change clears the search");
+assert.match(source, /\$: listMonth = allMonths \? null : activeMonth;/);
+assert.match(source, /visibleRecordsOf\(report, listMonth, selectedDay\)/);
+assert.match(source, /\{#if report\.summary && breakdown\.length > 0 && !allMonths\}/, "every month hides the category chips");
+assert.match(source, /\$: listPeriod = allMonths \? \$t\.spendingReview\.searchAllMonths/, "every month titles the list");
+assert.match(source, /dayHeadingText\(group\.date, \$locale, allMonths \? today\.slice\(0, 4\) : undefined\)/, "every month dates a day of another year");
+assert.match(source, /\{@const matched = search \? matchedItemLines\(record, search\) : null\}/, "three lines, the default of matchedItemLines");
+assert.match(source, /\{#each matched\.lines as item, line \(item\.itemId\)\}/);
+assert.match(source, /\{#if matched\.more > 0\}<span class="matched-item matched-more" id="\{id\}-more" data-matched-more>\{@render countText\(\$t\.spendingReview\.matchedItemsMore\(matched\.more\), matched\.more\)\}/);
+assert.match(source, /highlightRuns\(item\.name \?\? "", search\)/);
+assert.match(source, /\$: manualShown = manualPurchasesShown\(manualPurchases, \{ month: listMonth, day: selectedDay, group: recordFilter\.group, search \}\);/);
+assert.match(source, /\$: searchSummary = search && recordSearchSummary && recordReadFailed !== "page" \? searchSummaryWithManual\(recordSearchSummary, manualShown\) : null;/, "the summary counts the manual purchases the list shows");
+assert.match(source, /<ManualSpendingList purchases=\{manualShown\} currentYear=\{allMonths \? today\.slice\(0, 4\) : undefined\} \/>/, "the manual list dates its purchases as the day headings do");
+assert.doesNotMatch(manualListSource, /\.filter\(/u, "the manual list shows what the page picked");
+const summaryMarkup = source.slice(source.indexOf("data-search-summary"), source.indexOf("{#if report.summary && breakdown.length > 0 && !allMonths}"));
+assert.match(summaryMarkup, /data-search-found>[\s\S]*searchSummary\.count[\s\S]*#each countedForDisplay\(searchSummary\.counted\)[\s\S]*searchSummary\.possibleDuplicate[\s\S]*includesPending/u, "line 1: count, counted amount per currency, and the duplicate caveat");
+assert.match(summaryMarkup, /\{#if searchSummary\.items\}[\s\S]*data-search-items>[\s\S]*searchItemsFound\(items\.purchaseCount\)[\s\S]*items\.amount[\s\S]*items\.quantity[\s\S]*items\.excludesSeparateDiscounts[\s\S]*<\/p>[\s\S]*items\.unitPrices/u, "line 2 shows only with Matched items, and the unit prices list under it");
+
 for (const [name, component] of [["purchase", source], ["merge", mergeSource], ["detail", detailSource], ...chartSources] as const) {
   const markup = component.slice(component.indexOf("</script>"), component.indexOf("<style>"));
   for (const match of markup.matchAll(/\{[^{}]*(?:amountText|AmountText)\b[^{}]*\}/g)) {
     const before = markup.slice(0, match.index);
     if (/sideValue=$/.test(before)) continue;
-    assert.match(before, /<(?:span|strong) class="(?:[\w-]+ )*money(?: [\w-]+)*" data-sensitive>$/, `${name} amount must blur when values are hidden: ${match[0]}`);
+    const tag = before.match(/<(?:span|strong)\b[^<>]*>$/u)?.[0] ?? "";
+    assert.match(tag, /\bclass="(?:[\w-]+ )*money(?: [\w-]+)*"/u, `${name} amount must set figures: ${match[0]}`);
+    assert.match(tag, /\sdata-sensitive[\s>]/u, `${name} amount must blur when values are hidden: ${match[0]}`);
   }
 }
 assert.doesNotMatch(source, /<option value=\{datum\.key\}>[^<]*datum\.value/);

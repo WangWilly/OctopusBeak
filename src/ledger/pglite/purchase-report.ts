@@ -78,6 +78,17 @@ import { kindAcceptsCategory } from "../canonical/transaction-taxonomy.ts";
 import { timeOfDay } from "../../lib/spending/spending-display.ts";
 import { latestCardDetailsSql } from "./card-details-sql.ts";
 import { isCalendarDate } from "../../lib/time/calendar-date.ts";
+import {
+  comparePurchaseListOrder,
+  matchPurchase,
+  parsePurchaseSearch,
+  purchaseSearchSubject,
+  summarizePurchaseSearch,
+  type PurchaseListPosition,
+  type PurchaseSearch,
+  type PurchaseSearchSubject,
+  type PurchaseSearchSummary,
+} from "../canonical/purchase-search.ts";
 
 /**
  * The Purchase report: the one interface for Purchase-basis spending
@@ -281,21 +292,6 @@ function spendingRecordCursorFromToken(
   } catch (error) {
     throw new Error("Spending record cursor is stale or invalid; reload the current page.", { cause: error });
   }
-}
-
-/** A record search: lowercased text for substring matching, and the exact amount it may also denote. */
-type SpendingRecordSearch = Readonly<{ text: string; amount: string | null }>;
-
-const SEARCH_AMOUNT = /^(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d+)?$/u;
-
-function recordSearch(query: string | null): SpendingRecordSearch | null {
-  if (query === null) return null;
-  const trimmed = query.trim();
-  if (trimmed === "") return null;
-  return Object.freeze({
-    text: trimmed.toLowerCase(),
-    amount: SEARCH_AMOUNT.test(trimmed) ? trimmed.replaceAll(",", "") : null,
-  });
 }
 
 function recordBasisFilter(value: SpendingRecordPageRequest["basis"]): SpendingRecordBasisFilter | null {
@@ -655,13 +651,208 @@ function categoryTotalsByMonth(purchases: readonly PurchaseCategoryRow[]): reado
   })));
 }
 
+/** The invoices and payments that pending pairs touch; a record holding one is a possible duplicate. */
+export type PendingPairSides = Readonly<{ invoiceIds: ReadonlySet<string>; transactionIds: ReadonlySet<string> }>;
+
+/** What one purchase shows a Purchase search, with where it sits in the list and what its record is built from. */
+export type PurchaseSearchRow = RecordPageRow & Readonly<{ basis: PurchaseRecord["basis"]; amount: Money | null; subject: PurchaseSearchSubject }>;
+
+/**
+ * Reads a record search takes from the query facade, which holds them for
+ * one knowledge point: the pending pairs, and every month's search rows.
+ */
+export type PurchaseSearchReads = Readonly<{
+  pendingPairSides: () => Promise<PendingPairSides>;
+  allMonthSearchRows: () => Promise<readonly PurchaseSearchRow[]>;
+}>;
+
+/** One record-page row before its record is built. */
+type RecordPageRow = PurchaseListPosition & Readonly<{ invoiceId: string | null; transactionId: string | null }>;
+
+type RecordPageScope = Readonly<{
+  month: string | null;
+  day: string | null;
+  basis: SpendingRecordBasisFilter | null;
+  /** Purchases of the selected categories; null without a category filter. */
+  categoryIds: ReadonlySet<string> | null;
+  cursor: SpendingRecordCursor | null;
+  limit: number;
+}>;
+
+/** One page of rows; a search's first page also carries the summary of every match. */
+type RecordPageRows = Readonly<{ rows: readonly RecordPageRow[]; hasNext: boolean; summary: PurchaseSearchSummary | null }>;
+
+type SearchItemTuple = readonly [
+  name: string | null,
+  quantityCoefficient: string | null, quantityScale: number | null,
+  unitPriceCoefficient: string | null, unitPriceScale: number | null, unitPriceCurrency: string | null,
+  amountCoefficient: string | null, amountScale: number | null, amountCurrency: string | null,
+];
+
+type SearchRowTuple = readonly [
+  purchaseId: string, basis: PurchaseRecord["basis"], occurrence: string,
+  amountCoefficient: string | null, amountScale: number | null, currency: string | null,
+  invoiceId: string | null, transactionId: string | null,
+  sellerName: string | null, description: string | null,
+  items: readonly SearchItemTuple[] | null,
+];
+
+function tupleMoney(coefficient: string | null, scale: number | null, currency: string | null): Money | null {
+  return coefficient === null ? null : { coefficient, scale: numeric(scale, "Search amount scale"), currency: stringValue(currency, "Search amount currency") };
+}
+
+/**
+ * What every purchase of the scope shows a Purchase search, read from the
+ * same current invoice and transaction revisions its record is built from,
+ * and mapped through the one record-to-subject rule the renderer uses. Each
+ * row arrives as one JSON array because an every-month search reads every
+ * purchase, and PGlite returns one field a row far faster than eleven.
+ */
+export async function queryPurchaseSearchRows(
+  reader: PGliteSpendingReader,
+  knowledgeAt: number,
+  scope: Pick<RecordPageScope, "month" | "day">,
+): Promise<readonly PurchaseSearchRow[]> {
+  const params: unknown[] = await purchaseRowsParams(reader, knowledgeAt, scope.month);
+  if (scope.day !== null) params.push(scope.day);
+  const result = await pgliteQuery<Row>(reader, `${scope.month === null ? PURCHASE_ROWS_CTE : MONTH_PURCHASE_ROWS_CTE}, scoped_rows AS MATERIALIZED (
+      SELECT * FROM purchase_rows
+       WHERE TRUE ${scope.day === null ? "" : "AND SUBSTRING(purchase_rows.occurrence_value, 1, 10) = ?"}
+    ), scoped_items AS (
+      SELECT item.revision_id,
+             json_agg(json_build_array(
+               item.name, item.quantity_coefficient, item.quantity_scale,
+               item.unit_price_coefficient, item.unit_price_scale, item.unit_price_currency,
+               item.amount_coefficient, item.amount_scale, item.amount_currency) ORDER BY item.sequence) AS items
+        FROM einvoice_items item
+       WHERE item.revision_id IN (SELECT invoice_revision_id FROM scoped_rows)
+       GROUP BY item.revision_id
+    )
+    SELECT json_build_array(
+             scoped_rows.purchase_id, scoped_rows.basis, scoped_rows.occurrence_value,
+             scoped_rows.amount_coefficient, scoped_rows.amount_scale, scoped_rows.currency,
+             encode(scoped_rows.invoice_id, 'hex'), encode(scoped_rows.transaction_id, 'hex'),
+             invoice_revision.seller_name, transaction_revision.description, scoped_items.items) AS search_row
+      FROM scoped_rows
+      LEFT JOIN einvoice_invoice_revisions invoice_revision ON invoice_revision.revision_id = scoped_rows.invoice_revision_id
+      LEFT JOIN current_transactions current_row ON current_row.transaction_id = scoped_rows.transaction_id
+      LEFT JOIN transaction_revisions transaction_revision ON transaction_revision.revision_id = current_row.revision_id
+      LEFT JOIN scoped_items ON scoped_items.revision_id = scoped_rows.invoice_revision_id
+  `, params);
+  return rows(result).map((row) => {
+    const [purchaseId, basis, occurrence, coefficient, scale, currency, invoiceHex, transactionHex, sellerName, description, items] =
+      (typeof row.search_row === "string" ? JSON.parse(row.search_row) : row.search_row) as SearchRowTuple;
+    const invoiceId = invoiceHex === null ? null : idString(invoiceHex, "Search invoice");
+    const transactionId = transactionHex === null ? null : idString(transactionHex, "Search transaction");
+    const amount = tupleMoney(coefficient, scale, currency);
+    return Object.freeze({
+      purchaseId,
+      occurrence,
+      basis,
+      invoiceId,
+      transactionId,
+      amount,
+      subject: purchaseSearchSubject({
+        amount,
+        invoice: invoiceId === null ? null : { revision: { seller: { name: sellerName } } },
+        transaction: transactionId === null ? null : { description },
+        items: (items ?? []).map(([name, quantityCoefficient, quantityScale, priceCoefficient, priceScale, priceCurrency, itemCoefficient, itemScale, itemCurrency]) => Object.freeze({
+          name,
+          quantity: quantityCoefficient === null ? null : { coefficient: quantityCoefficient, scale: numeric(quantityScale, "Search item quantity scale") },
+          unitPrice: tupleMoney(priceCoefficient, priceScale, priceCurrency),
+          amount: tupleMoney(itemCoefficient, itemScale, itemCurrency),
+        })),
+      }),
+    });
+  });
+}
+
+/** One page of the scope's rows in record list order, read by the purchase rows keyset. */
+async function queryRecordPageRows(reader: PGliteSpendingReader, knowledgeAt: number, scope: RecordPageScope): Promise<RecordPageRows> {
+  const { month, day, basis, categoryIds, cursor, limit } = scope;
+  if (categoryIds !== null && categoryIds.size === 0) return { rows: [], hasNext: false, summary: null };
+  const params: unknown[] = await purchaseRowsParams(reader, knowledgeAt, month);
+  if (day !== null) params.push(day);
+  if (cursor !== null) params.push(cursor.occurrence, cursor.occurrence, cursor.purchaseId);
+  if (categoryIds !== null) params.push(...categoryIds);
+  if (basis !== null) params.push(basis);
+  params.push(limit + 1);
+  const selected = rows(await pgliteQuery<Row>(reader, `${month === null ? PURCHASE_ROWS_CTE : MONTH_PURCHASE_ROWS_CTE}, selected_rows AS (
+      SELECT purchase_rows.*
+        FROM purchase_rows
+       WHERE TRUE
+         ${day === null ? "" : "AND SUBSTRING(purchase_rows.occurrence_value, 1, 10) = ?"}
+         ${cursor === null ? "" : "AND (purchase_rows.occurrence_value < ? OR (purchase_rows.occurrence_value = ? AND purchase_rows.purchase_id > ?))"}
+         ${categoryIds === null ? "" : `AND purchase_rows.purchase_id IN (${[...categoryIds].map(() => "?").join(",")})`}
+         ${basis === null ? "" : "AND purchase_rows.basis = ?"}
+       ORDER BY purchase_rows.occurrence_value DESC, purchase_rows.purchase_id ASC
+       LIMIT ?
+    )
+    SELECT occurrence_value, invoice_id, transaction_id, purchase_id
+      FROM selected_rows
+     ORDER BY occurrence_value DESC, purchase_id ASC
+  `, params));
+  return {
+    rows: selected.slice(0, limit).map((row) => Object.freeze({
+      purchaseId: stringValue(row.purchase_id, "Spending purchase identity"),
+      occurrence: stringValue(row.occurrence_value, "Spending page occurrence"),
+      invoiceId: row.invoice_id ? idString(row.invoice_id, "Spending page invoice") : null,
+      transactionId: row.transaction_id ? idString(row.transaction_id, "Spending page transaction") : null,
+    })),
+    hasNext: selected.length > limit,
+    summary: null,
+  };
+}
+
+/**
+ * One page of the records a Purchase search finds in the scope, and on the
+ * first page the summary of all of them. The matcher, not SQL, decides a
+ * match, so the page follows the keyset over the matched rows.
+ */
+async function querySearchPageRows(
+  reader: PGliteSpendingReader,
+  knowledgeAt: number,
+  scope: RecordPageScope,
+  search: PurchaseSearch,
+  reads: PurchaseSearchReads | undefined,
+): Promise<RecordPageRows> {
+  if (!reads) throw new TypeError("Spending record search needs the query facade's reads.");
+  const { basis, categoryIds, cursor, limit } = scope;
+  const searchRows = scope.month === null
+    ? await reads.allMonthSearchRows()
+    : await queryPurchaseSearchRows(reader, knowledgeAt, scope);
+  const found = searchRows.flatMap((row) => {
+    if (basis !== null && row.basis !== basis) return [];
+    if (categoryIds !== null && !categoryIds.has(row.purchaseId)) return [];
+    const matchedItems = matchPurchase(search, row.subject);
+    return matchedItems === null ? [] : [{ row, matchedItems }];
+  }).sort((left, right) => comparePurchaseListOrder(left.row, right.row));
+  const after = cursor === null ? found : found.filter(({ row }) => comparePurchaseListOrder(cursor, row) < 0);
+  let summary: PurchaseSearchSummary | null = null;
+  if (cursor === null) {
+    const pending = await reads.pendingPairSides();
+    summary = summarizePurchaseSearch(found.map(({ row, matchedItems }) => ({
+      purchaseId: row.purchaseId,
+      occurrence: row.occurrence,
+      amount: row.amount,
+      possibleDuplicate: (row.basis === "invoice" && row.invoiceId !== null && pending.invoiceIds.has(row.invoiceId))
+        || (row.basis === "bank-transaction" && row.transactionId !== null && pending.transactionIds.has(row.transactionId)),
+      items: row.subject.items,
+      matchedItems,
+    })));
+  }
+  return { rows: after.slice(0, limit).map(({ row }) => row), hasNext: after.length > limit, summary };
+}
+
 /**
  * Read one version-bound, keyset-paged slice of current Spending records.
- * request.knowledgeAt is the reader's knowledge point; the query facade gates it.
+ * request.knowledgeAt is the reader's knowledge point; the query facade gates
+ * it, and supplies the reads a search takes.
  */
 export async function queryCurrentSpendingRecordPage(
   reader: PGliteSpendingReader,
   request: SpendingRecordPageRequest,
+  searchReads?: PurchaseSearchReads,
 ): Promise<SpendingRecordPageDto> {
   const current = request.knowledgeAt;
   const month = request.month ?? null;
@@ -673,70 +864,32 @@ export async function queryCurrentSpendingRecordPage(
   if (request.query !== undefined && request.query !== null && typeof request.query !== "string")
     throw new TypeError("Spending record page query must be text.");
   const query = request.query?.trim() ? request.query.trim() : null;
-  if (query !== null && month === null) throw new TypeError("Spending record page search needs a month.");
-  const search = recordSearch(query);
+  const search = parsePurchaseSearch(query);
   const basis = recordBasisFilter(request.basis);
   const cursor = spendingRecordCursorFromToken(request.cursor, { knowledgeAt: current, month, day, categoryCodes, query, basis });
   const limit = Number.isSafeInteger(request.limit) && (request.limit ?? 0) > 0
     ? Math.min(request.limit ?? 50, 100)
     : 50;
-  const dayFilter = day === null ? "" : "AND SUBSTRING(purchase_rows.occurrence_value, 1, 10) = ?";
-  const cursorFilter = cursor === null
-    ? ""
-    : "AND (purchase_rows.occurrence_value < ? OR (purchase_rows.occurrence_value = ? AND purchase_rows.purchase_id > ?))";
-  let matchingPurchaseIds: readonly string[] | null = null;
+  let categoryIds: ReadonlySet<string> | null = null;
   if (categoryCodes !== null) {
     const selectors = new Set(categoryCodes);
-    matchingPurchaseIds = (await queryPurchaseCategoryRows(reader, current, { month, day }))
+    categoryIds = new Set((await queryPurchaseCategoryRows(reader, current, { month, day }))
       .filter((purchase) => purchaseCategoryMatchesSelectors(purchase.category, selectors))
-      .map((purchase) => purchase.purchaseId);
-    if (matchingPurchaseIds.length === 0) {
-      return Object.freeze({ schemaVersion: 1, knowledgeAt: current, month, day, categoryCodes, query, basis, records: Object.freeze([]), nextCursor: null });
-    }
+      .map((purchase) => purchase.purchaseId));
   }
-  const categoryFilter = matchingPurchaseIds === null
-    ? ""
-    : `AND purchase_rows.purchase_id IN (${matchingPurchaseIds.map(() => "?").join(",")})`;
-  const basisFilter = basis === null ? "" : "AND purchase_rows.basis = ?";
-  const searchJoins = search === null ? "" : `
-        LEFT JOIN einvoice_invoice_revisions search_invoice ON search_invoice.revision_id = purchase_rows.invoice_revision_id
-        LEFT JOIN current_transactions search_current ON search_current.transaction_id = purchase_rows.transaction_id
-        LEFT JOIN transaction_revisions search_transaction ON search_transaction.revision_id = search_current.revision_id`;
-  const searchFilter = search === null ? "" : `AND (
-           strpos(LOWER(COALESCE(search_invoice.seller_name, '')), ?) > 0
-        OR strpos(LOWER(COALESCE(search_transaction.description, '')), ?) > 0
-        ${search.amount === null ? "" : "OR (purchase_rows.amount_coefficient IS NOT NULL AND purchase_rows.amount_coefficient::numeric = CAST(? AS numeric) * POWER(10::numeric, purchase_rows.amount_scale))"})`;
-  const params: unknown[] = await purchaseRowsParams(reader, current, month);
-  if (day !== null) params.push(day);
-  if (cursor !== null) params.push(cursor.occurrence, cursor.occurrence, cursor.purchaseId);
-  if (matchingPurchaseIds !== null) params.push(...matchingPurchaseIds);
-  if (basis !== null) params.push(basis);
-  if (search !== null) params.push(search.text, search.text, ...(search.amount === null ? [] : [search.amount]));
-  params.push(limit + 1);
-  const result = await pgliteQuery<Row>(reader, `${month === null ? PURCHASE_ROWS_CTE : MONTH_PURCHASE_ROWS_CTE}, selected_rows AS (
-      SELECT purchase_rows.*
-        FROM purchase_rows ${searchJoins}
-       WHERE TRUE ${dayFilter} ${cursorFilter} ${categoryFilter} ${basisFilter} ${searchFilter}
-       ORDER BY purchase_rows.occurrence_value DESC, purchase_rows.purchase_id ASC
-       LIMIT ?
-    )
-    SELECT basis, occurrence_value, invoice_id, transaction_id, event_id, refund_id, purchase_id
-      FROM selected_rows
-     ORDER BY occurrence_value DESC, purchase_id ASC
-  `, params);
-  const selected = rows(result);
-  const hasNext = selected.length > limit;
-  const visibleRows = selected.slice(0, limit);
-  const invoiceIds = [...new Set(visibleRows.flatMap((row) => row.invoice_id ? [idString(row.invoice_id, "Spending page invoice")] : []))];
-  const transactionIds = [...new Set(visibleRows.flatMap((row) => row.transaction_id ? [idString(row.transaction_id, "Spending page transaction")] : []))];
+  const scope: RecordPageScope = { month, day, basis, categoryIds, cursor, limit };
+  const { rows: visibleRows, hasNext, summary } = search === null
+    ? await queryRecordPageRows(reader, current, scope)
+    : await querySearchPageRows(reader, current, scope, search, searchReads);
+  const invoiceIds = [...new Set(visibleRows.flatMap((row) => row.invoiceId ? [row.invoiceId] : []))];
+  const transactionIds = [...new Set(visibleRows.flatMap((row) => row.transactionId ? [row.transactionId] : []))];
   const composed = await purchaseRecordsByIdentity(reader, current, { invoiceIds, transactionIds });
   const recordById = new Map(composed.records.map((record) => [record.purchaseId, record]));
   const unbuilt: string[] = [];
   const pageRecords = visibleRows.flatMap((row) => {
-    const purchaseId = stringValue(row.purchase_id, "Spending purchase identity");
-    const record = recordById.get(purchaseId);
+    const record = recordById.get(row.purchaseId);
     if (record) return [record];
-    unbuilt.push(purchaseId);
+    unbuilt.push(row.purchaseId);
     return [];
   });
   // purchaseRowsCte selected these rows, so the record builder should produce
@@ -765,9 +918,10 @@ export async function queryCurrentSpendingRecordPage(
       categoryCodes,
       query,
       basis,
-      occurrence: stringValue(last.occurrence_value, "Spending page occurrence"),
-      purchaseId: stringValue(last.purchase_id, "Spending page purchase identity"),
+      occurrence: last.occurrence,
+      purchaseId: last.purchaseId,
     }) : null,
+    summary,
   });
   return page;
 }
