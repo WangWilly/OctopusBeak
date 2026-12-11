@@ -5,9 +5,10 @@ import {
   purchaseSearchSubject,
   type PurchaseSearch,
   type PurchaseSearchSummary,
+  type PurchaseSearchUnitPrice,
 } from "../../ledger/canonical/purchase-search.ts";
 import { exactFromManualAmount } from "../manual-assets/manual-assets.ts";
-import { equalMoney, mergeMoneyTotals, moneyTotals, type ExactMoney } from "../shared-money/exact-money.ts";
+import { compareExact, equalMoney, mergeMoneyTotals, moneyTotals, type ExactMoney, type MoneyTotal } from "../shared-money/exact-money.ts";
 import { spendingCategoryGroup } from "./category-groups.ts";
 import type { ManualSpendingPurchase } from "./manual-spending.ts";
 import type { SpendingPurchaseItemView, SpendingPurchaseRecordView } from "./purchase-matching.ts";
@@ -60,9 +61,23 @@ export function searchSummaryWithManual(summary: PurchaseSearchSummary, manual: 
   });
 }
 
-/** The lowest–highest unit price range, or null when every price was the same and the range would only repeat it. */
-export function unitPriceRange(price: NonNullable<NonNullable<PurchaseSearchSummary["items"]>["unitPrice"]>): Readonly<{ lowest: ExactMoney; highest: ExactMoney }> | null {
+/** The counted totals as the summary lists them: TWD first, then the others in the order they came. */
+export function countedForDisplay(counted: readonly MoneyTotal[]): readonly MoneyTotal[] {
+  return [...counted.filter((total) => total.currency === "TWD"), ...counted.filter((total) => total.currency !== "TWD")];
+}
+
+/** A name's lowest–highest unit price, or null when every price was the same and the range would only repeat it. */
+export function unitPriceRange(price: PurchaseSearchUnitPrice): Readonly<{ lowest: ExactMoney; highest: ExactMoney }> | null {
   return equalMoney(price.lowest, price.highest) ? null : { lowest: price.lowest, highest: price.highest };
+}
+
+const ONE = { coefficient: "1", scale: 0 };
+
+/** The amount a Matched item line ends with; null when one at its unit price would only repeat that price. */
+export function matchedLineAmount(item: Pick<SpendingPurchaseItemView, "quantity" | "unitPrice" | "amount">): ExactMoney | null {
+  const { quantity, unitPrice, amount } = item;
+  if (amount && unitPrice && quantity && compareExact(quantity, ONE) === 0 && equalMoney(amount, unitPrice)) return null;
+  return amount;
 }
 
 /** A record's Matched items under the search: the first `limit` lines, and how many more. */

@@ -105,7 +105,14 @@ function expectedSummary(found: ReturnType<typeof oracle>) {
   const matched = holding.flatMap((entry) => entry.matchedItems);
   const positive = matched.filter((item) => item.amount !== null && BigInt(item.amount.coefficient) > 0n);
   const whole = positive.every((item) => item.quantity !== null && item.quantity.scale === 0);
-  const prices = matched.flatMap((item) => item.unitPrice && BigInt(item.unitPrice.coefficient) > 0n ? [BigInt(item.unitPrice.coefficient)] : []);
+  const prices = new Map<string, { name: string; prices: bigint[] }>();
+  for (const item of matched) {
+    if (item.name === null || !item.unitPrice || BigInt(item.unitPrice.coefficient) <= 0n) continue;
+    const key = item.name.normalize("NFKC").toLowerCase().trim().split(/\s+/u).join(" ");
+    const entry = prices.get(key) ?? { name: item.name, prices: [] };
+    entry.prices.push(BigInt(item.unitPrice.coefficient));
+    prices.set(key, entry);
+  }
   return {
     count: found.length,
     counted: total(found.map((entry) => entry.record.amount)),
@@ -114,11 +121,12 @@ function expectedSummary(found: ReturnType<typeof oracle>) {
       purchaseCount: holding.length,
       amount: total(matched.map((item) => item.amount)),
       quantity: positive.length > 0 && whole ? total(positive.map((item) => item.quantity)) : null,
-      unitPrice: prices.length === 0 ? null : {
-        latest: prices[0],
-        lowest: prices.reduce((low, price) => price < low ? price : low),
-        highest: prices.reduce((high, price) => price > high ? price : high),
-      },
+      unitPrices: [...prices.values()].map(({ name, prices: [latest, ...rest] }) => ({
+        name,
+        latest,
+        lowest: rest.reduce((low, price) => price < low ? price : low, latest!),
+        highest: rest.reduce((high, price) => price > high ? price : high, latest!),
+      })),
       excludesSeparateDiscounts: holding.some((entry) => entry.record.items.some((item) =>
         !entry.matchedItems.includes(item) && item.amount !== null && BigInt(item.amount.coefficient) < 0n)),
     },
@@ -137,11 +145,12 @@ function summaryValues(summary: Page["summary"]) {
       purchaseCount: items.purchaseCount,
       amount: total([items.amount]),
       quantity: items.quantity === null ? null : total([items.quantity]),
-      unitPrice: items.unitPrice === null ? null : {
-        latest: total([items.unitPrice.latest]),
-        lowest: total([items.unitPrice.lowest]),
-        highest: total([items.unitPrice.highest]),
-      },
+      unitPrices: items.unitPrices.map((price) => ({
+        name: price.name,
+        latest: total([price.latest]),
+        lowest: total([price.lowest]),
+        highest: total([price.highest]),
+      })),
       excludesSeparateDiscounts: items.excludesSeparateDiscounts,
     },
   };
@@ -183,12 +192,16 @@ test("every page of a month search and an all-months search follows the complete
         purchaseCount: 4,
         amount: 625n,
         quantity: null,
-        unitPrice: { latest: 150n, lowest: 55n, highest: 1200n },
+        unitPrices: [
+          { name: "拿鐵 大杯", latest: 150n, lowest: 65n, highest: 150n },
+          { name: "拿鐵咖啡豆", latest: 1200n, lowest: 1200n, highest: 1200n },
+          { name: "拿鐵 中杯", latest: 55n, lowest: 55n, highest: 55n },
+        ],
         excludesSeparateDiscounts: true,
       },
-    }, "the matched discount subtracts, the fractional quantity leaves the quantity out, and the zero price is no unit price");
+    }, "the matched discount subtracts, the fractional quantity leaves the quantity out, each name keeps its own unit prices, and the zero price is no unit price");
     assert.deepEqual(summaryValues((await read({ month: null, query: "拿鐵 大杯" })).summary).items, {
-      purchaseCount: 2, amount: 280n, quantity: 3n, unitPrice: { latest: 150n, lowest: 65n, highest: 150n }, excludesSeparateDiscounts: true,
+      purchaseCount: 2, amount: 280n, quantity: 3n, unitPrices: [{ name: "拿鐵 大杯", latest: 150n, lowest: 65n, highest: 150n }], excludesSeparateDiscounts: true,
     });
     const louisa = await read({ month: null, query: "louisa", limit: 100 });
     assert.deepEqual(louisa.records.map((record) => record.basis), ["refund", "invoice", "bank-transaction", "bank-transaction"]);

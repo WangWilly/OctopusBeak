@@ -107,13 +107,16 @@ test("the summary sums counted amounts and Matched items as the invoices list th
       purchaseCount: 2,
       amount: twd("165"),
       quantity: { coefficient: "3", scale: 0 },
-      unitPrice: { latest: twd("65"), lowest: twd("45"), highest: twd("65") },
+      unitPrices: [
+        { name: "拿鐵 大杯", latest: twd("65"), lowest: twd("65"), highest: twd("65") },
+        { name: "拿鐵", latest: twd("45"), lowest: twd("45"), highest: twd("45") },
+      ],
       excludesSeparateDiscounts: true,
     },
   });
 });
 
-test("the latest unit price is the newest purchase's, and only a purchase holding Matched items notes a left-out discount", () => {
+test("a name's latest unit price is its newest purchase's, and only a purchase holding Matched items notes a left-out discount", () => {
   const dearer = item("拿鐵", "80", "1", "80");
   const cheaper = item("拿鐵", "65", "1", "65");
   const summary = summarizePurchaseSearch([
@@ -121,8 +124,25 @@ test("the latest unit price is the newest purchase's, and only a purchase holdin
     found("invoice:new", "2026-10-01", [cheaper], [cheaper], "65"),
     found("invoice:seller", "2026-10-05", [item("會員折扣", "-5", "1", "-5")], [], "95"),
   ]);
-  assert.deepEqual(summary.items?.unitPrice, { latest: twd("65"), lowest: twd("65"), highest: twd("80") });
+  assert.deepEqual(summary.items?.unitPrices, [{ name: "拿鐵", latest: twd("65"), lowest: twd("65"), highest: twd("80") }]);
   assert.equal(summary.items?.excludesSeparateDiscounts, false, "a seller match's discount is no Matched item's");
+});
+
+test("unit prices are given per distinct Matched item name, newest first, with the name as its newest line prints it", () => {
+  const older = [item("ＬＡＴＴＥ  大杯", "70"), item("拿鐵 中杯", "55"), item("燕麥拿鐵", "100")];
+  const newer = [item("latte 大杯", "65"), item("拿鐵 招待", "0"), item("冰拿鐵", "60"), item("latte 大杯", "60")];
+  const summary = summarizePurchaseSearch([
+    found("invoice:old", "2026-09-01", older, older),
+    found("invoice:new", "2026-10-01", newer, newer),
+  ]);
+  assert.deepEqual(summary.items?.unitPrices, [
+    { name: "latte 大杯", latest: twd("65"), lowest: twd("60"), highest: twd("70") },
+    { name: "冰拿鐵", latest: twd("60"), lowest: twd("60"), highest: twd("60") },
+    { name: "拿鐵 中杯", latest: twd("55"), lowest: twd("55"), highest: twd("55") },
+    { name: "燕麥拿鐵", latest: twd("100"), lowest: twd("100"), highest: twd("100") },
+  ], "width, case, and a run of spaces fold together; within a purchase the invoice line order decides; a zero price names no entry");
+  const free = item("拿鐵 招待", "0");
+  assert.deepEqual(summarizePurchaseSearch([found("invoice:a", "2026-10-01", [free], [free])]).items?.unitPrices, [], "no unit price above zero gives no entry");
 });
 
 test("a fractional quantity leaves the quantity out, and no Matched item leaves the item line out", () => {

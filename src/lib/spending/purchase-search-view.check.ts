@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  countedForDisplay,
   highlightRuns,
   manualPurchasesShown,
   matchedItemLines,
+  matchedLineAmount,
   parsePurchaseSearch,
   searchSummaryWithManual,
   unitPriceRange,
@@ -83,7 +85,7 @@ test("the listed manual purchases join the summary's count and counted total, ne
     count: 4,
     counted: [{ currency: "TWD", coefficient: "790", scale: 0, count: 4 }],
     possibleDuplicate: true,
-    items: { purchaseCount: 4, amount: twd("625"), quantity: null, unitPrice: null, excludesSeparateDiscounts: false },
+    items: { purchaseCount: 4, amount: twd("625"), quantity: null, unitPrices: [], excludesSeparateDiscounts: false },
   };
   assert.deepEqual(searchSummaryWithManual(summary, [manual("2026-10-02", "拿鐵"), manual("2026-10-03", "Latte", "3.5", "dining", "USD")]), {
     ...summary,
@@ -96,7 +98,23 @@ test("the listed manual purchases join the summary's count and counted total, ne
   assert.equal(searchSummaryWithManual(summary, []), summary);
 });
 
-test("a unit price range shows only when the prices differ", () => {
-  assert.deepEqual(unitPriceRange({ latest: twd("65"), lowest: twd("55"), highest: twd("100") }), { lowest: twd("55"), highest: twd("100") });
-  assert.equal(unitPriceRange({ latest: twd("65"), lowest: twd("65"), highest: { coefficient: "6500", scale: 2, currency: "TWD" } }), null);
+test("a name's unit price range shows only when its prices differ", () => {
+  assert.deepEqual(unitPriceRange({ name: "拿鐵", latest: twd("65"), lowest: twd("55"), highest: twd("100") }), { lowest: twd("55"), highest: twd("100") });
+  assert.equal(unitPriceRange({ name: "拿鐵", latest: twd("65"), lowest: twd("65"), highest: { coefficient: "6500", scale: 2, currency: "TWD" } }), null);
+});
+
+test("the counted totals list TWD first and keep the others in their order", () => {
+  const total = (currency: string) => ({ currency, coefficient: "1", scale: 0, count: 1 });
+  assert.deepEqual(countedForDisplay([total("JPY"), total("TWD"), total("USD")]).map((entry) => entry.currency), ["TWD", "JPY", "USD"]);
+  assert.deepEqual(countedForDisplay([total("USD"), total("JPY")]).map((entry) => entry.currency), ["USD", "JPY"]);
+});
+
+test("a Matched item line drops its amount only where one item at its unit price would repeat it", () => {
+  const line = (quantity: string, scale: number, unitPrice: string, amount: string) =>
+    ({ quantity: { coefficient: quantity, scale }, unitPrice: twd(unitPrice), amount: twd(amount) });
+  assert.equal(matchedLineAmount(line("1", 0, "150", "150")), null);
+  assert.equal(matchedLineAmount(line("100", 2, "150", "150")), null, "1.00 is one");
+  assert.deepEqual(matchedLineAmount(line("2", 0, "65", "130")), twd("130"));
+  assert.deepEqual(matchedLineAmount(line("1", 0, "150", "140")), twd("140"), "a line discounted below its unit price keeps its amount");
+  assert.deepEqual(matchedLineAmount({ quantity: null, unitPrice: null, amount: twd("55") }), twd("55"));
 });

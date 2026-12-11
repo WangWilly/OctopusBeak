@@ -122,6 +122,19 @@ export type PurchaseSearchFound<Item extends PurchaseSearchItem = PurchaseSearch
   matchedItems: readonly Item[];
 }>;
 
+/**
+ * The unit prices above zero of the Matched items sharing one name. Names
+ * compare as a search folds them, with runs of spaces read as one.
+ */
+export type PurchaseSearchUnitPrice = Readonly<{
+  /** The name as the newest of these items prints it. */
+  name: string;
+  /** The newest item's unit price, in record list order and then invoice line order. */
+  latest: ExactMoney;
+  lowest: ExactMoney;
+  highest: ExactMoney;
+}>;
+
 /** What the Matched items of a search add up to. Item amounts are what invoices list, never the counted amount. */
 export type PurchaseSearchItemStats = Readonly<{
   /** Purchases holding at least one Matched item. */
@@ -130,8 +143,8 @@ export type PurchaseSearchItemStats = Readonly<{
   amount: ExactMoney | null;
   /** Summed only when every Matched item with a positive amount has a whole quantity. */
   quantity: ExactAmount | null;
-  /** Over Matched items whose unit price is above zero; the latest is the first in list order. */
-  unitPrice: Readonly<{ latest: ExactMoney; lowest: ExactMoney; highest: ExactMoney }> | null;
+  /** One entry per distinct Matched item name with a unit price above zero, newest first; empty when none has one. */
+  unitPrices: readonly PurchaseSearchUnitPrice[];
   /** Whether a purchase holding a Matched item lists a discount line the search words left out. */
   excludesSeparateDiscounts: boolean;
 }>;
@@ -148,24 +161,38 @@ export type PurchaseSearchSummary = Readonly<{
 const isNegative = (value: ExactAmount) => BigInt(value.coefficient) < 0n;
 const isPositive = (value: ExactAmount) => BigInt(value.coefficient) > 0n;
 
+const itemNameKey = (name: string) => foldSearchText(name).trim().replace(/\s+/gu, " ");
+
+/** Matched items arrive newest first, so each name's first item is its latest. */
+function unitPrices(matched: readonly PurchaseSearchItem[]): readonly PurchaseSearchUnitPrice[] {
+  const byName = new Map<string, { name: string; latest: ExactMoney; lowest: ExactMoney; highest: ExactMoney }>();
+  for (const { name, unitPrice: price } of matched) {
+    if (name === null || price === null || !isPositive(price)) continue;
+    const key = itemNameKey(name);
+    const entry = byName.get(key);
+    if (!entry) {
+      byName.set(key, { name, latest: price, lowest: price, highest: price });
+      continue;
+    }
+    if (compareMoney(price, entry.lowest) < 0) entry.lowest = price;
+    if (compareMoney(price, entry.highest) > 0) entry.highest = price;
+  }
+  return Object.freeze([...byName.values()].map((entry) => Object.freeze(entry)));
+}
+
 function itemStats(found: readonly PurchaseSearchFound[]): PurchaseSearchItemStats | null {
   const holding = found.filter((purchase) => purchase.matchedItems.length > 0);
   if (holding.length === 0) return null;
   const matched = holding.flatMap((purchase) => purchase.matchedItems);
   const amounts = matched.flatMap((item) => item.amount ? [item.amount] : []);
   const quantities = matched.filter((item) => item.amount !== null && isPositive(item.amount)).map((item) => item.quantity);
-  const [latest, ...prices] = matched.flatMap((item) => item.unitPrice && isPositive(item.unitPrice) ? [item.unitPrice] : []);
   return Object.freeze({
     purchaseCount: holding.length,
     amount: amounts.length === 0 ? null : amounts.reduce(addMoney),
     quantity: quantities.length > 0 && quantities.every((quantity): quantity is ExactAmount => quantity !== null && normalizeExact(quantity).scale === 0)
       ? quantities.reduce(addExact)
       : null,
-    unitPrice: latest === undefined ? null : Object.freeze({
-      latest,
-      lowest: prices.reduce((low, price) => compareMoney(price, low) < 0 ? price : low, latest),
-      highest: prices.reduce((high, price) => compareMoney(price, high) > 0 ? price : high, latest),
-    }),
+    unitPrices: unitPrices(matched),
     excludesSeparateDiscounts: holding.some((purchase) => purchase.items.some((item) =>
       !purchase.matchedItems.includes(item) && item.amount !== null && isNegative(item.amount))),
   });

@@ -293,13 +293,13 @@ test("the page opens on today's month when the ledger has no purchases at all", 
   assert.equal(current().selectedMonth, null);
   assert.equal(current().activeMonth, "2026-10");
   assert.deepEqual(current().months, ["2026-10"]);
-  await waitFor(() => calls.recordPages.length === 1 && !current().recordPageLoading);
+  await waitFor(() => calls.recordPages.length === 1 && current().recordPage.status === "idle");
   assert.equal((calls.recordPages[0] as any).month, "2026-10");
   await clock.advanceBy(1_200);
   await waitFor(() => current().monthCandidateCount === 0);
   assert.equal(calls.candidatePages[0]?.input.month, "2026-10");
   assert.deepEqual(current().report.records, []);
-  assert.equal(current().pageError, "");
+  assert.equal(current().recordPage.status, "idle");
   session.dispose();
 });
 
@@ -314,10 +314,10 @@ test("today's month without purchases is the default and older history stays one
   session.start();
   assert.equal(current().activeMonth, "2026-10");
   assert.deepEqual(current().months, ["2026-08", "2026-09", "2026-10"], "today's month joins the data months and no later month is added");
-  await waitFor(() => calls.recordPages.length === 1 && !current().recordPageLoading);
+  await waitFor(() => calls.recordPages.length === 1 && current().recordPage.status === "idle");
   assert.equal((calls.recordPages[0] as any).month, "2026-10");
   assert.deepEqual(current().report.records, []);
-  assert.equal(current().pageError, "");
+  assert.equal(current().recordPage.status, "idle");
 
   session.chooseMonth("2026-09");
   await waitFor(() => current().report.records.some((record) => record.description === "September purchase"));
@@ -344,7 +344,7 @@ test("crossing into a new month moves the default month and loads it, but keeps 
   const { calls, transport } = makeTransport();
   const following = createSession(reportForMonths(1, ["2026-10"]), transport, undefined, undefined, "2026-10-31");
   following.session.start();
-  await waitFor(() => calls.recordPages.length === 1 && !following.current().recordPageLoading);
+  await waitFor(() => calls.recordPages.length === 1 && following.current().recordPage.status === "idle");
   following.session.setToday("2026-10-31");
   assert.equal(calls.recordPages.length, 1, "a date inside the same month reads nothing");
   following.session.setToday("2026-11-01");
@@ -785,7 +785,7 @@ test("a rejected payment page from a closed pairing cannot mutate the next dialo
   session.dispose();
 });
 
-test("the record filter reaches every record page read and a month switch clears it", async () => {
+test("the record filter reaches every record page read, and a month switch keeps its words and drops its group", async () => {
   const items = [candidatePageItem(1), candidatePageItem(2)];
   const { calls, transport } = makeTransport({
     loadCandidatePage: async (input: any, requestId: string) => {
@@ -816,11 +816,136 @@ test("the record filter reaches every record page read and a month switch clears
   assert.deepEqual((calls.recordPages[2] as any).categoryCodes, ["unclassified"]);
   assert.equal("query" in (calls.recordPages[2] as any), false);
 
-  session.chooseMonth("2026-09");
+  session.setRecordFilter({ group: "unclassified", query: "拿鐵", scope: "month" });
   await waitFor(() => calls.recordPages.length === 4);
-  assert.deepEqual(current().recordFilter, { group: null, query: "", scope: "month" });
-  assert.equal("categoryCodes" in (calls.recordPages[3] as any), false);
+  session.chooseMonth("2026-09");
+  await waitFor(() => calls.recordPages.length === 5);
+  assert.deepEqual(current().recordFilter, { group: null, query: "拿鐵", scope: "month" });
+  assert.deepEqual([(calls.recordPages[4] as any).month, (calls.recordPages[4] as any).query], ["2026-09", "拿鐵"], "the words run again in the new month");
+  assert.equal("categoryCodes" in (calls.recordPages[4] as any), false);
   assert.deepEqual(current().candidateItems, [], "the previous month's pairs never show under the next month");
+
+  session.chooseMonth("2026-10", "  美式 ");
+  await waitFor(() => calls.recordPages.length === 6);
+  await settle();
+  assert.equal(calls.recordPages.length, 6, "words the page held back reach the new month in its one read");
+  assert.deepEqual([(calls.recordPages[5] as any).month, (calls.recordPages[5] as any).query], ["2026-10", "美式"]);
+  session.chooseDay(date);
+  await waitFor(() => calls.recordPages.length === 7);
+  session.chooseMonth("2026-09", "");
+  await waitFor(() => calls.recordPages.length === 8);
+  assert.deepEqual([current().recordFilter, current().selectedDay], [{ group: null, query: "", scope: "month" }, null], "words cleared before the change leave no search, and the day resets");
+  assert.equal("query" in (calls.recordPages[7] as any), false);
+  session.dispose();
+});
+
+test("a failed first page waits for a retry, which reads the same view again", async () => {
+  let fail = true;
+  const { calls, transport } = makeTransport({
+    loadRecordPage: async (input: any) => {
+      calls.recordPages.push(input);
+      if (fail) throw new Error("Synthetic read failure");
+      return { ...recordPage(input, [invoiceRecord("Found")]), nextCursor: "cursor-1" };
+    },
+  });
+  const { session, current } = createSession(report(1, [invoiceRecord("Earlier view")]), transport);
+  session.start();
+  session.setRecordFilter({ group: null, query: "拿鐵", scope: "month" });
+  await waitFor(() => current().recordPage.status === "failed");
+  assert.deepEqual(current().recordPage, { status: "failed", read: "page" });
+  assert.equal(current().hasMoreRecords, false, "no next page of an earlier view is offered");
+  assert.equal(current().candidatePageError, "", "a record read's failure is no pending-pair failure");
+  await settle();
+  const failedReads = calls.recordPages.length;
+
+  fail = false;
+  session.retryRecordPage();
+  await waitFor(() => current().recordPage.status === "idle");
+  assert.equal(calls.recordPages.length, failedReads + 1, "one read per retry");
+  assert.deepEqual(calls.recordPages.at(-1), calls.recordPages.at(-2), "the retry reads the view that failed");
+  assert.deepEqual(current().report.records.map((record) => record.description), ["Found"]);
+  assert.equal(current().hasMoreRecords, true);
+  session.retryRecordPage();
+  await settle();
+  assert.equal(calls.recordPages.length, failedReads + 1, "nothing failed, so nothing reads again");
+  session.dispose();
+});
+
+test("a failed next page keeps the loaded records, and a retry reads that page again", async () => {
+  let failMore = true;
+  const { calls, transport } = makeTransport({
+    loadRecordPage: async (input: any) => {
+      calls.recordPages.push(input);
+      if (input.cursor && failMore) throw new Error("Synthetic read failure");
+      const record = (input.cursor ? { ...invoiceRecord("Second"), purchaseId: "invoice:second" } : invoiceRecord("First")) as ReturnType<typeof invoiceRecord>;
+      return { ...recordPage(input, [record]), nextCursor: input.cursor ? null : "cursor-1" };
+    },
+  });
+  const { session, current } = createSession(report(1), transport);
+  session.start();
+  await waitFor(() => current().hasMoreRecords && current().recordPage.status === "idle");
+  await session.loadMoreRecords();
+  assert.deepEqual(current().recordPage, { status: "failed", read: "more" });
+  assert.deepEqual(current().report.records.map((record) => record.description), ["First"]);
+  assert.equal(current().hasMoreRecords, true);
+
+  failMore = false;
+  session.retryRecordPage();
+  await waitFor(() => current().recordPage.status === "idle");
+  assert.equal((calls.recordPages.at(-1) as any).cursor, "cursor-1");
+  assert.deepEqual(current().report.records.map((record) => record.description).sort(), ["First", "Second"]);
+  assert.equal(current().hasMoreRecords, false);
+  session.dispose();
+});
+
+test("a failed record refresh after a page action reads again on retry", async () => {
+  let failVersion2 = true;
+  const { calls, transport } = makeTransport({
+    loadRecordPage: async (input: any) => {
+      calls.recordPages.push(input);
+      if (input.knowledgeAt === 2 && failVersion2) throw new Error("Synthetic read failure");
+      return recordPage(input, [invoiceRecord(`Page v${input.knowledgeAt}`)]);
+    },
+  });
+  const clock = new TestClock();
+  const { session, current } = createSession(report(1, [invoiceRecord("Invoice")]), transport, clock);
+  session.start();
+  await waitFor(() => calls.recordPages.length === 1 && current().recordPage.status === "idle");
+  assert.equal((await session.applyPageAction({ kind: "category", purchaseId: "invoice:invoice-1", categoryCode: "dining" })).status, "committed");
+  await clock.advanceBy(1_200);
+  await waitFor(() => current().recordPage.status === "failed");
+
+  failVersion2 = false;
+  session.retryRecordPage();
+  await waitFor(() => current().report.records.some((record) => record.description === "Page v2"));
+  assert.equal(current().recordPage.status, "idle");
+  assert.equal((calls.recordPages.at(-1) as any).knowledgeAt, 2);
+  session.dispose();
+});
+
+test("going back to the shown view while another view's read runs reads it again", async () => {
+  const pending: ReturnType<typeof deferred<any>>[] = [];
+  const { calls, transport } = makeTransport({
+    loadRecordPage: async (input: any) => {
+      calls.recordPages.push(input);
+      if (calls.recordPages.length === 1) return recordPage(input, [invoiceRecord("Whole month")]);
+      const request = deferred<any>();
+      pending.push(request);
+      return request.promise;
+    },
+  });
+  const { session, current } = createSession(report(1), transport);
+  session.start();
+  await waitFor(() => current().report.records.some((record) => record.description === "Whole month"));
+  session.chooseDay(date);
+  await waitFor(() => pending.length === 1);
+  session.chooseDay(null);
+  await waitFor(() => pending.length === 2);
+  assert.equal((calls.recordPages[2] as any).day, null);
+  pending[0]!.resolve(recordPage(calls.recordPages[1] as any, [invoiceRecord("One day")]));
+  pending[1]!.resolve(recordPage(calls.recordPages[2] as any, [invoiceRecord("Whole month again")]));
+  await waitFor(() => current().report.records.some((record) => record.description === "Whole month again"));
+  assert.deepEqual(current().report.records.map((record) => record.description), ["Whole month again"], "the day's late page never lands under the whole month");
   session.dispose();
 });
 
@@ -929,7 +1054,7 @@ test("widening a search drops the month's summary until the every-month page arr
 
   session.setRecordFilter({ ...current().recordFilter, scope: "all" });
   await waitFor(() => (calls.recordPages.at(-1) as any)?.month === null);
-  assert.equal(current().recordPageLoading, true);
+  assert.deepEqual(current().recordPage, { status: "loading", read: "page" });
   assert.equal(current().recordSearchSummary, null, "the month's summary never stands for every month");
 
   everyMonth.resolve({ ...recordPage(calls.recordPages.at(-1) as any, [invoiceRecord("Invoice")]), summary: searchSummary(3) });
