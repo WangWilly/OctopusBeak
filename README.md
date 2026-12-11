@@ -1,14 +1,15 @@
 # Download statistics
 
-Snapshot: 2026-12-10. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
+Snapshot: 2026-12-11. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
 
-- Total installer downloads: **339**
-- Through the website button (`OctopusBeak-arm64.dmg`): **159**
+- Total installer downloads: **344**
+- Through the website button (`OctopusBeak-arm64.dmg`): **161**
 
 ## By release
 
 | Release | Published | Website DMG | Versioned DMG | ZIP | Total |
 | --- | --- | ---: | ---: | ---: | ---: |
+| v0.11.3 | 2026-12-10 | 2 | 2 | 1 | 5 |
 | v0.11.2 | 2026-12-09 | 0 | 1 | 2 | 3 |
 | v0.11.1 | 2026-11-28 | 11 | 0 | 2 | 13 |
 | v0.11.0 | 2026-11-19 | 2 | 2 | 1 | 5 |
@@ -63,6 +64,7 @@ Snapshot: 2026-12-10. Counts are cumulative GitHub Release installer downloads (
 
 | Since | Until | New downloads |
 | --- | --- | ---: |
+| 2026-12-10 | 2026-12-11 | 5 |
 | 2026-12-09 | 2026-12-10 | 3 |
 | 2026-12-08 | 2026-12-09 | 0 |
 | 2026-12-05 | 2026-12-08 | 0 |
@@ -92,6 +94,5 @@ Snapshot: 2026-12-10. Counts are cumulative GitHub Release installer downloads (
 | 2026-11-10 | 2026-11-11 | 0 |
 | 2026-11-09 | 2026-11-10 | 0 |
 | 2026-11-08 | 2026-11-09 | 0 |
-| 2026-11-07 | 2026-11-08 | 0 |
 
 A negative number means a release or asset was deleted between snapshots.
