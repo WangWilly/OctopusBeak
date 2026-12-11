@@ -124,7 +124,7 @@ export type PurchaseSearchFound<Item extends PurchaseSearchItem = PurchaseSearch
 
 /**
  * The unit prices above zero of the Matched items sharing one name. Names
- * compare as a search folds them, with runs of spaces read as one.
+ * compare as a search folds them, trimmed, with runs of spaces read as one.
  */
 export type PurchaseSearchUnitPrice = Readonly<{
   /** The name as the newest of these items prints it. */

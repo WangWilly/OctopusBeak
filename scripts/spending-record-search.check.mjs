@@ -269,7 +269,7 @@ test("a record search lists Matched items, sums what it found, and widens to eve
       const failure = page.locator(".purchase-records-card [data-records-error='page']");
       await failure.waitFor();
       assert.equal(await failure.getAttribute("role"), "alert");
-      assert.equal(await text(failure), "讀不到購買明細。 重試");
+      assert.equal(await text(failure), "無法載入購買明細。 重試");
       assert.equal(await page.getByText("沒有符合篩選的消費。").count(), 0, "a failed read is no empty result");
       assert.equal(await page.getByRole("button", { name: "清除篩選" }).count(), 0);
       assert.equal(await page.locator(".purchase-action-error").count(), 0, "the failure sits in the card, not atop the page");

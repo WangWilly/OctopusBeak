@@ -134,7 +134,7 @@ assert.doesNotMatch(matchingSource, /from ["'][^"']*(?:canonical|server)[^"']*["
 // one search, lists each record's Matched items, and sums what the list covers.
 assert.match(dictionarySource, /searchPlaceholder: "搜尋商家、品項或金額"/u);
 assert.match(dictionarySource, /searchPlaceholder: "Search merchant, item, or amount"/u);
-for (const marker of ["本月", "所有月份", " 筆消費，計入支出 ", " 筆含相符品項", "不含另列的折扣", " 種品項", "讀不到購買明細。"])
+for (const marker of ["本月", "所有月份", " 筆消費，計入支出 ", " 筆含相符品項", "不含另列的折扣", " 種品項", "無法載入購買明細。"])
   assert.ok(dictionarySource.includes(marker), marker);
 assert.match(source, /\$: search = parsePurchaseSearch\(recordFilter\.query\);/);
 assert.match(source, /\{#if searchText\.trim\(\) !== ""\}\s*<div class="filters search-scope"/u, "the scope toggle shows while the box has text");

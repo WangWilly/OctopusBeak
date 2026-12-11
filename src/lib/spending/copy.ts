@@ -484,7 +484,7 @@ const zh: typeof en = {
     allCategories: "全部",
     noMatches: "沒有符合篩選的消費。",
     clearFilter: "清除篩選",
-    recordsLoadFailed: "讀不到購買明細。",
+    recordsLoadFailed: "無法載入購買明細。",
     statusMerged: "已合併",
     statusPending: "待合併",
     splitCategory: (labels) => `分拆：${labels}`,
