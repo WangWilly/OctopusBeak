@@ -82,26 +82,31 @@ export async function downloadAppRelease(input: {
     // Open the partial file before streaming: a write stream opens its file in the background, so a body
     // that breaks at once would let the remove below run first and the file appear after it.
     const file = await open(partial, "w");
-    // pipeline() rejects on a write error (a full disk, say) instead of leaving it uncaught and the download pending.
-    await pipeline(
-      Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
-      async function* (source: AsyncIterable<Buffer>) {
-        for await (const chunk of source) {
-          clearTimeout(stall);
-          stall = setTimeout(() => controller.abort(), STALL_TIMEOUT_MS);
-          received += chunk.byteLength;
-          if (received > release.size) return;
-          hash.update(chunk);
-          yield chunk;
-          const percent = Math.floor((received / release.size) * 100);
-          if (percent !== reportedPercent) {
-            reportedPercent = percent;
-            input.onProgress(received);
+    try {
+      // pipeline() rejects on a write error (a full disk, say) instead of leaving it uncaught and the download pending.
+      await pipeline(
+        Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
+        async function* (source: AsyncIterable<Buffer>) {
+          for await (const chunk of source) {
+            clearTimeout(stall);
+            stall = setTimeout(() => controller.abort(), STALL_TIMEOUT_MS);
+            received += chunk.byteLength;
+            if (received > release.size) return;
+            hash.update(chunk);
+            yield chunk;
+            const percent = Math.floor((received / release.size) * 100);
+            if (percent !== reportedPercent) {
+              reportedPercent = percent;
+              input.onProgress(received);
+            }
           }
-        }
-      },
-      file.createWriteStream(),
-    );
+        },
+        file.createWriteStream(),
+      );
+    } finally {
+      // pipeline() closes the handle however the stream ends; this also closes it when the stream never started.
+      await file.close();
+    }
   } catch {
     await rm(partial, { recursive: true, force: true });
     return "download-failed";
