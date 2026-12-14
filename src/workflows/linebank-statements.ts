@@ -960,12 +960,11 @@ async function linebankFillLoginForm(scope: FrameScope, credentials: LineBankCre
   const { linebank_user_id: nationalId, linebank_account: userId, linebank_password: password } = credentials;
   if (new URL(page.url()).pathname !== "/login")
     await scope.withSignal((signal) => page.goto(LOGIN_URL, { waitUntil: "domcontentloaded", signal }));
-  // During maintenance the login URL answers 200 with no form, which would otherwise time out as a sign-in.
-  const nationalIdField = page.locator("#nationalId");
+  // The maintenance page is static and answers 200 with no form, so the fill would otherwise time out as a sign-in.
   const maintenance = page.getByRole("heading", { name: "系統進行維護中", exact: true });
-  await scope.withSignal((signal) => nationalIdField.or(maintenance).first().waitFor({ signal }));
-  if (!(await scope.race(nationalIdField.isVisible()))) throw new SourceUnavailableError();
-  await scope.withSignal((signal) => nationalIdField.fill(nationalId, { signal }));
+  if (await scope.race(maintenance.isVisible()) && !(await scope.race(page.locator("#nationalId").isVisible())))
+    throw new SourceUnavailableError();
+  await scope.withSignal((signal) => page.locator("#nationalId").fill(nationalId, { signal }));
   await scope.withSignal((signal) => page.locator("#userId").fill(userId, { signal }));
   await scope.withSignal((signal) => page.locator("#pw").fill(password, { signal }));
 }
