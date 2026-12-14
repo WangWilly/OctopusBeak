@@ -33,12 +33,13 @@ after(async () => {
  * LINE Bank's accessible site at its real URLs: the login form whose submit
  * button records the entered ID in sessionStorage and runs `script`, and the
  * signed-in home page with its transaction link and `notices` approved
- * alertdialogs. `signedIn()` opens the home page.
+ * alertdialogs. `signedIn()` opens the home page. During `maintenance` every
+ * URL answers 200 with the site's maintenance page instead.
  */
 async function withLineBank(
   script: string,
   body: (page: Page) => Promise<void>,
-  options: Readonly<{ startAt?: string; notices?: number; submitButtons?: number }> = {},
+  options: Readonly<{ startAt?: string; notices?: number; submitButtons?: number; maintenance?: boolean }> = {},
 ): Promise<void> {
   const page = await browser.newPage();
   try {
@@ -46,7 +47,9 @@ async function withLineBank(
       const { pathname } = new URL(route.request().url());
       const button = `<button type="button" onclick="go()">登入友善網路銀行</button>`;
       const notice = `<div role="alertdialog" aria-label="公告"><p>系統公告</p><button type="button" onclick="this.parentElement.remove()">確定</button></div>`;
-      const html = pathname === "/login"
+      const html = options.maintenance
+        ? `<main><div class="body-contents"><div class="error-img"></div><h2>系統進行維護中</h2><p>很抱歉，目前無法提供服務，請稍候再試。</p></div></main>`
+        : pathname === "/login"
         ? `<input id="nationalId" /><input id="userId" /><input id="pw" type="password" />
           ${button.repeat(options.submitButtons ?? 1)}
           <script>
@@ -117,6 +120,15 @@ test("LINE Bank refuses to submit unless exactly one submit button is visible", 
     assert.deepEqual(await submits(page), []);
     assert.deepEqual(run.codes, [STARTED, FAILED]);
   }, { submitButtons: 2 }));
+
+test("LINE Bank's maintenance page fails the sign-in as source-unavailable before any submit", () =>
+  withLineBank("signedIn()", async (page) => {
+    const run = recordedRun(page, givesUp);
+    const error = await failure(signInLineBank(run, page));
+    assert.equal(run.classify(error), "source-unavailable");
+    assert.deepEqual(run.codes, [STARTED, FAILED]);
+    assert.equal(dialogListeners(page), 0);
+  }, { maintenance: true }));
 
 test("an existing LINE Bank session skips the form", () =>
   withLineBank("", async (page) => {
