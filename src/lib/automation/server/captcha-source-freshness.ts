@@ -318,7 +318,8 @@ export function createLoadedCaptchaSourceOwner(
         if (await controls.count().catch(() => 0) !== 1) return false;
         const control = controls.first();
         if (!await control.isVisible().catch(() => false)) return false;
-        await control.click();
+        // The page may cover the control with an announcement, which a real click would wait out.
+        await control.dispatchEvent("click");
         const deadline = Date.now() + CAPTCHA_IMAGE_LOAD_WAIT_MS;
         for (;;) {
           const remaining = Math.max(deadline - Date.now(), 0);

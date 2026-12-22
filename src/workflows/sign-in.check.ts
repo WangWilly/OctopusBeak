@@ -242,6 +242,15 @@ test("a form sign-in brackets the stage with the authentication events and leave
     assert.equal(listeners(page), 0);
   }));
 
+test("a form that asks for no CAPTCHA this time is submitted without a Verification stage", () =>
+  withPage("show()", async (page) => {
+    const run = fakeRun(page, async () => assert.fail("no Verification stage is expected"));
+    const count = calls();
+    await signIn(run.context, page, source(), form(count, { captcha: { stage: () => null, answer: (p) => p.locator("#answer") } }));
+    assert.deepEqual(run.codes, [STARTED, DONE]);
+    assert.deepEqual(count, { fill: 1, submit: 1, prompts: 0 });
+  }));
+
 test("the takeover confirm is accepted once and reported before completion", () =>
   withPage(`if (ask(${js(TAKEOVER)})) setTimeout(show, 100)`, async (page) => {
     const run = fakeRun(page);

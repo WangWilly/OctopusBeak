@@ -1,4 +1,5 @@
 import { browser, field, link, localized, type VerifiedSource, verifiedWorkflow } from "./verified-source.ts";
+import { CATHAY_CAPTCHA_REJECTION_TEXT } from "../../cathay-captcha.ts";
 import { ATTACHED_PREVIEW_PRODUCTS } from "../../../preview-sources/attached-products.ts";
 
 /** ADR 0097: the Cathay workflow types its credentials and selection from these lists. */
@@ -104,6 +105,7 @@ export const CATHAY_SOURCE: VerifiedSource = {
     requiresProductCollection: true,
     attachedPreviewProducts: ATTACHED_PREVIEW_PRODUCTS.cathay,
     runtime: browser("https://www.cathaybk.com.tw/MyBank/", "cathay-login"),
+    verification: { rejection: { text: { exact: CATHAY_CAPTCHA_REJECTION_TEXT } } },
     input: { credentials: true, statementTypes: true },
     async load() {
       return (await import("../../../../workflows/cathay-all-statements.ts")).cathayAllWorkflow();

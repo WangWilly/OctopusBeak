@@ -1,3 +1,11 @@
+import {
+  CATHAY_CAPTCHA_IMAGE_SELECTOR,
+  CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+  CATHAY_CAPTCHA_INPUT_SELECTOR,
+  CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+  CATHAY_CAPTCHA_NATURAL_HEIGHT,
+  CATHAY_CAPTCHA_NATURAL_WIDTH,
+} from "../cathay-captcha.ts";
 import type { HumanAssistanceContract } from "../human-assistance.ts";
 import {
   SINOPAC_CAPTCHA_IMAGE_SELECTOR,
@@ -169,6 +177,29 @@ const sinopacInputHandler: ViewerTargetInputHandler = async (page, input, target
   return false;
 };
 
+/** Fills the provider's field by its selector, so the answer lands in it even when something covers it on screen. */
+function captchaFieldInputHandler(provider: string, semanticId: string, selector: string): ViewerTargetInputHandler {
+  return async (page, operation, target) => {
+    if (target.semanticId !== semanticId) return false;
+    const input = page.locator(selector);
+    if (await input.count() !== 1 || !await input.isVisible()) {
+      throw new Error(`${provider} CAPTCHA field is missing or ambiguous.`);
+    }
+    if (operation.type === "click") {
+      await input.click();
+      return true;
+    }
+    if (operation.type === "type") {
+      await input.fill(operation.text);
+      if (await input.inputValue() !== operation.text) {
+        throw new Error(`${provider} CAPTCHA field did not retain the solver answer.`);
+      }
+      return true;
+    }
+    return false;
+  };
+}
+
 function sinopacCaptchaContract(contract: HumanAssistanceContract) {
   return contract.targets.some(
     (target) => target.semanticId === SINOPAC_CAPTCHA_INPUT_SEMANTIC_ID,
@@ -179,6 +210,12 @@ function hncbCaptchaContract(contract: HumanAssistanceContract) {
   return contract.targets.some(
     (target) => target.semanticId === HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
   ) && contract.challengeImageRegion?.semanticId === HNCB_CAPTCHA_IMAGE_SEMANTIC_ID;
+}
+
+function cathayCaptchaContract(contract: HumanAssistanceContract) {
+  return contract.targets.some(
+    (target) => target.semanticId === CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+  ) && contract.challengeImageRegion?.semanticId === CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID;
 }
 
 function postCaptchaContract(contract: HumanAssistanceContract) {
@@ -353,6 +390,15 @@ function createAdapters(
     naturalWidth: HNCB_CAPTCHA_NATURAL_WIDTH,
     naturalHeight: HNCB_CAPTCHA_NATURAL_HEIGHT,
   });
+  const cathaySourceOwner = createLoadedCaptchaSourceOwner({
+    id: CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+    withPage,
+    resolveImage: (page) => resolvePageCaptchaImage(page, CATHAY_CAPTCHA_IMAGE_SELECTOR, "__octopusBeakCathayCaptchaPageMarker"),
+    naturalWidth: CATHAY_CAPTCHA_NATURAL_WIDTH,
+    naturalHeight: CATHAY_CAPTCHA_NATURAL_HEIGHT,
+    // Clicking the image loads a new one and clears only the answer field, so the sign-in details stay.
+    refreshControl: { selector: CATHAY_CAPTCHA_IMAGE_SELECTOR },
+  });
   const postSourceOwner = createLoadedCaptchaSourceOwner({
     id: POST_CAPTCHA_IMAGE_SEMANTIC_ID,
     withPage,
@@ -379,25 +425,7 @@ function createAdapters(
       owns: contract => contract.stageId === POST_CAPTCHA_STAGE_ID
         && contract.targets.some(target => target.semanticId === POST_CAPTCHA_INPUT_SEMANTIC_ID),
       inspectCompletion: async () => false,
-      handleInput: async (page, operation, target) => {
-        if (target.semanticId !== POST_CAPTCHA_INPUT_SEMANTIC_ID) return false;
-        const input = page.locator(POST_CAPTCHA_INPUT_SELECTOR);
-        if (await input.count() !== 1 || !await input.isVisible()) {
-          throw new Error("Post CAPTCHA field is missing or ambiguous.");
-        }
-        if (operation.type === "click") {
-          await input.click();
-          return true;
-        }
-        if (operation.type === "type") {
-          await input.fill(operation.text);
-          if (await input.inputValue() !== operation.text) {
-            throw new Error("Post CAPTCHA field did not retain the solver answer.");
-          }
-          return true;
-        }
-        return false;
-      },
+      handleInput: captchaFieldInputHandler("Post", POST_CAPTCHA_INPUT_SEMANTIC_ID, POST_CAPTCHA_INPUT_SELECTOR),
     },
     {
       id: "fubon",
@@ -425,8 +453,15 @@ function createAdapters(
     },
     {
       id: "cathay",
-      owns: (contract) => contract.targets.some((target) => target.semanticId.startsWith("cathay.")),
+      capabilityOwner: {
+        id: cathaySourceOwner.id,
+        capabilities: ["challenge-image"],
+        owns: cathayCaptchaContract,
+        sourceOwner: cathaySourceOwner,
+      },
+      owns: (contract) => contract.targets.some((target) => target.semanticId === CATHAY_CAPTCHA_INPUT_SEMANTIC_ID),
       inspectCompletion: async () => false,
+      handleInput: captchaFieldInputHandler("Cathay", CATHAY_CAPTCHA_INPUT_SEMANTIC_ID, CATHAY_CAPTCHA_INPUT_SELECTOR),
     },
     {
       id: "sinopac",

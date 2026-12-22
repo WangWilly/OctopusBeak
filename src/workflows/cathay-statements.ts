@@ -4,6 +4,13 @@ import { z } from "zod";
 import {
   StatementComponentAbsentError,
 } from "../lib/automation/product-collection.ts";
+import {
+  CATHAY_CAPTCHA_IMAGE_SELECTOR,
+  CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+  CATHAY_CAPTCHA_INPUT_SELECTOR,
+  CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+} from "../lib/automation/cathay-captcha.ts";
+import type { VerificationStage } from "../lib/automation/verification-stage.ts";
 import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import { navigateToCathayLoginForm } from "./cathay-login.ts";
 import { CATHAY_CREDENTIAL_FIELDS, CATHAY_SOURCE } from "../lib/automation/server/sources/cathay.ts";
@@ -733,6 +740,51 @@ async function cathaySignedIn(scope: FrameScope, progress: Progress): Promise<bo
   throw new FailureCodeError("device-registration-required");
 }
 
+function cathayCaptchaStage(page: Page): VerificationStage {
+  return {
+    stageId: "cathay-login-captcha",
+    title: "Enter the Cathay CAPTCHA",
+    targets: [
+      {
+        id: "captcha-input",
+        label: "CAPTCHA input",
+        semanticId: CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+        modes: ["click", "type"],
+        locator: page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR),
+      },
+    ],
+    contextRegions: [
+      {
+        id: "captcha-challenge",
+        label: "CAPTCHA challenge and instructions",
+        semanticId: "cathay.login.captcha-challenge",
+      },
+    ],
+    challengeKind: "text-captcha",
+    charset: "digits",
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solverConfidenceThreshold: 0.8,
+    expectedAnswerLength: 5,
+    challengeImageRegion: {
+      id: "captcha-image",
+      label: "CAPTCHA image",
+      semanticId: CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+      locator: page.locator(CATHAY_CAPTCHA_IMAGE_SELECTOR),
+    },
+    completion: { mode: "inline", targetIds: ["captcha-input"] },
+    focus: {
+      targetId: "captcha-input",
+      contextRegionIds: ["captcha-challenge"],
+      initialZoom: 1.15,
+    },
+  };
+}
+
+/** Cathay turns the CAPTCHA on and off on its server, so a form without the field needs no answer. */
+export async function cathayCaptchaOnForm(page: Page): Promise<VerificationStage | null> {
+  return await page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR).isVisible() ? cathayCaptchaStage(page) : null;
+}
+
 /** Reports each form step as an authentication advance; nothing is reported once the attempt ends. */
 export function cathaySignInPlan(credentials: CathayCredentials, event: WorkflowContext["event"]): FormPlan {
   const progress = (scope: FrameScope): Progress => async (code) => {
@@ -753,6 +805,10 @@ export function cathaySignInPlan(credentials: CathayCredentials, event: Workflow
         await progress(scope)("authentication-login-form-ready");
       }
       await fillCathayLoginForm(scope, credentials, progress(scope));
+    },
+    captcha: {
+      stage: cathayCaptchaOnForm,
+      answer: (page) => page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR),
     },
     submit: (scope) => clickCathayLogin(scope, progress(scope)),
     prompts: skipCathayTrustDevicePrompt,

@@ -104,6 +104,7 @@ for (const taskId of [
   "yuanta-all-statements",
   "hncb-statements",
   "post-statements",
+  "cathay-all-statements",
   "einvoice-personal-invoices",
 ]) {
   test(`${taskId} retries solver exhaustion in one more round`, async () => {
