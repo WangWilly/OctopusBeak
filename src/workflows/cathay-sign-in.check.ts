@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { errors, type Browser, type Page } from "playwright";
 import { launchCheckBrowser } from "../lib/automation/check-browser.fixtures.ts";
+import { CaptchaProviderRejectedError } from "../lib/automation/captcha-rejection.ts";
 import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import {
+  ASSISTED,
   dialogListeners,
   DONE,
   delay,
@@ -11,8 +13,11 @@ import {
   failure,
   INTERRUPTED,
   recordedRun,
+  REJECTION,
+  REQUESTED,
   STARTED,
   TAKEN,
+  typesAnswer,
   type Assist,
 } from "./sign-in-check-harness.ts";
 import { SignInError, type FormPlan } from "./sign-in.ts";
@@ -21,7 +26,10 @@ import { cathaySignInPlan, signInCathayForApp } from "./cathay-statements.ts";
 
 const HOME_URL = "https://www.cathaybk.com.tw/OnlineBanking/Home";
 const CREDENTIALS = { cathay_user_id: "synthetic-user", cathay_account: "synthetic-account", cathay_password: "synthetic-password" };
-const noStage: Assist = async () => assert.fail("Cathay has no Verification stage");
+const noStage: Assist = async () => assert.fail("no Verification stage is expected");
+const CAPTCHA_ANSWER = "13579";
+const solve = typesAnswer("#ImageCheckCode", CAPTCHA_ANSWER);
+const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
 const READY = "advanced authentication-login-form-ready";
 const ANNOUNCEMENTS = "advanced authentication-login-announcements-dismissed";
@@ -29,7 +37,7 @@ const FIELDS = "advanced authentication-login-fields-entered";
 const SUBMITTING = "advanced authentication-login-submit-started";
 const SUBMITTED = "advanced authentication-login-submitted";
 const FILLED = [ANNOUNCEMENTS, FIELDS];
-const SUBMIT = [SUBMITTING, SUBMITTED];
+const SUBMIT = [REQUESTED, ASSISTED, SUBMITTING, SUBMITTED];
 
 let browser: Browser;
 before(async () => {
@@ -43,12 +51,15 @@ type Fixture = Readonly<{
   duplicate?: "once" | "every-fill";
   trustPrompt?: boolean;
   startAt?: string;
+  captcha?: "off";
 }>;
 
 /**
  * Cathay's entry and signed-in pages at their real URLs. The login button
- * runs `script`: `home()` opens the signed-in page, `otp()` shows the
- * one-time-code wall. A `duplicate` session opens the 貼心提醒 modal after the
+ * checks the CAPTCHA in the page first, as the live form does: a missing or
+ * wrong answer clears every field, shows a message and submits nothing. A
+ * right one runs `script`: `home()` opens the signed-in page, `otp()` shows
+ * the one-time-code wall. With `captcha: "off"` the form has no CAPTCHA. A `duplicate` session opens the 貼心提醒 modal after the
  * password is typed; its 登出 closes it and clears the form. Counts live in
  * sessionStorage so they survive the navigation to the signed-in page.
  */
@@ -68,6 +79,11 @@ async function withCathay(
         void route.fulfill({
           contentType: "text/html; charset=utf-8",
           body: `<input id="CustID"><input id="UserIdKeyin"><input id="PasswordKeyin" type="password">
+            ${fixture.captcha === "off" ? "" : `<div class="control-group">
+              <input id="ImageCheckCode" maxlength="5">
+              <img id="ChkCodeImg" src="${PIXEL}" width="80" height="32" alt="Dynamic Image">
+              <p class="error-msg" style="display:none"></p>
+            </div>`}
             <button class="js-login" type="button" onclick="go()">登入</button>
             <div class="modal" id="duplicate" style="display:none;position:fixed;inset:0;background:white">
               <h4>貼心提醒</h4>
@@ -97,7 +113,17 @@ async function withCathay(
               }
               function home() { location.href = "/OnlineBanking/Home"; }
               function otp() { document.getElementById("otp").hidden = false; }
+              function refuse(message) {
+                count("refusals");
+                document.querySelectorAll("input").forEach((input) => { input.value = ""; });
+                const error = document.querySelector(".error-msg");
+                error.textContent = message;
+                error.style.display = "block";
+              }
               function go() {
+                const answer = document.getElementById("ImageCheckCode")?.value;
+                if (answer === "") return refuse("請輸入圖形驗證碼");
+                if (answer !== undefined && answer !== ${JSON.stringify(CAPTCHA_ANSWER)}) return refuse("圖形驗證碼輸入錯誤");
                 count("logins");
                 const filled = ["CustID", "UserIdKeyin", "PasswordKeyin"].every((id) => document.getElementById(id).value !== "");
                 sessionStorage.setItem("filledAtSubmit", String(filled));
@@ -132,13 +158,14 @@ async function withCathay(
 }
 
 const stored = (page: Page, key: string) => page.evaluate((name) => sessionStorage.getItem(name), key);
-const planFor = (run: ReturnType<typeof recordedRun>): FormPlan => cathaySignInPlan(CREDENTIALS, run.context.event);
+/** A short deadline, so a sign-in the page refused fails the check in seconds instead of two minutes. */
+const planFor = (run: ReturnType<typeof recordedRun>): FormPlan => ({ ...cathaySignInPlan(CREDENTIALS, run.context.event), timeoutMs: 8_000 });
 const signInCathay = (run: ReturnType<typeof recordedRun>, page: Page, plan = planFor(run)) =>
   signInCathayForApp(run.context, page, plan);
 
 test("Cathay signs in through the step, reports each form step, and declares no session probe", () =>
   withCathay("home()", async (page, served) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     await signInCathay(run, page);
     assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, DONE]);
     assert.equal(page.url(), HOME_URL);
@@ -157,7 +184,7 @@ test("an existing Cathay session skips the form", () =>
 
 test("an unknown Cathay dialog is accepted while signing in and for the rest of the page's life", () =>
   withCathay(`if (confirm("系統公告")) home()`, async (page) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     await signInCathay(run, page);
     assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, DONE]);
     assert.equal(page.url(), HOME_URL);
@@ -167,7 +194,7 @@ test("an unknown Cathay dialog is accepted while signing in and for the rest of 
 
 test("Cathay logs the duplicate session out once before submitting and fills the form again in place", () =>
   withCathay("home()", async (page, served) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     await signInCathay(run, page);
     assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, TAKEN, ...FILLED, ...SUBMIT, DONE]);
     assert.equal(await stored(page, "logouts"), "1");
@@ -178,7 +205,7 @@ test("Cathay logs the duplicate session out once before submitting and fills the
 
 test("a duplicate-session modal that returns after the refill ends the sign-in as an interruption", () =>
   withCathay("home()", async (page) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     const error = await failure(signInCathay(run, page));
     assert.ok(error instanceof SignInError);
     assert.equal(error.reason, "takeover-repeated");
@@ -190,7 +217,7 @@ test("a duplicate-session modal that returns after the refill ends the sign-in a
 
 test("Cathay's one-time-code wall ends the sign-in as device-registration-required", () =>
   withCathay("otp()", async (page) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     const error = await failure(signInCathay(run, page));
     assert.ok(error instanceof FailureCodeError);
     assert.equal(error.errorCode, "device-registration-required");
@@ -200,7 +227,7 @@ test("Cathay's one-time-code wall ends the sign-in as device-registration-requir
 
 test("Cathay skips the trust-device prompt on the signed-in page", () =>
   withCathay("home()", async (page) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     await signInCathay(run, page);
     assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, DONE]);
     assert.equal(await stored(page, "trustSkips"), "1");
@@ -211,16 +238,35 @@ test("a Cathay entry page that never loads is a sign-in timeout, not a failed ve
   withCathay("", async (page) => {
     await page.route(CATHAY_BANK_ENTRY_URL, () => undefined);
     page.setDefaultNavigationTimeout(300);
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     const error = await failure(signInCathay(run, page));
     assert.ok(error instanceof errors.TimeoutError);
     assert.deepEqual(run.codes, [STARTED, FAILED]);
     assert.equal(run.classify(error), "authentication-timeout");
   }));
 
+test("a CAPTCHA answer Cathay refuses is a provider rejection and submits no sign-in", () =>
+  withCathay("home()", async (page) => {
+    const run = recordedRun(page, typesAnswer("#ImageCheckCode", "00000"));
+    const error = await failure(signInCathay(run, page));
+    assert.ok(error instanceof CaptchaProviderRejectedError);
+    assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, REJECTION]);
+    assert.equal(run.classify(error), "captcha-provider-rejected");
+    assert.equal(await stored(page, "refusals"), "1");
+    assert.equal(await stored(page, "logins"), null);
+  }));
+
+test("Cathay submits a form that has no CAPTCHA without asking for one", () =>
+  withCathay("home()", async (page) => {
+    const run = recordedRun(page, noStage);
+    await signInCathay(run, page);
+    assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, SUBMITTING, SUBMITTED, DONE]);
+    assert.equal(await stored(page, "filledAtSubmit"), "true");
+  }, { captcha: "off" }));
+
 test("a Cathay sign-in that never settles after submit fails verification", () =>
   withCathay("", async (page) => {
-    const run = recordedRun(page, noStage);
+    const run = recordedRun(page, solve);
     const error = await failure(signInCathay(run, page, { ...planFor(run), timeoutMs: 1_000 }));
     assert.ok(error instanceof FailureCodeError);
     assert.equal(error.errorCode, "verification-failed");
@@ -232,7 +278,7 @@ test("cancelling Cathay's sign-in while the form opens or while it settles rejec
   for (const at of ["fill", "poll"] as const) {
     await withCathay("", async (page) => {
       if (at === "fill") await page.route(CATHAY_BANK_ENTRY_URL, (route) => void route.fulfill({ contentType: "text/html", body: "<p>載入中</p>" }));
-      const run = recordedRun(page, noStage);
+      const run = recordedRun(page, solve);
       const reason = new Error(`cancelled during ${at}`);
       const running = failure(signInCathay(run, page));
       if (at === "fill") await delay(500);
