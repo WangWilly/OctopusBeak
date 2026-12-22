@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContextOptions, Locator } from "playwright";
 import {
+  CATHAY_CAPTCHA_IMAGE_SELECTOR,
+  CATHAY_CAPTCHA_NATURAL_HEIGHT,
+  CATHAY_CAPTCHA_NATURAL_WIDTH,
+} from "../../src/lib/automation/cathay-captcha.ts";
+import {
   FUBON_CAPTCHA_IMAGE_SELECTOR,
   FUBON_CAPTCHA_NATURAL_HEIGHT,
   FUBON_CAPTCHA_NATURAL_WIDTH,
@@ -41,6 +46,7 @@ import type { PreviewCaptchaChallenge, PreviewCaptchaSolver } from "../../src/li
 import { taishinBrowserSession } from "../../src/lib/preview-sources/taishin-login-form.ts";
 import { TAISHIN_PREVIEW_SOURCE } from "../../src/lib/preview-sources/taishin-source.ts";
 import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workflow.ts";
+import { CATHAY_BANK_ENTRY_URL } from "../../src/workflows/cathay-login.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
 import { HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
@@ -48,7 +54,7 @@ import { POST_HOME_URL } from "../../src/workflows/post-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb", "post"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb", "post", "cathay"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -240,6 +246,15 @@ async function capturePost(browser: WorkflowBrowserPort, signal: AbortSignal): P
   });
 }
 
+/** The announcements the workflow closes before typing cover the image on screen only, so the capture leaves them open. */
+async function captureCathay(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
+  return browser.withPage(async (page) => {
+    await page.goto(CATHAY_BANK_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
+    const size = { width: CATHAY_CAPTCHA_NATURAL_WIDTH, height: CATHAY_CAPTCHA_NATURAL_HEIGHT };
+    return { image: await naturalSizePng(page.locator(CATHAY_CAPTCHA_IMAGE_SELECTOR), "Cathay", signal, size) };
+  });
+}
+
 /** The EsoafDispatcher transactions iPost's home page sends before sign-in, as TxnCode and BizCode pairs. */
 const POST_PRE_LOGIN_TRANSACTIONS = [
   ["I18N", "inquireAll"],
@@ -404,5 +419,17 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
       { name: "post-pst-post", method: "POST", path: /^\/pst\/(?!EsoafDispatcher$)/u },
     ],
     capture: capturePost,
+  },
+  cathay: {
+    id: "cathay",
+    displayName: "Cathay United Bank",
+    charset: "digits",
+    // cathayCaptchaStage expectedAnswerLength.
+    declaredLength: { value: 5, authority: "source" },
+    method: "calibration-reader",
+    // The page posts nothing under /MyBank/ before sign-in. The sign-in button sends the CAPTCHA to /MyBank/Home/ChkImgCode,
+    // then posts the form to /MyBank/Quicklinks/Home/NormalSignin. ASP.NET matches paths case-insensitively, so the rule does too.
+    denyRules: [{ name: "cathay-mybank-post", method: "POST", path: /^\/MyBank\//iu }],
+    capture: captureCathay,
   },
 };

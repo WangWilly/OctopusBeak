@@ -218,6 +218,24 @@ function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
+function cathaySite(image, { beforeImage = "Promise.resolve()" } = {}) {
+  return (method, url) => {
+    if (url.host !== "www.cathaybk.com.tw" || method !== "GET") return null;
+    if (url.pathname === "/MyBank/") {
+      return html(`<html><body><form id="CUBLogin" method="post" action="/MyBank/Quicklinks/Home/NormalSignin">
+        <input id="CustID"><input id="UserIdKeyin"><input id="PasswordKeyin" type="password"><input id="ImageCheckCode" maxlength="5">
+        <img id="ChkCodeImg" width="80" height="32">
+        <button class="js-login" type="submit">登入</button>
+        <script>${beforeImage}.finally(() => { document.getElementById("ChkCodeImg").src = "/MyBank/Quicklinks/Home/ShowImage?code=1"; });</script>
+      </form></body></html>`);
+    }
+    if (url.pathname === "/MyBank/Quicklinks/Home/ShowImage") {
+      return { status: 200, contentType: "image/png", body: image, delayMs: 300 };
+    }
+    return null;
+  };
+}
+
 function postSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   return (method, url) => {
     if (url.host !== "ipost.post.gov.tw" || method !== "GET") return null;
@@ -314,6 +332,7 @@ const BANK_CASES = [
   { bank: "sinopac", inputFormat: "patterned PNG", site: sinopacSite, image: () => patternPng(120, 40), size: [120, 40], mediaType: "image/png", exactPixels: true },
   { bank: "hncb", inputFormat: "patterned PNG", site: hncbSite, image: () => patternPng(100, 50), size: [100, 50], mediaType: "image/png", exactPixels: true },
   { bank: "post", inputFormat: "patterned PNG", site: postSite, image: () => patternPng(142, 48), size: [142, 48], mediaType: "image/png", exactPixels: true },
+  { bank: "cathay", inputFormat: "patterned PNG", site: cathaySite, image: () => patternPng(70, 22), size: [70, 22], mediaType: "image/png", exactPixels: true },
 ];
 
 for (const { bank: id, site, image, size, mediaType, declaredLength, inputFormat, exactPixels } of BANK_CASES) {
@@ -392,6 +411,8 @@ const DENIED_CASES = [
     site: async (beforeImage) => hncbSite(patternPng(100, 50), { beforeImage }) },
   { bank: "post", rule: "post-esoaf-transaction", path: "/pst/EsoafDispatcher", body: esoafBody("LOGIN", "loginInquire"),
     site: async (beforeImage) => postSite(patternPng(142, 48), { beforeImage }) },
+  { bank: "cathay", rule: "cathay-mybank-post", path: "/MyBank/Quicklinks/Home/NormalSignin", body: "CustID=A&ImageCheckCode=00000",
+    site: async (beforeImage) => cathaySite(patternPng(70, 22), { beforeImage }) },
 ];
 
 for (const { bank: id, rule, path, body = "x", site } of DENIED_CASES) {
@@ -473,11 +494,20 @@ test("post: the sign-in transaction is denied while the home page's own transact
   assert.equal(post("/pst/SessionServlet", "x"), "post-pst-post");
 });
 
+test("cathay: the CAPTCHA check and the sign-in post are denied while the login page and its image are GETs", () => {
+  const rule = (method, path) => deniedRule("cathay", "www.cathaybk.com.tw", method, path);
+  for (const path of ["/MyBank/Home/ChkImgCode", "/MyBank/Quicklinks/Home/NormalSignin", "/mybank/home/chkimgcode"])
+    assert.equal(rule("POST", path), "cathay-mybank-post", `${path} is denied`);
+  for (const path of ["/MyBank/", "/MyBank/Quicklinks/Home/ShowImage"])
+    assert.equal(rule("GET", path), null, `${path} is allowed`);
+});
+
 for (const { bank: id, site, size } of [
   { bank: "fubon", site: fubonSite, size: [160, 30] },
   { bank: "sinopac", site: sinopacSite, size: [120, 41] },
   { bank: "hncb", site: hncbSite, size: [80, 30] },
   { bank: "post", site: postSite, size: [200, 45] },
+  { bank: "cathay", site: cathaySite, size: [80, 32] },
 ]) {
   test(`${id}: an image of another natural size fails the capture, as the production source owner refuses it`, async () => {
     const log = [];
