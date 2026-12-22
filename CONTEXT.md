@@ -1213,6 +1213,10 @@ _Avoid_: On-screen Hua Nan Bank CAPTCHA screenshot, mixed-layout Hua Nan Bank CA
 The single supported CAPTCHA family on the Chunghwa Post iPost login workflow: a 142-by-48-pixel image whose answer is exactly four decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.95. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: On-screen iPost CAPTCHA screenshot, mixed-layout iPost CAPTCHA corpus
 
+**Cathay United Bank login CAPTCHA**:
+The single supported CAPTCHA family on the Cathay United Bank login form, which the statement workflow and the trusted-device registration both answer: a 70-by-22-pixel image whose answer is exactly five decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.8; an unaccepted challenge may be replaced by an In-page CAPTCHA Refresh. Cathay can serve the form without a CAPTCHA, and that form needs no answer. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
+_Avoid_: On-screen Cathay CAPTCHA screenshot, lowered Cathay confidence threshold, mixed-layout Cathay CAPTCHA corpus
+
 **Taishin Bank login CAPTCHA**:
 The calibrated CAPTCHA family on the Taishin Bank preview source: a 120-by-36-pixel image whose answer is exactly six decimal digits. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Unrestricted Taishin CAPTCHA, mixed-layout Taishin CAPTCHA corpus
