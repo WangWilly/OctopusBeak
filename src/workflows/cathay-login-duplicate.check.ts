@@ -48,6 +48,7 @@ try {
       cathay_password: "fixture-password",
     },
     readCode: async () => assert.fail("a trusted device needs no code"),
+    solveCaptcha: async () => assert.fail("this form asks for no CAPTCHA"),
     signal: new AbortController().signal,
   });
   assert.deepEqual(result, { kind: "already-trusted" });

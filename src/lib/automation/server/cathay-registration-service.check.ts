@@ -15,10 +15,13 @@ import {
 } from "./cathay-registration-service.ts";
 import { writeAutomationCredentialsFile, createAutomationCredentialStore } from "./config-files.ts";
 import { createSourceDeviceLock, type SourceDeviceLock } from "./source-device-lock.ts";
+import { pngDataUrl, scriptedSolver } from "./verification-page-check-support.ts";
+import type { VerificationSolver } from "./verification-solver.ts";
 
 const USER_ID = ["A", "1", "23456789"].join("");
 const SIGN_IN = { cathay_user_id: USER_ID, cathay_account: "synthetic-code", cathay_password: "synthetic-password" };
 const CODE = "246810";
+const CAPTCHA_ANSWER = "13579";
 const TASK_ID = "cathay-all-statements";
 
 const codec = {
@@ -29,9 +32,11 @@ const codec = {
 type FixtureOptions = Readonly<{
   view?: "sms" | "email-behind-toggle";
   codeOutcome?: "expired";
+  captcha?: boolean;
 }>;
 
 type FixtureLog = {
+  entries: number;
   logins: number;
   trustedLogins: number;
   sends: string[];
@@ -58,9 +63,10 @@ async function sendsRecorded(log: FixtureLog, count: number): Promise<readonly s
 
 let fixtureRuns = 0;
 
-function loginPage(view: NonNullable<FixtureOptions["view"]>) {
+function loginPage({ view = "sms", captcha = false }: FixtureOptions) {
   return `<!doctype html><meta charset="utf-8"><title>Synthetic Cathay</title>
 <input id="CustID"><input id="UserIdKeyin"><input id="PasswordKeyin" type="password">
+${captcha ? `<input id="ImageCheckCode" maxlength="5"><img id="ChkCodeImg" src="${pngDataUrl(70, 22)}" width="80" height="32"><p id="captcha-error" hidden></p>` : ""}
 <button class="js-login" type="button">登入</button>
 <section id="otp" hidden>
   <a href="#" id="email-link">Email驗證</a>
@@ -86,6 +92,12 @@ const post = (path) => fetch(path, { method: "POST", credentials: "include" }).t
 const home = () => { location.href = "/OnlineBanking/Home"; };
 let channel = null;
 document.querySelector(".js-login").onclick = async () => {
+  if ($("ImageCheckCode") && $("ImageCheckCode").value !== ${JSON.stringify(CAPTCHA_ANSWER)}) {
+    document.querySelectorAll("input").forEach((input) => { input.value = ""; });
+    $("captcha-error").textContent = "圖形驗證碼輸入錯誤";
+    $("captcha-error").hidden = false;
+    return;
+  }
   const { trusted } = await post("/fixture/login");
   if (trusted) home(); else $("otp").hidden = false;
 };
@@ -113,7 +125,8 @@ async function installCathayFixture(context: BrowserContext, options: FixtureOpt
     const trusted = /(?:^|;\s*)CUB\.eBank\.DeviceId=/u.test((await request.allHeaders()).cookie ?? "");
     switch (url.pathname) {
       case "/MyBank/":
-        return await route.fulfill({ contentType: "text/html; charset=utf-8", body: loginPage(options.view ?? "sms") });
+        log.entries += 1;
+        return await route.fulfill({ contentType: "text/html; charset=utf-8", body: loginPage(options) });
       case "/fixture/login":
         log.logins += 1;
         if (trusted) log.trustedLogins += 1;
@@ -154,7 +167,7 @@ async function withFixture(
     cookieJarText: () => Promise<string>;
     openRunPage<T>(run: (page: Page) => Promise<T>): Promise<T>;
   }>) => Promise<void>,
-  serviceOptions: Readonly<{ codeTimeoutMs?: number; signInDetails?: boolean }> = {},
+  serviceOptions: Readonly<{ codeTimeoutMs?: number; signInDetails?: boolean; solver?: VerificationSolver }> = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "cathay-registration-"));
   const credentialsPath = join(root, "credentials.json");
@@ -165,7 +178,7 @@ async function withFixture(
       : Object.fromEntries(Object.entries(SIGN_IN).map(([key, value]) => [`LIBRETTO_CLOUD_${key.toUpperCase()}`, value])),
     codec,
   );
-  const log: FixtureLog = { logins: 0, trustedLogins: 0, sends: [], sendListeners: [], submits: [], trusted: 0 };
+  const log: FixtureLog = { entries: 0, logins: 0, trustedLogins: 0, sends: [], sendListeners: [], submits: [], trusted: 0 };
   const lock = createSourceDeviceLock();
   const openPage = async <T>(signal: AbortSignal, run: (page: Page) => Promise<T>) => {
     const launched: BrowserContext[] = [];
@@ -196,6 +209,7 @@ async function withFixture(
     withCathayTaskPage: openPage,
     deviceLock: lock,
     ...(serviceOptions.codeTimeoutMs === undefined ? {} : { codeTimeoutMs: serviceOptions.codeTimeoutMs }),
+    solver: serviceOptions.solver ?? scriptedSolver(() => assert.fail("this form asks for no CAPTCHA")),
   });
   try {
     await body({
@@ -264,6 +278,32 @@ test("a run that meets Cathay's OTP stops asking for device registration and sen
     assert.deepEqual(log.submits, []);
     assert.deepEqual(events.slice(-2), ["advanced device-registration-required", "failed authentication-failed"]);
   });
+});
+
+test("registration answers Cathay's CAPTCHA, and reads a new one after a refused or an unsure answer", async () => {
+  const solver = scriptedSolver((_input, call) => [
+    { answer: "00000", confidence: 1 },
+    { answer: CAPTCHA_ANSWER, confidence: 0 },
+    { answer: CAPTCHA_ANSWER, confidence: 1 },
+  ][call - 1] ?? assert.fail("the third answer signs in"));
+  await withFixture({ captcha: true }, async ({ service, log }) => {
+    const sms = await service.start();
+    assert.equal(sms.status, "code-required");
+    assert.equal(log.entries, 3, "each attempt loads the form again");
+    assert.equal(log.logins, 1, "only the accepted answer signs in");
+    const registrationId = sms.status === "code-required" ? sms.registrationId : "";
+    assert.deepEqual(await service.submitCode(registrationId, CODE), { status: "registered", channels: ["sms"] });
+  }, { solver });
+});
+
+test("registration stops after three refused CAPTCHA answers without signing in", async () => {
+  const solver = scriptedSolver(() => ({ answer: "00000", confidence: 1 }));
+  await withFixture({ captcha: true }, async ({ service, log, lock }) => {
+    assert.deepEqual(await service.start(), { status: "failed", reason: "unavailable" });
+    assert.equal(solver.inputs.length, 3);
+    assert.equal(log.logins, 0);
+    assert.equal(lock.holder(), null);
+  }, { solver });
 });
 
 test("registration switches to the Email code when Cathay keeps its sender behind the Email link", async () => {

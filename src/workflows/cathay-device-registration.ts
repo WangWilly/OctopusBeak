@@ -1,8 +1,11 @@
 import type { Locator, Page } from "playwright";
+import { CATHAY_CAPTCHA_REJECTION_TEXT } from "../lib/automation/cathay-captcha.ts";
+import type { VerificationStage } from "../lib/automation/verification-stage.ts";
 import { withAbort } from "./abort.ts";
 import {
   answerCathayTrustDevicePrompt,
   CATHAY_OTP_CHALLENGE,
+  cathayCaptchaOnForm,
   cathayTrustDevicePrompt,
   clickFirstVisible,
   enterCathayCredentials,
@@ -44,6 +47,8 @@ type RegistrationState =
 export type CathayDeviceRegistrationPorts = Readonly<{
   credentials: CathayCredentials;
   readCode(channel: CathayOtpChannel): Promise<string>;
+  /** Types the CAPTCHA answer into the form; false when the solver has no answer it trusts. */
+  solveCaptcha(page: Page, stage: VerificationStage): Promise<boolean>;
   signal: AbortSignal;
 }>;
 
@@ -105,11 +110,18 @@ async function duplicateSessionShown(page: Page): Promise<boolean> {
   return await prompt.isVisible().catch(() => false);
 }
 
+/** The rounds a CAPTCHA Retry Campaign gives a run. Each attempt loads the form again. */
+const MAX_CAPTCHA_ATTEMPTS = 3;
+
 /**
- * Registration signs in outside the Source sign-in step, so it logs a
- * duplicate session out itself, at most once, and fills the cleared form again.
+ * Registration signs in outside the Source sign-in step, so it logs a duplicate
+ * session out itself, at most once per form load, and fills the cleared form again.
+ * False when the CAPTCHA went unanswered and nothing was submitted.
  */
-async function submitSignIn(page: Page, credentials: CathayCredentials, signal: AbortSignal): Promise<void> {
+async function submitSignIn(
+  page: Page,
+  { credentials, solveCaptcha, signal }: CathayDeviceRegistrationPorts,
+): Promise<boolean> {
   await withAbort(navigateToCathayLoginForm(page), signal);
   await enterCathayCredentials(page, credentials, signal);
   if (await duplicateSessionShown(page)) {
@@ -122,7 +134,24 @@ async function submitSignIn(page: Page, credentials: CathayCredentials, signal: 
       throw new Error("Cathay duplicate-session prompt remained after one automatic logout.");
     }
   }
+  const captcha = await cathayCaptchaOnForm(page);
+  if (captcha && !(await solveCaptcha(page, captcha))) return false;
   await submitCathayLogin(page, signal);
+  return true;
+}
+
+async function signInOutcome(page: Page, ports: CathayDeviceRegistrationPorts): Promise<"signed-in" | "challenge" | null> {
+  for (let attempt = 1; attempt <= MAX_CAPTCHA_ATTEMPTS; attempt += 1) {
+    if (!(await submitSignIn(page, ports))) continue;
+    const outcome = await firstOutcome(page, ports.signal, 60_000, [
+      ["signed-in", () => isCathaySignedIn(page)],
+      ["challenge", () => visible(page.locator(CATHAY_OTP_CHALLENGE))],
+      ["challenge", () => visible(page.locator("a").filter({ hasText: "Email驗證" }))],
+      ["captcha-rejected", () => visible(page.getByText(CATHAY_CAPTCHA_REJECTION_TEXT, { exact: true }))],
+    ] as const);
+    if (outcome !== "captcha-rejected") return outcome;
+  }
+  return null;
 }
 
 async function hasTrustedDeviceCookie(page: Page): Promise<boolean> {
@@ -142,17 +171,13 @@ export async function registerCathayTrustedDevice(
 async function advance(
   page: Page,
   state: RegistrationState,
-  { credentials, readCode, signal }: CathayDeviceRegistrationPorts,
+  ports: CathayDeviceRegistrationPorts,
 ): Promise<RegistrationState> {
+  const { readCode, signal } = ports;
   signal.throwIfAborted();
   switch (state.step) {
     case "sign-in": {
-      await submitSignIn(page, credentials, signal);
-      const outcome = await firstOutcome(page, signal, 60_000, [
-        ["signed-in", () => isCathaySignedIn(page)],
-        ["challenge", () => visible(page.locator(CATHAY_OTP_CHALLENGE))],
-        ["challenge", () => visible(page.locator("a").filter({ hasText: "Email驗證" }))],
-      ] as const);
+      const outcome = await signInOutcome(page, ports);
       if (outcome === "signed-in") return { step: "done", result: { kind: "already-trusted" } };
       if (outcome === "challenge") return { step: "request-code" };
       throw new CathayDeviceRegistrationError("unavailable");

@@ -8,11 +8,15 @@ import {
   CATHAY_TRUSTED_DEVICE_USER_ID_KEY,
   type AutomationCredentialStore,
 } from "./config-files.ts";
+import { createHumanAssistanceContract } from "../human-assistance.ts";
+import { resolveVerificationStage, type VerificationStage } from "../verification-stage.ts";
 import { sourceDeviceLocks, type SourceDeviceLock } from "./source-device-lock.ts";
 import {
   createSourceDeviceRegistrationService,
   DeviceRegistrationError,
 } from "./source-device-registration.ts";
+import { appVerificationSolver, noPostSubmitOutcome, routeVerificationActor } from "./verification-routing.ts";
+import type { VerificationSolver } from "./verification-solver.ts";
 
 export type CathaySecretStore = Readonly<{
   read(): Readonly<{ details: CathayCredentials | null; trustedUserId: string | null }>;
@@ -42,11 +46,36 @@ export function createCathaySecretStore(store: AutomationCredentialStore): Catha
   };
 }
 
+/** Routes the CAPTCHA to the App's solver, as a run does, but outside a task run: registration has none. */
+async function solveCaptchaOnPage(
+  page: Page,
+  stage: VerificationStage,
+  signal: AbortSignal,
+  solver: VerificationSolver,
+): Promise<boolean> {
+  const outcome = await routeVerificationActor({
+    contract: createHumanAssistanceContract(await resolveVerificationStage(stage), 1),
+    taskRunId: "cathay-device-registration",
+    confidenceThreshold: undefined,
+    seams: {
+      pageForRun: () => page,
+      signal,
+      solver,
+      resume: () => undefined,
+      postSubmitOutcome: noPostSubmitOutcome,
+      finalizeFailed: () => undefined,
+      onChallengeCaptured: () => undefined,
+    },
+  });
+  return outcome.kind === "resumed";
+}
+
 export type CathayRegistrationServiceOptions = Readonly<{
   store: CathaySecretStore;
   withCathayTaskPage<T>(signal: AbortSignal, run: (page: Page) => Promise<T>): Promise<T>;
   codeTimeoutMs?: number;
   deviceLock?: SourceDeviceLock;
+  solver?: VerificationSolver;
 }>;
 
 export function createCathayRegistrationService(options: CathayRegistrationServiceOptions) {
@@ -62,7 +91,12 @@ export function createCathayRegistrationService(options: CathayRegistrationServi
       const { details } = options.store.read();
       if (!details) throw new DeviceRegistrationError("sign-in-details-missing");
       const result = await options.withCathayTaskPage(signal, (page) =>
-        registerCathayTrustedDevice(page, { credentials: details, readCode, signal }));
+        registerCathayTrustedDevice(page, {
+          credentials: details,
+          readCode,
+          solveCaptcha: (form, stage) => solveCaptchaOnPage(form, stage, signal, options.solver ?? appVerificationSolver),
+          signal,
+        }));
       signal.throwIfAborted();
       options.store.markTrusted(details.cathay_user_id);
       return result.kind === "registered" ? [result.channel] : [];
