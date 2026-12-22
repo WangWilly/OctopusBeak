@@ -1,6 +1,6 @@
 # Download statistics
 
-Snapshot: 2026-12-21. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
+Snapshot: 2026-12-22. Counts are cumulative GitHub Release installer downloads (DMG and ZIP), not unique people or installs.
 
 - Total installer downloads: **348**
 - Through the website button (`OctopusBeak-arm64.dmg`): **162**
@@ -65,6 +65,7 @@ Snapshot: 2026-12-21. Counts are cumulative GitHub Release installer downloads (
 
 | Since | Until | New downloads |
 | --- | --- | ---: |
+| 2026-12-21 | 2026-12-22 | 0 |
 | 2026-12-20 | 2026-12-21 | 0 |
 | 2026-12-19 | 2026-12-20 | 0 |
 | 2026-12-18 | 2026-12-19 | 1 |
@@ -94,6 +95,5 @@ Snapshot: 2026-12-21. Counts are cumulative GitHub Release installer downloads (
 | 2026-11-21 | 2026-11-22 | 0 |
 | 2026-11-20 | 2026-11-21 | 0 |
 | 2026-11-19 | 2026-11-20 | 0 |
-| 2026-11-18 | 2026-11-19 | 3 |
 
 A negative number means a release or asset was deleted between snapshots.
