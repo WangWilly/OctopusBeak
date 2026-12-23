@@ -27,11 +27,10 @@ export type BrowserRuntimeConfiguration = Readonly<{
   /** Launch the browser headed (a visible window) instead of headless. */
   headless: boolean;
   /**
-   * The Playwright channel naming the Chromium build: `"chromium"` is the full
-   * browser (whose headless mode is the "new headless", with a headed-like
-   * fingerprint); omitting it keeps the smaller headless shell.
+   * True for the Full browser, whose headless mode has the fingerprint of a
+   * visible one; false for the smaller headless shell the installer carries.
    */
-  channel?: "chromium";
+  requiresFullBrowser: boolean;
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -66,7 +65,7 @@ type ProfileSettings = Readonly<{
   revision: number;
   compatibilityArgs: readonly string[];
   headless: boolean;
-  channel?: "chromium";
+  requiresFullBrowser?: true;
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -87,7 +86,7 @@ const profileSettings: Readonly<Record<BrowserRuntimeProfileId, ProfileSettings>
     revision: 5,
     compatibilityArgs: ["--disable-blink-features=AutomationControlled"],
     headless: true,
-    channel: "chromium",
+    requiresFullBrowser: true,
     cookieReset: { domain: "cathaybk.com.tw", retainedNames: [CATHAY_TRUSTED_DEVICE_COOKIE] },
   },
   "esun-login": {
@@ -145,6 +144,10 @@ export function cookieResetForBrowserProfile(
   return profileSettings[profileId].cookieReset;
 }
 
+export function browserProfileRequiresFullBrowser(profile: BrowserRuntimeProfileId | undefined): boolean {
+  return profileSettings[profile ?? "default"].requiresFullBrowser ?? false;
+}
+
 export function createBrowserRuntime(dependencies: BrowserRuntimeDependencies = {}): BrowserRuntime {
   const getChromiumVersion = dependencies.getChromiumVersion ?? bundledChromiumVersion;
   const platform = dependencies.platform ?? process.platform;
@@ -177,7 +180,7 @@ export function createBrowserRuntime(dependencies: BrowserRuntimeDependencies = 
         userAgent: `Mozilla/5.0 (${platformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromiumVersion} Safari/537.36`,
         args: [...settings.compatibilityArgs],
         headless: settings.headless,
-        ...(settings.channel ? { channel: settings.channel } : {}),
+        requiresFullBrowser: settings.requiresFullBrowser ?? false,
         cookieReset: settings.cookieReset,
       };
     },

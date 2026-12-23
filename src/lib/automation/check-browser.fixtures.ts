@@ -93,7 +93,7 @@ export async function launchCheckBrowser(options: Omit<LaunchOptions, "proxy"> =
 
 /**
  * `launchCheckBrowser` for a check that needs a persistent profile. It always
- * runs the headless shell, whatever channel the profile names: full Chromium
+ * runs the headless shell, whatever executable the profile names: full Chromium
  * contacts Google and preconnects to the page's own host by itself, which the
  * proxy cannot tell from a request the check forgot to route.
  */
@@ -102,5 +102,5 @@ export async function launchCheckPersistentContext(
   options: Omit<PersistentContextOptions, "proxy"> = {},
 ): Promise<BrowserContext> {
   return await guarded((proxy) =>
-    chromium.launchPersistentContext(userDataDirectory, { headless: true, ...options, channel: undefined, proxy }));
+    chromium.launchPersistentContext(userDataDirectory, { headless: true, ...options, executablePath: undefined, proxy }));
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import InstitutionLogo from "$lib/institutions/InstitutionLogo.svelte";
+  import FullBrowserDownload from "$lib/automation/FullBrowserDownload.svelte";
   import SourceDeviceRegistration from "$lib/automation/SourceDeviceRegistration.svelte";
   import { sourceLogo } from "$lib/institutions/institutions.ts";
   import { slide } from "svelte/transition";
@@ -19,6 +20,7 @@
     X,
   } from "@lucide/svelte";
   import type { CertificateFileValidationReason, CredentialGroupDto } from "$lib/desktop/api.ts";
+  import type { FullBrowserState } from "$lib/automation/full-browser.ts";
   import type { RunActions } from "$lib/automation/run-actions.ts";
   import {
     deviceRegistrationSource,
@@ -56,6 +58,8 @@
   export let present: (task: AutomationTaskRow) => TaskRowView;
   export let pendingTaskIds: ReadonlySet<string>;
   export let registrationBlocksRun: (task: Pick<AutomationTaskRow, "credentialGroupId">) => boolean;
+  export let fullBrowser: FullBrowserState | null;
+  export let browserMissing: (groupId: string | null | undefined) => boolean;
   export let runActions: Pick<RunActions<AutomationTaskRow>, "actionError" | "setError" | "runTask">;
   export let onboardingTargets: OnboardingTargetRegistry;
   /** The open form, read by the dashboard to move focus to a source's section. */
@@ -382,7 +386,7 @@
                   <button
                     class="button"
                     type="button"
-                    disabled={!syncTask.canRun || pendingTaskIds.has(syncTask.id) || registrationBlocksRun(syncTask)}
+                    disabled={!syncTask.canRun || pendingTaskIds.has(syncTask.id) || registrationBlocksRun(syncTask) || browserMissing(group.id)}
                     onclick={() => void runActions.runTask(syncTask)}
                   ><RefreshCw size={14} />{$t.automation.resync}</button>
                 {/if}
@@ -537,6 +541,13 @@
               </div>
             {/if}
 
+            {#if group.requiresFullBrowser && fullBrowser}
+              <FullBrowserDownload
+                state={fullBrowser}
+                didNotStart={selectedGroupTask?.appWorkflowOutcome?.errorCode === "browser-runtime-config-failed"}
+              />
+            {/if}
+
             {#if deviceRegistrationSource(group.id)}
               {@const source = deviceRegistrationSource(group.id)!}
               <SourceDeviceRegistration
@@ -544,6 +555,7 @@
                 signInDetailsSaved={group.credentialFields.every((credentialField) =>
                   credentialState(credentialField.key) === "ready" && !sheet.changes.credentials[credentialField.key])}
                 syncActive={Boolean(selectedGroupTask?.isActive)}
+                browserMissing={browserMissing(group.id)}
                 bind:registering={deviceRegistering[source]}
               />
             {/if}

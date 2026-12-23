@@ -54,6 +54,12 @@ out/OctopusBeak-darwin-arm64/OctopusBeak.app
 
 The production package includes Playwright's Chromium headless shell and FFmpeg support files. The browser preparation command installs with `--only-shell` into Playwright's project-local payload directory, then removes leftover full Chromium, Firefox, WebKit, and stale entries from that directory. Electron Forge also excludes those entries if a package is built from a directory containing them. The cleanup is limited to `node_modules/playwright-core/.local-browsers`; it does not touch the developer's default Playwright cache.
 
+A source that requires the Full browser uses one the App downloads from Google ([ADR 0182](adr/0182-the-app-downloads-the-full-browser-when-the-person-agrees.md)). After a Playwright update that changes Chromium, `electron/full-browser-install.check.ts` fails until `FULL_BROWSER_BUILD` in `src/lib/automation/full-browser.ts` holds the new build. This prints it:
+
+```bash
+node --experimental-strip-types scripts/full-browser-build.ts
+```
+
 Before packaging, verify payload selection and the install locator:
 
 ```bash

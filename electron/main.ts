@@ -36,6 +36,7 @@ import {
   startSquirrelHandoff,
   verifiedZipPath,
 } from "./app-update-io.ts";
+import { createFullBrowserDownloader, installFullBrowser, pruneFullBrowsers } from "./full-browser-install.ts";
 import { onTaskRunFinished, runFailures } from "../src/lib/automation/server/task-run-finished.ts";
 import {
   buildErrorReport,
@@ -115,6 +116,8 @@ import {
 } from "../src/lib/automation/server/cathay-registration-service.ts";
 import { createTdccSecretStore } from "../src/lib/automation/server/tdcc-secret-store.ts";
 import { appHostsPageFor, withAppWorkflowHostPage } from "../src/lib/automation/server/app-browser-host.ts";
+import { FULL_BROWSER_BUILD, fullBrowserUrl } from "../src/lib/automation/full-browser.ts";
+import { findFullBrowser, fullBrowsersDirectory } from "../src/lib/automation/server/full-browser-location.ts";
 import { DEVICE_REGISTRATION_TASK_IDS } from "../src/lib/automation/server/source-device-lock.ts";
 // @ts-expect-error runtime.cjs is bundled by Vite; keeping it CJS avoids changing the packaged entry.
 import runtime from "./runtime.cjs";
@@ -742,6 +745,22 @@ async function start() {
     clearInterval: (timer) => clearInterval(timer as NodeJS.Timeout),
     reportError: (code) => console.error(code),
   });
+  const browsersDirectory = fullBrowsersDirectory(userData);
+  const browsersPruned = pruneFullBrowsers(browsersDirectory, FULL_BROWSER_BUILD.version)
+    .catch(() => console.error("full-browser-prune-failed"));
+  const fullBrowser = createFullBrowserDownloader({
+    installed: () => findFullBrowser(userData) !== null,
+    install: async (report) => {
+      await browsersPruned;
+      return installFullBrowser({
+        directory: browsersDirectory,
+        build: { ...FULL_BROWSER_BUILD, url: fullBrowserUrl(FULL_BROWSER_BUILD.version) },
+        ...report,
+      });
+    },
+    onChange: (state) => broadcast("fullBrowser:changed", state),
+    reportError: (code) => console.error(code),
+  });
   const services = createHostServices({
     exchangeRates,
     collection: collectionSchedule,
@@ -823,6 +842,7 @@ async function start() {
       download: () => void appUpdater.download(),
       restart: () => appUpdater.restart(),
     },
+    fullBrowser,
     errorReports: {
       available: () => Boolean(errorReportUrl(USAGE_PING_URL)),
       preview: (input) => buildErrorReport(input, errorReportContext()),

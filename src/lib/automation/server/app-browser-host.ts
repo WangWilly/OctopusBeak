@@ -12,6 +12,8 @@ import {
   type BrowserRuntimeIdentity,
   type BrowserRuntimeProfileId,
 } from "./browser-runtime.ts";
+import { FailureCodeError } from "../workflow-failures.ts";
+import { findFullBrowser } from "./full-browser-location.ts";
 
 export type {
   BrowserRuntimeIdentity,
@@ -29,7 +31,8 @@ export type AppWorkflowBrowserLaunchOptions = Readonly<{
   acceptDownloads: false;
   args: string[];
   headless: boolean;
-  channel?: string;
+  /** Omitted for the headless shell, which Playwright finds itself. */
+  executablePath?: string;
   locale: "zh-TW";
   viewport: { width: 1280; height: 900 };
   userAgent?: string;
@@ -45,6 +48,7 @@ export type AppWorkflowBrowserHostInput = Readonly<{
   startUrl?: string;
   browserProfile?: AppWorkflowBrowserProfile;
   browserRuntime?: BrowserRuntime;
+  findFullBrowser?: (userDataDirectory: string) => string | null;
   onRuntimeIdentity?: (identity: BrowserRuntimeIdentity) => void;
   /** The Workflow execution that holds the opened page while it is open; omitted outside a run. */
   execution?: Pick<WorkflowExecution, "hostPage">;
@@ -399,6 +403,11 @@ async function hostPage<T>(
     input.signal.throwIfAborted();
     const profileConfiguration = await runtime.resolve(input.browserProfile);
     input.onRuntimeIdentity?.(profileConfiguration.identity);
+    let executablePath: string | null = null;
+    if (profileConfiguration.requiresFullBrowser) {
+      executablePath = (input.findFullBrowser ?? findFullBrowser)(input.userDataDirectory);
+      if (executablePath === null) throw new FailureCodeError("browser-download-required");
+    }
     await ensureDirectory(browserStateDirectory);
     await removeDirectoryEntriesExcept(browserStateDirectory, "authentication");
     await ensureDirectory(authenticationDirectory);
@@ -414,7 +423,7 @@ async function hostPage<T>(
         headless: profileConfiguration.headless,
         args: [...launchOptions.args, ...profileConfiguration.args],
         userAgent: profileConfiguration.userAgent,
-        ...(profileConfiguration.channel ? { channel: profileConfiguration.channel } : {}),
+        ...(executablePath === null ? {} : { executablePath }),
       });
     } catch (error) {
       if (input.signal.aborted) throw error;

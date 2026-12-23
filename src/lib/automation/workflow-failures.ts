@@ -13,6 +13,7 @@ export const TYPED_WORKFLOW_ERROR_CODES = [
   "authentication-failed",
   "verification-failed",
   "device-registration-required",
+  "browser-download-required",
   "provider-protocol-outdated",
   "external-prerequisite-unavailable",
   "source-collection-failed",
@@ -38,6 +39,7 @@ export class FailureCodeError extends Error {
 
 export type UserAction =
   | "register-device"
+  | "download-browser"
   | "check-sign-in-details"
   | "check-verification-settings"
   | "update-app"
@@ -57,6 +59,7 @@ export const WORKFLOW_FAILURE_USER_ACTIONS = {
   "authentication-failed": "check-sign-in-details",
   "verification-failed": null,
   "device-registration-required": "register-device",
+  "browser-download-required": "download-browser",
   "provider-protocol-outdated": "update-app",
   "external-prerequisite-unavailable": null,
   "source-collection-failed": null,
@@ -85,6 +88,7 @@ export const WORKFLOW_FAILURE_ENDS_RUN = {
   "authentication-failed": true,
   "verification-failed": true,
   "device-registration-required": true,
+  "browser-download-required": true,
   "provider-protocol-outdated": true,
   "external-prerequisite-unavailable": true,
   "source-collection-failed": false,
@@ -104,6 +108,10 @@ const userActionMessages: Record<UserAction, Readonly<{ zh: string; en: string }
   "register-device": {
     zh: "這個來源不再信任這台裝置。請到登入設定重新註冊裝置。",
     en: "This source no longer trusts this device. Register the device again in sign-in settings.",
+  },
+  "download-browser": {
+    zh: "同步這個來源要先下載瀏覽器。請到登入設定下載，再同步一次。",
+    en: "This source needs a browser downloaded first. Download it in sign-in settings, then sync again.",
   },
   "check-sign-in-details": {
     zh: "登入沒有成功。請到登入設定確認帳號密碼，並確認帳戶沒有被鎖定。",
@@ -167,6 +175,10 @@ const explanations = {
   "device-registration-required": {
     zh: "這個來源尚未信任或不再信任這台裝置，因此需要驗證碼。請到登入設定註冊這台裝置，再執行同步。",
     en: "This source does not trust this device, or no longer does, so it asked for a code. Register this device in sign-in settings, then run the sync.",
+  },
+  "browser-download-required": {
+    zh: "這個來源需要完整版瀏覽器才能登入，這台電腦還沒有下載，所以同步沒有開始。請下載後再同步。",
+    en: "This source needs the full browser to sign in, and this computer does not have it yet, so the sync did not start. Download it, then sync again.",
   },
   "provider-protocol-outdated": {
     zh: "來源服務的 App 介面已變更，需要更新 OctopusBeak 才能繼續同步。",

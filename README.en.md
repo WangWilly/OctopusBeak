@@ -61,6 +61,7 @@ The Automation page keeps sources, sign-in details, and run history in one place
 1. Open OctopusBeak and use Welcome to choose a language and whether to start setup.
 2. Choose one source, enter its sign-in details, and select statement types.
 3. Start collection. The App solves provider CAPTCHAs on your device. Some sources need extra preparation:
+   - Cathay needs a full browser to sign in, and the App does not include one. Sign-in settings ask you to download it before the first sync or device registration.
    - Cathay and TDCC e-Passbook: register this device once in the source's sign-in settings before the first run. TDCC trusts one device at a time, so every sync signs the TDCC e-Passbook phone App out. If you sign in to the phone App again, register this device again before the next sync.
    - Yuanta Trade: install Yuanta's official ServiSign security component, as described in its sign-in settings.
 4. The app validates source completeness and writes accepted data directly to the local database.
@@ -133,6 +134,10 @@ When a run fails, its details offer Report this error. It first shows exactly wh
 ### Update checks (on by default)
 
 A released App asks GitHub for a newer version after it starts and every 6 hours. When there is one, the sidebar shows Download update; the download, about 430 MB, starts only when you select it, or by itself if you turn on automatic downloads in Settings. The sidebar shows its progress, and once the update is ready, Restart to update. It installs when you restart or quit the App, never by restarting on its own. The check and the download go straight to GitHub, never through our servers, and carry no data or identifier; GitHub sees the connecting network address and that this Mac runs OctopusBeak, as for any download. You can turn update checks off or check by hand in Settings. The App must be in the Applications folder to update itself.
+
+### Browser download (only when you agree)
+
+Cathay's website needs a full browser to sign in, and the App does not include one. After you select Download browser in sign-in settings, the App downloads Chrome for Testing from Google (187 MB, about 372 MB unpacked), checks the file's size and checksum, and keeps it on this Mac for OctopusBeak alone. The daily automatic sync never downloads it. An App update that moves to a newer browser asks you to download it again. The download carries no data or identifier; Google sees the connecting network address, as for any download. While it syncs Cathay or registers this device, this browser also contacts Google by itself, for example to check the time; OctopusBeak does not make those requests.
 
 ## Developer information
 

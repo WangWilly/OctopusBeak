@@ -197,6 +197,7 @@ async function withFixture(
         userDataDirectory: root,
         credentialCodec: codec,
         browserProfile: "cathay-login",
+        findFullBrowser: () => "not launched: checks run the headless shell",
         launchPersistentContext: async (userDataDirectory, launchOptions) => {
           const context = await launchCheckPersistentContext(userDataDirectory, launchOptions);
           launched.push(context);

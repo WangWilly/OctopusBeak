@@ -162,6 +162,8 @@ export type AutomationCredentialGroup = {
   setupGuide: AutomationSetupGuide;
   /** The disclosure alone: the prompt may hold a predicate and never crosses IPC. */
   sessionTakeover?: Pick<SessionTakeover, "notice">;
+  /** ADR 0182: the source syncs only once this Mac has the Full browser. */
+  requiresFullBrowser?: true;
   preview?: true;
   statementSelectionKey?: string;
   statementTypes?: readonly StatementTypeCapability[];

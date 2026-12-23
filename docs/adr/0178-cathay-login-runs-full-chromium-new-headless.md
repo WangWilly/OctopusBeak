@@ -19,7 +19,7 @@ A live Cathay sync in this mode authenticated (`authentication-completed`) and a
 ## Consequences
 
 - No visible window is opened for a Cathay run; the browser stays headless.
-- New headless requires the **full Chromium** build, which the development machine has but the packaged App does not ship (it ships only the headless shell). Shipping or installing full Chromium for release is a follow-up packaging decision.
+- New headless requires the **full Chromium** build, which the development machine has but the packaged App does not ship (it ships only the headless shell). [ADR 0182](0182-the-app-downloads-the-full-browser-when-the-person-agrees.md) settles that: the App downloads it when the person agrees.
 
 ## Considered options
 

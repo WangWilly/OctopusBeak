@@ -7,6 +7,7 @@ import type {
   OctopusBeakApi,
   AutomationRuntimeSnapshot,
 } from "../src/lib/desktop/api.ts";
+import type { FullBrowserState } from "../src/lib/automation/full-browser.ts";
 import type { AppUpdateView } from "../src/lib/settings/app-updates.ts";
 import type { DataInvalidationEvent } from "../src/lib/shared-shell/data-version.ts";
 
@@ -16,6 +17,7 @@ export type OctopusBeakPushEvents = {
   "automation:runtime-changed": AutomationRuntimeSnapshot;
   "automation:notification-target-requested": undefined;
   "appUpdates:changed": AppUpdateView;
+  "fullBrowser:changed": FullBrowserState;
 };
 
 /** The one fire-and-forget channel the renderer sends on. */
@@ -105,6 +107,10 @@ const INVOKE_CHANNELS = {
     download: "appUpdates:download",
     restart: "appUpdates:restart",
   },
+  fullBrowser: {
+    state: "fullBrowser:state",
+    download: "fullBrowser:download",
+  },
   errorReports: {
     available: "errorReports:available",
     preview: "errorReports:preview",
@@ -193,6 +199,10 @@ const api: OctopusBeakApi = {
   appUpdates: {
     ...invokers("appUpdates"),
     onChanged: (listener) => onPush("appUpdates:changed", listener),
+  },
+  fullBrowser: {
+    ...invokers("fullBrowser"),
+    onChanged: (listener) => onPush("fullBrowser:changed", listener),
   },
   errorReports: invokers("errorReports"),
   spending: invokers("spending"),

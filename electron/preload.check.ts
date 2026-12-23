@@ -85,6 +85,8 @@ assert.deepEqual([...invokedBy.values()].sort(), [
   "financial.spending.pairing",
   "financial.spending.pendingOverview",
   "financial.spending.recordPage",
+  "fullBrowser:download",
+  "fullBrowser:state",
   "settings:answerUsageStatistics",
   "settings:cleanUpLedger",
   "settings:cleanupBackup",
@@ -134,11 +136,13 @@ automation.onRuntimeChanged!(() => {});
 automation.onNotificationTargetRequested!(() => {});
 data.onInvalidated!(() => {});
 appUpdates.onChanged!(() => {});
+(api.fullBrowser as typeof appUpdates).onChanged!(() => {});
 assert.deepEqual(recorded.listened, [
   "automation:runtime-changed",
   "automation:notification-target-requested",
   "data:invalidated",
   "appUpdates:changed",
+  "fullBrowser:changed",
 ]);
 
 const dataViews = api.dataViews as { enabled(): Promise<unknown>; subscribe(...args: unknown[]): Promise<unknown> };
