@@ -552,6 +552,12 @@
     );
   }
 
+  /** The source cannot sync yet, so the guide goes back to its sign-in step; it covers sign-in settings at the later ones. */
+  async function onboardingSourceNotReady() {
+    const node = onboardingState?.status === "active" ? onboardingState.storyNodeId : null;
+    if (node === "collection" || node === "collection-failed") await previousOnboardingNode();
+  }
+
   function returnToOnboardingOverview() {
     return onboardingController?.returnToOverview() ?? Promise.resolve(false);
   }
@@ -869,6 +875,7 @@
       onOnboardingWorkflowStarting={workflowStarting}
       onOnboardingWorkflowStarted={workflowStarted}
       onOnboardingWorkflowStartFailed={workflowStartFailed}
+      onOnboardingSourceNotReady={onboardingSourceNotReady}
       signInSettingsGroupId={availableSignInSettingsGroupId}
       onSignInSettingsOpened={() => (signInSettingsGroupId = null)}
       onOpenFinancialDataSettings={() => {

@@ -50,13 +50,13 @@ function installAutomation(model) {
   };
 }
 
-async function openAutomation(t, onboarding = null) {
+async function openAutomation(t, onboarding = null, groups = credentialGroups) {
   const runtime = await acquireBrowserTestRuntime();
   t.after(() => runtime.close());
   const page = await runtime.newPage(t);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(spendingDesktopApiInitScript({}) + `;(${installAutomation.toString()})(${JSON.stringify({ automation, credentialGroups })})`);
+  await page.addInitScript(spendingDesktopApiInitScript({}) + `;(${installAutomation.toString()})(${JSON.stringify({ automation, credentialGroups: groups })})`);
   if (onboarding) {
     await page.addInitScript(([key, state]) => localStorage.setItem(key, JSON.stringify(state)), [ONBOARDING_STORAGE_KEY, onboarding]);
   }
@@ -177,5 +177,34 @@ test("a source that needs the Full browser asks for it before a sync or a regist
   await page.waitForFunction(() => document.activeElement?.id === "maicoin-credentials-title");
   await push({ status: "missing" });
   assert.equal(await panel.count(), 0, "other sources never ask for it");
+  assert.deepEqual(errors, []);
+});
+
+test("onboarding's first sync waits for the Full browser and then goes on", async (t) => {
+  const { page, errors } = await openAutomation(t, {
+    ...createOnboardingState({ selectedCredentialGroupId: "cathay", sourceConfiguredAt: "2026-11-20T00:00:00.000Z" }),
+    storyNodeId: "collection",
+  }, credentialGroups.filter((group) => group.id === "cathay"));
+  await page.waitForFunction(() => typeof window.pushFullBrowser === "function");
+  await page.evaluate(() => {
+    window.runs = 0;
+    window.octopusBeak.automation.run = async () => { window.runs += 1; return { started: "fixture", runId: "run-1" }; };
+    window.pushFullBrowser({ status: "missing" });
+  });
+  const node = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)).storyNodeId, ONBOARDING_STORAGE_KEY);
+  await page.locator(`#${taskId("cathay")}-task-row .task-control`).first().click();
+  await page.waitForFunction(() => document.activeElement?.id === "full-browser-title");
+  assert.equal(await page.evaluate(() => window.runs), 0);
+  assert.equal(await node(), "credentials");
+  await page.locator(".full-browser").getByRole("button").click({ trial: true });
+
+  const save = page.locator(".credential-modal button[type=submit]");
+  await save.click();
+  await page.waitForFunction(() => document.activeElement?.id === "full-browser-title");
+  assert.equal(await page.evaluate(() => window.runs), 0, "saving again without the browser comes back here");
+
+  await page.evaluate(() => window.pushFullBrowser({ status: "ready" }));
+  await save.click();
+  await page.waitForFunction(() => window.runs === 1);
   assert.deepEqual(errors, []);
 });

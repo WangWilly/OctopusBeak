@@ -118,6 +118,8 @@ import type {
     message: string,
   ) => void = () => {};
 
+  export let onOnboardingSourceNotReady: () => Promise<void> = async () => {};
+
   function loaded(model: AutomationPageModel | null): AutomationPageModel {
     if (!model) throw new Error("The Automation page renders only after its model loads.");
     return model;
@@ -477,6 +479,7 @@ import type {
 
   async function runTask(task: AutomationTaskRow) {
     if (browserMissing(task.credentialGroupId)) {
+      await onOnboardingSourceNotReady();
       await showCredentialSource(task.credentialGroupId ?? null, "browser");
       return;
     }
