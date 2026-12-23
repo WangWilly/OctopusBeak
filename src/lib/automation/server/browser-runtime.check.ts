@@ -36,6 +36,22 @@ test("default and source profiles share a version-derived normal Chrome User-Age
   assert.deepEqual(ctbcProfile.cookieReset, { domain: "ctbcbank.com", retainedNames: [] });
 });
 
+test("Cathay login carries the verified automation-flag compatibility setting", async () => {
+  const runtime = createBrowserRuntime({
+    getChromiumVersion: async () => "151.0.7922.34",
+    platform: "darwin",
+  });
+
+  const cathayProfile = await runtime.resolve("cathay-login");
+
+  assert.deepEqual(cathayProfile.args, ["--disable-blink-features=AutomationControlled"]);
+  assert.equal(cathayProfile.identity.profileRevision, 3);
+  assert.deepEqual(cathayProfile.cookieReset, {
+    domain: "cathaybk.com.tw",
+    retainedNames: ["CUB.eBank.DeviceId"],
+  });
+});
+
 test("normal Chrome User-Agent uses the host platform token", async () => {
   const windows = createBrowserRuntime({ getChromiumVersion: async () => "151.0.7922.34", platform: "win32" });
   const linux = createBrowserRuntime({ getChromiumVersion: async () => "151.0.7922.34", platform: "linux" });

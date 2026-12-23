@@ -72,8 +72,8 @@ const profileSettings: Readonly<Record<BrowserRuntimeProfileId, ProfileSettings>
     cookieReset: { domain: "ctbcbank.com", retainedNames: [] },
   },
   "cathay-login": {
-    revision: 2,
-    compatibilityArgs: [],
+    revision: 3,
+    compatibilityArgs: ["--disable-blink-features=AutomationControlled"],
     cookieReset: { domain: "cathaybk.com.tw", retainedNames: [CATHAY_TRUSTED_DEVICE_COOKIE] },
   },
   "esun-login": {
