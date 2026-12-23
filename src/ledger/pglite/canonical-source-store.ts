@@ -693,28 +693,33 @@ async function listAdmittedOccurrences(
     [sourceSubjectId, recordKind],
   );
   // Before ADR 0126 a transaction was identified by its place in the list, not by
-  // its occurrence, so the record of its latest revision names the occurrence. A
-  // store has no statistics to plan a join of both reads by, so they stay apart.
+  // its occurrence. The record linked to it last names the occurrence: another row
+  // that took over the place made no new revision when only its balance differed.
+  // A store has no statistics to plan a join of both reads by, so they stay apart.
   const transactions = await txQuery<HeldTransaction>(
     transaction,
     `SELECT record.occurrence_key, encode(financial.transaction_id, 'hex')::uuid::text AS transaction_id, financial.source_sequence,
             COALESCE((SELECT transition.event_kind
-                        FROM assertions assertion
-                        JOIN assertion_transitions transition ON transition.assertion_id = assertion.assertion_id
+                        FROM assertion_transitions transition
                         JOIN canonical_commits transition_commit ON transition_commit.commit_id = transition.commit_id
-                       WHERE assertion.revision_id = latest.revision_id AND assertion.origin = 'source'
+                       WHERE transition.assertion_id = linked.assertion_id
                        ORDER BY transition_commit.commit_sequence DESC, encode(transition.event_id, 'hex') DESC
                        LIMIT 1), 'observed') <> 'withdrawn' AS supported
        FROM financial_transactions financial
        JOIN canonical_commits created ON created.commit_id = financial.created_commit_id
        JOIN LATERAL (
-         SELECT revision.revision_id, revision.source_record_id
-           FROM transaction_revisions revision
-          WHERE revision.transaction_id = financial.transaction_id
-          ORDER BY revision.revision_number DESC
+         SELECT provenance.assertion_id, provenance.source_record_id
+           FROM assertions assertion
+           JOIN transaction_revisions revision ON revision.revision_id = assertion.revision_id
+           JOIN assertion_provenance provenance ON provenance.assertion_id = assertion.assertion_id
+           JOIN canonical_commits link_commit ON link_commit.commit_id = provenance.commit_id
+          WHERE assertion.transaction_id = financial.transaction_id
+            AND assertion.origin = 'source' AND assertion.field_name = 'transaction_revision'
+            AND provenance.source_record_id IS NOT NULL
+          ORDER BY revision.revision_number DESC, link_commit.commit_sequence DESC
           LIMIT 1
-       ) latest ON TRUE
-       JOIN source_records record ON record.source_record_id = latest.source_record_id
+       ) linked ON TRUE
+       JOIN source_records record ON record.source_record_id = linked.source_record_id
       WHERE financial.account_id IN (
               SELECT scope.account_id
                 FROM source_captures capture
@@ -738,6 +743,23 @@ async function listAdmittedOccurrences(
     .sort((left, right) => rank(right) - rank(left) || order(left) - order(right));
 }
 
+/** Pair each row with one of as many priors, the exactly alike ones first. */
+function pairRows<Row, Prior>(
+  rows: readonly Row[],
+  priors: readonly Prior[],
+  exactlyAlike: (row: Row, prior: Prior) => boolean,
+): (readonly [Row, Prior])[] {
+  const open = priors.slice(0, rows.length);
+  const exact = rows.map((row) => {
+    const at = open.findIndex((prior) => exactlyAlike(row, prior));
+    return at === -1 ? undefined : open.splice(at, 1)[0];
+  });
+  return rows.flatMap((row, index) => {
+    const prior = exact[index] ?? open.shift();
+    return prior === undefined ? [] : [[row, prior] as const];
+  });
+}
+
 /**
  * Recognize each row of a route without row identities by its content, so it
  * continues the occurrence it was admitted under (ADR 0180). Rows alike but for
@@ -746,8 +768,9 @@ async function listAdmittedOccurrences(
  * range is matched: a complete range must still hold it, so one it lacks was
  * rewritten by the provider. The occurrence guard then refuses and names the
  * change, or a revisable field revises the transaction, instead of a second
- * transaction being added. Among alike occurrences the one to keep is continued,
- * even where another one has the text the provider gives now.
+ * transaction being added. Among alike occurrences the ones to keep are
+ * continued, even where another one has the text the provider gives now. Of
+ * those, each row continues the one it is wholly alike, if there is one.
  */
 async function continueOccurrencesByContent(
   transaction: PGliteTransaction,
@@ -796,11 +819,15 @@ async function continueOccurrencesByContent(
       [...unclaimed].filter((row) => likeness === unrevisableRow || insideRange(row.payload_json)),
       (row) => likeness(row.payload_json),
     );
-    for (const [index, record] of records.entries()) {
-      if (admittedKeys.has(record.occurrenceKey)) continue;
-      const payloadJson = canonicalSourceRecordJson(record);
-      const prior = candidates.get(likeness(payloadJson))?.shift();
-      if (!prior) continue;
+    const unmatched = Map.groupBy(
+      [...records.entries()]
+        .filter(([, record]) => !admittedKeys.has(record.occurrenceKey))
+        .map(([index, record]) => ({ index, record, payloadJson: canonicalSourceRecordJson(record) })),
+      (row) => likeness(row.payloadJson),
+    );
+    const pairs = [...unmatched].flatMap(([content, alike]) =>
+      pairRows(alike, candidates.get(content) ?? [], (row, prior) => wholeRow(row.payloadJson) === wholeRow(prior.payload_json)));
+    for (const [{ index, record, payloadJson }, prior] of pairs) {
       unclaimed.delete(prior);
       continued.set(record.occurrenceKey, {
         occurrenceKey: prior.occurrence_key,

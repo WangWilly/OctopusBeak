@@ -3,7 +3,10 @@ import type { PGliteTransaction } from "./transaction.ts";
 
 const LATEST_FIRST = "event_commit.commit_sequence DESC, encode(event.event_id, 'hex') DESC";
 
-/** A split category or a transfer decision is named by its own id, so it equals no other. */
+/**
+ * A split category or a transfer decision is named by its own id, so it equals no
+ * other. A revoked decision still stands: its pair is not linked again by itself.
+ */
 const ASSERTION_EDITS = `
   SELECT assertion.transaction_id,
          concat_ws('|', assertion.field_name, COALESCE(encode(split.allocation_set_id, 'hex'), assertion.value_text)) AS content,
@@ -37,7 +40,7 @@ const MATCH_REJECTIONS = `
  * What the person made of each transaction, as one text: their notes, tags and
  * categories, their decisions on its invoice links and transfers, and the
  * matches they rejected. Equal texts are equal edits. The text is null when they
- * took every edit back. A transaction they never edited is absent.
+ * cleared or took back every one. A transaction they never edited is absent.
  */
 export async function readUserEdits(
   transaction: PGliteTransaction,

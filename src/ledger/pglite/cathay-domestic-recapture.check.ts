@@ -149,7 +149,10 @@ async function commitUnseen(store: PGliteStore, captures: readonly CanonicalFina
 
 /** Commit a sync as a version before ADR 0126 did: the place in the list is also the identity of the transaction. */
 async function commitBeforeAdr0126(store: PGliteStore, ...sync: Parameters<typeof capture>): Promise<void> {
-  await commitUnseen(store, [captureByPlace(sync, true)]);
+  const admitted = captureByPlace(sync, true);
+  for (const record of admitted.records)
+    await store.query("UPDATE financial_transactions SET source_sequence = $1 WHERE source_sequence = $2", [record.occurrenceKey, record.sequenceLexeme]);
+  await commitUnseen(store, [admitted]);
   await store.query(
     `UPDATE financial_transactions financial SET source_sequence = record.sequence_lexeme
        FROM source_records record WHERE record.occurrence_key = financial.source_sequence`,
@@ -223,6 +226,16 @@ for (const [where, sync] of LATER_SYNCS)
     }
   }));
 
+test("two rows that differ only in their balance stay two after a version before ADR 0126 renumbered them", () => withLedger(async (store) => {
+  const next = { ...lunch, balance: 440 };
+  await commitBeforeAdr0126(store, "2026-07-02", [next, lunch]);
+  await commitBeforeAdr0126(store, "2026-08-10", [{ ...refund, txnDateTime: "2026-08-09T10:00:00", accountDate: "2026-08-09" }, next, lunch]);
+  const before = await shown(store);
+  assert.deepEqual(texts(before), [LUNCH, LUNCH, "2026-08-09 inflow 8"]);
+  await commit(store, capture("2026-08-19", [refund], "2026-08-11"));
+  assert.deepEqual(ids(await shown(store)).slice(0, 3), ids(before));
+}));
+
 test("a copy a second sync on the same day already withdrew is not the one that stays", () => withLedger(async (store) => {
   const late: Row = { ...lunch, txnDateTime: "2026-08-17T10:00:00", accountDate: "2026-08-17", balance: 440 };
   await commitByPlace(store,
@@ -272,6 +285,19 @@ test("the copy a person edited is the one that stays", () => withLedger(async (s
   await note(store, copies[1]!.id);
   await commit(store, capture("2026-08-19", [refund, lunch, income]));
   assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[3]!.id, copies[5]!.id]);
+}));
+
+test("a note stays with its description where two rows differ only in that", () => withLedger(async (store) => {
+  const supper = { ...lunch, description: "SYNTHETIC SUPPER" };
+  await commitByPlace(store, ["2026-08-18", [lunch, supper]]);
+  const noted = (await shown(store)).find((row) => row.description === supper.description)!;
+  await note(store, noted.id);
+  for (const day of ["2026-08-19", "2026-08-20"]) {
+    await commit(store, capture(day, [lunch, supper]));
+    const after = await shown(store);
+    assert.equal(after.length, 2);
+    assert.equal(after.find((row) => row.id === noted.id)?.description, supper.description);
+  }
 }));
 
 test("copies a person edited differently all stay", () => withLedger(async (store) => {
