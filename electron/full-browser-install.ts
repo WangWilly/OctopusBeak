@@ -56,7 +56,10 @@ export async function pruneFullBrowsers(directory: string, version: string) {
     .map((name) => rm(path.join(directory, name), { recursive: true, force: true })));
 }
 
-/** One download at a time, started only by the person; what it is doing is what the page shows. */
+/**
+ * One download at a time, started only by the person; what it is doing is what the page shows. A browser that
+ * is already there is replaced, which repairs one that no longer starts.
+ */
 export function createFullBrowserDownloader(deps: {
   /** Read whenever nothing is under way, so a browser removed from disk is offered again. */
   installed(): boolean;
@@ -76,8 +79,7 @@ export function createFullBrowserDownloader(deps: {
   return {
     state,
     async download() {
-      const { status } = state();
-      if (status !== "missing" && status !== "failed") return;
+      if (activity && activity.status !== "failed") return;
       become({ status: "downloading", received: 0 });
       let outcome: Awaited<ReturnType<typeof installFullBrowser>>;
       try {

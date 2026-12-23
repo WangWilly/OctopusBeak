@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
@@ -91,6 +94,30 @@ test("a browser that did not unpack is not installed, and trying again reuses th
   assert.equal(requested.length, 1);
 });
 
+test("macOS unpacks a browser with its links and permissions, and replaces a damaged one", {
+  skip: process.platform !== "darwin",
+}, async (t) => {
+  const root = temporaryDirectory(t);
+  const source = path.join(root, "source");
+  mkdirSync(path.join(source, "Browser.app"), { recursive: true });
+  writeFileSync(path.join(source, "Browser.app", "browser"), "whole", { mode: 0o755 });
+  symlinkSync("browser", path.join(source, "Browser.app", "current"));
+  execFileSync("/usr/bin/ditto", ["-c", "-k", source, path.join(root, "source.zip")]);
+  const zip = readFileSync(path.join(root, "source.zip"));
+
+  const directory = path.join(root, "Application Support", "browsers");
+  const installed = path.join(directory, BUILD.version, "Browser.app");
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(path.join(installed, "browser"), "damaged");
+  assert.equal(await installFullBrowser({
+    directory, fetch: server(zip).fetch, onProgress: () => {}, onUnpacking: () => {},
+    build: { ...BUILD, size: zip.length, sha256: createHash("sha256").update(zip).digest("hex") },
+  }), "installed");
+  assert.equal(readFileSync(path.join(installed, "browser"), "utf8"), "whole");
+  assert.equal(statSync(path.join(installed, "browser")).mode & 0o777, 0o755);
+  assert.equal(readlinkSync(path.join(installed, "current")), "browser");
+});
+
 test("startup removes other versions and unfinished downloads", async (t) => {
   const directory = temporaryDirectory(t);
   for (const name of ["1.2.3.3", "1.2.3.4", "1.2.3.4.partial"]) mkdirSync(path.join(directory, name));
@@ -120,7 +147,7 @@ test("the person starts one download at a time and may try again after a failure
   const installed = path.join(directory, "installed");
   const seen: FullBrowserState[] = [];
   const reported: string[] = [];
-  const outcomes = ["download-failed", "installed"] as const;
+  const outcomes = ["download-failed", "installed", "installed"] as const;
   let installs = 0;
   const downloader = createFullBrowserDownloader({
     installed: () => existsSync(installed),
@@ -153,7 +180,7 @@ test("the person starts one download at a time and may try again after a failure
     { status: "ready" },
   ]);
   await downloader.download();
-  assert.equal(installs, 2, "a browser already there is not downloaded again");
+  assert.equal(installs, 3, "a browser that no longer starts can be replaced");
 
   rmSync(installed);
   assert.deepEqual(downloader.state(), { status: "missing" }, "a browser removed from disk is offered again");

@@ -438,10 +438,10 @@ import type {
     return source !== null && deviceRegistering[source];
   }
 
+  $: requiresFullBrowser = (groupId: string | null | undefined) =>
+    credentialGroups.some((group) => group.id === groupId && group.requiresFullBrowser);
   $: browserMissing = (groupId: string | null | undefined) =>
-    fullBrowser !== null
-    && fullBrowser.status !== "ready"
-    && credentialGroups.some((group) => group.id === groupId && group.requiresFullBrowser);
+    fullBrowser !== null && fullBrowser.status !== "ready" && requiresFullBrowser(groupId);
 
   async function openDeviceRegistration(groupId: string | null | undefined) {
     const source = deviceRegistrationSource(groupId);
@@ -626,7 +626,9 @@ import type {
     <button class="button secondary device-registration-action" type="button" onclick={() => void openDeviceRegistration(task.credentialGroupId)}>
       {$t.automation.deviceRegistrationOpenSettings}
     </button>
-  {:else if failure.userAction === "download-browser" && browserMissing(task.credentialGroupId)}
+  {:else if failure.userAction === "download-browser"
+    ? browserMissing(task.credentialGroupId)
+    : failure.code === "browser-runtime-config-failed" && requiresFullBrowser(task.credentialGroupId)}
     <button class="button secondary device-registration-action" type="button" onclick={() => void showCredentialSource(task.credentialGroupId ?? null, "browser")}>
       {$t.automation.fullBrowser.openSettings}
     </button>

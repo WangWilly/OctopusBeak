@@ -50,13 +50,13 @@ function installAutomation(model) {
   };
 }
 
-async function openAutomation(t, onboarding = null, groups = credentialGroups) {
+async function openAutomation(t, onboarding = null, groups = credentialGroups, model = automation) {
   const runtime = await acquireBrowserTestRuntime();
   t.after(() => runtime.close());
   const page = await runtime.newPage(t);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(spendingDesktopApiInitScript({}) + `;(${installAutomation.toString()})(${JSON.stringify({ automation, credentialGroups: groups })})`);
+  await page.addInitScript(spendingDesktopApiInitScript({}) + `;(${installAutomation.toString()})(${JSON.stringify({ automation: model, credentialGroups: groups })})`);
   if (onboarding) {
     await page.addInitScript(([key, state]) => localStorage.setItem(key, JSON.stringify(state)), [ONBOARDING_STORAGE_KEY, onboarding]);
   }
@@ -180,10 +180,41 @@ test("a source that needs the Full browser asks for it before a sync or a regist
   assert.deepEqual(errors, []);
 });
 
-test("onboarding's first sync waits for the Full browser and then goes on", async (t) => {
+test("a Full browser that did not start can be downloaded again", async (t) => {
+  const { page, errors } = await openAutomation(t, null, credentialGroups, {
+    ...automation,
+    tasks: automation.tasks.map((task) => task.id === cathay.id
+      ? { ...task, appWorkflowOutcome: { errorCode: "browser-runtime-config-failed", summary: null } }
+      : task),
+  });
+  const push = (state) => page.evaluate((state) => window.pushFullBrowser(state), state);
+  await page.waitForFunction(() => typeof window.pushFullBrowser === "function");
+  await page.evaluate(() => {
+    window.downloads = 0;
+    window.octopusBeak.fullBrowser.download = async () => { window.downloads += 1; };
+  });
+  await push({ status: "ready" });
+  await page.locator(`#${taskId("cathay")}-task-row .workflow-failure-summary button`).click();
+  await page.waitForFunction(() => document.activeElement?.id === "full-browser-title");
+  const panel = page.locator(".full-browser");
+  await panel.locator(".full-browser-error").waitFor();
+  assert.equal(await page.evaluate(() => window.downloads), 0, "a browser that did not start once is not replaced by itself");
+  await panel.getByRole("button").click();
+  assert.equal(await page.evaluate(() => window.downloads), 1);
+  await push({ status: "downloading", received: 0 });
+  await push({ status: "ready" });
+  await panel.locator(".full-browser-ok").waitFor();
+  assert.equal(await panel.getByRole("button").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+for (const { storyNodeId, phase, startSync } of [
+  { storyNodeId: "collection", phase: "setup", startSync: `#${taskId("cathay")}-task-row .task-control` },
+  { storyNodeId: "collection-failed", phase: "failed", startSync: ".coach .button.primary" },
+]) test(`onboarding's sync at ${storyNodeId} waits for the Full browser and then goes on`, async (t) => {
   const { page, errors } = await openAutomation(t, {
     ...createOnboardingState({ selectedCredentialGroupId: "cathay", sourceConfiguredAt: "2026-11-20T00:00:00.000Z" }),
-    storyNodeId: "collection",
+    storyNodeId, phase,
   }, credentialGroups.filter((group) => group.id === "cathay"));
   await page.waitForFunction(() => typeof window.pushFullBrowser === "function");
   await page.evaluate(() => {
@@ -192,7 +223,7 @@ test("onboarding's first sync waits for the Full browser and then goes on", asyn
     window.pushFullBrowser({ status: "missing" });
   });
   const node = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)).storyNodeId, ONBOARDING_STORAGE_KEY);
-  await page.locator(`#${taskId("cathay")}-task-row .task-control`).first().click();
+  await page.locator(startSync).first().click();
   await page.waitForFunction(() => document.activeElement?.id === "full-browser-title");
   assert.equal(await page.evaluate(() => window.runs), 0);
   assert.equal(await node(), "credentials");

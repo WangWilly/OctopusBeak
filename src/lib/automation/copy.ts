@@ -301,14 +301,16 @@ const en = {
     fullBrowser: {
       title: "Browser for this source",
       description: (download: string, disk: string) =>
-        `This source's website needs a full browser to sign in, and OctopusBeak does not include one. It downloads Chrome for Testing (${download} MB) from Google and keeps it on this Mac, where it takes about ${disk} MB. Only OctopusBeak uses it; your own browser does not change.`,
+        `This source's website needs a full browser to sign in, and OctopusBeak does not include one. It downloads Chrome for Testing (${download} MB) from Google and keeps it on this Mac, where it takes about ${disk} MB. Only OctopusBeak uses it; your own browser does not change. While it runs, it also contacts Google by itself.`,
       download: (size: string) => `Download browser (${size} MB)`,
+      replace: (size: string) => `Download again (${size} MB)`,
       downloading: "Downloading…",
       progress: (received: string, total: string) => `${received} / ${total} MB`,
       installing: "Unpacking…",
       background: "You can close this panel; the download goes on. Quitting OctopusBeak stops it.",
       retry: "Try again",
       ready: "The browser is ready. You can register this device or sync now.",
+      didNotStart: "The browser did not start in the last sync. Sync again first; if it still does not start, download it again.",
       registerAfter: "Download the browser first, then register this device.",
       openSettings: "Download browser",
       failures: {
@@ -731,14 +733,16 @@ const zh: typeof en = {
     fullBrowser: {
       title: "這個來源需要的瀏覽器",
       description: (download, disk) =>
-        `這個來源的網站要用完整版瀏覽器才能登入，OctopusBeak 沒有內附。它會從 Google 下載 Chrome for Testing（${download} MB），存放在這台 Mac，約占 ${disk} MB。只有 OctopusBeak 會使用它，不影響你平常用的瀏覽器。`,
+        `這個來源的網站要用完整版瀏覽器才能登入，OctopusBeak 沒有內附。它會從 Google 下載 Chrome for Testing（${download} MB），存放在這台 Mac，約占 ${disk} MB。只有 OctopusBeak 會使用它，不影響你平常用的瀏覽器。它執行時也會自行連線 Google。`,
       download: (size) => `下載瀏覽器（${size} MB）`,
+      replace: (size) => `重新下載（${size} MB）`,
       downloading: "正在下載…",
       progress: (received, total) => `${received} / ${total} MB`,
       installing: "正在解壓縮…",
       background: "可以關閉這個面板，下載會繼續。結束 OctopusBeak 會中斷下載。",
       retry: "再試一次",
       ready: "瀏覽器已可使用，現在可以註冊裝置或同步。",
+      didNotStart: "上次同步時瀏覽器無法啟動。請先再同步一次；如果還是無法啟動，再重新下載。",
       registerAfter: "請先下載瀏覽器，再註冊這台裝置。",
       openSettings: "下載瀏覽器",
       failures: {

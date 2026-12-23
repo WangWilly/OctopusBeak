@@ -4,6 +4,8 @@
   import { downloadPercent, megabytes } from "$lib/shared-shell/app-update-context.ts";
 
   export let state: FullBrowserState;
+  /** The source's last run could not start the browser, so a new download is offered. */
+  export let didNotStart: boolean;
 
   const total = megabytes(FULL_BROWSER_BUILD.size);
   // Once offered, the panel stays to say that the browser is ready.
@@ -20,21 +22,23 @@
   }
 </script>
 
-{#if offered}
+{#if offered || didNotStart}
   <section class="full-browser" aria-labelledby="full-browser-title" data-status={state.status}>
     <div>
       <h4 data-credential-focus="browser" id="full-browser-title" tabindex="-1">{copy.title}</h4>
       <p>{copy.description(total, megabytes(FULL_BROWSER_BUILD.unpackedSize))}</p>
     </div>
 
-    {#if state.status !== "ready"}
+    {#if state.status !== "ready" || !offered}
       <div class="full-browser-actions">
         <button class="button secondary" type="button" disabled={working} onclick={download}>
           {state.status === "downloading"
             ? copy.downloading
             : state.status === "installing"
               ? copy.installing
-              : state.status === "failed" ? copy.retry : copy.download(total)}
+              : state.status === "failed"
+                ? copy.retry
+                : state.status === "ready" ? copy.replace(total) : copy.download(total)}
         </button>
         {#if state.status === "downloading"}
           <span class="full-browser-figure">{copy.progress(megabytes(state.received), total)}</span>
@@ -55,8 +59,10 @@
     {/if}
 
     <p class="full-browser-result" aria-live="polite">
-      {#if state.status === "ready"}
+      {#if state.status === "ready" && offered}
         <span class="full-browser-ok">{copy.ready}</span>
+      {:else if state.status === "ready"}
+        <span class="full-browser-error">{copy.didNotStart}</span>
       {:else if state.status === "failed"}
         <span class="full-browser-error">{copy.failures[state.code]}</span>
       {/if}

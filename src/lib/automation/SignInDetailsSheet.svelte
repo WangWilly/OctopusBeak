@@ -542,7 +542,10 @@
             {/if}
 
             {#if group.requiresFullBrowser && fullBrowser}
-              <FullBrowserDownload state={fullBrowser} />
+              <FullBrowserDownload
+                state={fullBrowser}
+                didNotStart={selectedGroupTask?.appWorkflowOutcome?.errorCode === "browser-runtime-config-failed"}
+              />
             {/if}
 
             {#if deviceRegistrationSource(group.id)}
