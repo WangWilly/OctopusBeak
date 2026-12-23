@@ -115,9 +115,9 @@ test("CTBC headless profile adds only the verified browser compatibility flag", 
   }
 });
 
-test("Cathay new-headless profile launches full Chromium with headless true", async () => {
+test("Cathay's profile launches the Full browser with headless true", async () => {
   const root = await mkdtemp(join(tmpdir(), "cathay-new-headless-"));
-  const observed: Array<{ headless: boolean; channel?: string; args: string[] }> = [];
+  const observed: Array<{ headless: boolean; executablePath?: string; args: string[] }> = [];
   const runtime = createBrowserRuntime({
     getChromiumVersion: async () => "151.0.7922.34",
     platform: "darwin",
@@ -131,15 +131,37 @@ test("Cathay new-headless profile launches full Chromium with headless true", as
       credentialCodec: null,
       browserRuntime: runtime,
       browserProfile: "cathay-login",
+      findFullBrowser: (userDataDirectory) => join(userDataDirectory, "full-browser"),
       launchPersistentContext: async (_directory, options) => {
-        observed.push({ headless: options.headless, channel: options.channel, args: [...options.args] });
+        observed.push({ headless: options.headless, executablePath: options.executablePath, args: [...options.args] });
         return { pages: () => [{}], close: async () => {} } as never;
       },
     }, async () => undefined);
     assert.equal(observed.length, 1);
     assert.equal(observed[0].headless, true, "Cathay runs without a visible window");
-    assert.equal(observed[0].channel, "chromium", "Cathay uses new headless on full Chromium");
+    assert.equal(observed[0].executablePath, join(root, "full-browser"));
     assert.ok(observed[0].args.includes("--disable-blink-features=AutomationControlled"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a source that needs the Full browser asks for it instead of launching without one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "full-browser-missing-"));
+  try {
+    await assert.rejects(withAppWorkflowHostPage({
+      taskId: "cathay-no-full-browser",
+      taskRunId: "cathay-no-full-browser-run",
+      signal: new AbortController().signal,
+      userDataDirectory: root,
+      credentialCodec: null,
+      browserProfile: "cathay-login",
+      findFullBrowser: () => null,
+      launchPersistentContext: async () => assert.fail("no browser to launch"),
+    }, async () => undefined), (error: unknown) => {
+      assert.equal(classifyFailure({ error, events: [], stopped: false }), "browser-download-required");
+      return true;
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

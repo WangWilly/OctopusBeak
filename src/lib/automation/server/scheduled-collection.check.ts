@@ -27,6 +27,7 @@ const expectedUserActions: Record<TypedWorkflowErrorCode, UserAction | null> = {
   "authentication-failed": "check-sign-in-details",
   "verification-failed": null,
   "device-registration-required": "register-device",
+  "browser-download-required": "download-browser",
   "provider-protocol-outdated": "update-app",
   "external-prerequisite-unavailable": null,
   "source-collection-failed": null,
