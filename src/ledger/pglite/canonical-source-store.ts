@@ -641,6 +641,86 @@ async function continueRevisedOccurrences(
       occurrenceGroup: { ...record.occurrenceGroup, fingerprint: priorFingerprint },
     };
   }
+  return withContinuedOccurrences(request, records, continued);
+}
+
+/**
+ * Recognize each row of a route without row identities by its content, so it
+ * continues the occurrence it was admitted under (ADR 0180). A row wholly alike
+ * is paired first. One alike only in the matched fields then continues what is
+ * left, so the occurrence guard refuses and names the text the provider rewrote
+ * instead of a second transaction being added.
+ */
+async function continueOccurrencesByContent(
+  transaction: PGliteTransaction,
+  request: PGliteCanonicalFinancialCommitRequest,
+): Promise<PGliteCanonicalFinancialCommitRequest> {
+  const continuity = canonicalSourceRouteRegistration(request.capture.routeKey)?.contentContinuity;
+  if (!continuity) return request;
+  const sourceSubjectId = await findPGliteSourceSubjectId(transaction, request.capture);
+  if (!sourceSubjectId) return request;
+  const { rows: admitted } = await txQuery<{
+    occurrence_key: string;
+    collision_key: string;
+    provider_key: string;
+    sequence_lexeme: string;
+    content_hash: string;
+    payload_json: string;
+  }>(
+    transaction,
+    `SELECT DISTINCT ON (occurrence_key)
+            occurrence_key, collision_key, provider_key, sequence_lexeme, content_hash, payload_json
+       FROM source_records
+      WHERE source_subject_id = ? AND record_kind = ?
+      ORDER BY occurrence_key`,
+    [sourceSubjectId, request.capture.recordKind],
+  );
+  const admittedKeys = new Set(admitted.map((row) => row.occurrence_key));
+  const capturedKeys = new Set(request.capture.records.map((record) => record.occurrenceKey));
+  const unclaimed = new Set(admitted.filter((row) => !capturedKeys.has(row.occurrence_key)));
+  const records = [...request.capture.records];
+  const continued = new Map<string, string>();
+  const wholeRow = (payloadJson: string) => comparableOccurrencePayload(payloadJson, continuity.keyFields);
+  const matchedFields = (payloadJson: string) => {
+    const payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    return canonicalJson(Object.fromEntries(continuity.matchedBy.map((field) => [field, payload[field]])));
+  };
+  for (const likeness of [wholeRow, matchedFields]) {
+    const candidates = Map.groupBy(unclaimed, (row) => likeness(row.payload_json));
+    for (const [index, record] of records.entries()) {
+      if (admittedKeys.has(record.occurrenceKey)) continue;
+      const payloadJson = canonicalSourceRecordJson(record);
+      const prior = candidates.get(likeness(payloadJson))?.shift();
+      if (!prior) continue;
+      unclaimed.delete(prior);
+      continued.set(record.occurrenceKey, prior.occurrence_key);
+      const priorPayload = JSON.parse(prior.payload_json) as Record<string, unknown>;
+      const compact = {
+        ...JSON.parse(payloadJson) as Record<string, unknown>,
+        ...Object.fromEntries(continuity.keyFields.map((field) => [field, priorPayload[field]])),
+      };
+      records[index] = {
+        ...record,
+        occurrenceKey: prior.occurrence_key,
+        collisionKey: prior.collision_key,
+        providerKey: prior.provider_key,
+        sequenceLexeme: prior.sequence_lexeme,
+        // A row wholly alike is the stored record, so its hash is too.
+        contentHash: likeness === wholeRow ? prior.content_hash : record.contentHash,
+        compact,
+        compactJson: JSON.stringify(compact),
+      };
+    }
+  }
+  return withContinuedOccurrences(request, records, continued);
+}
+
+/** The request with its records replaced and every reference to a continued record re-keyed. */
+function withContinuedOccurrences(
+  request: PGliteCanonicalFinancialCommitRequest,
+  records: PGliteCanonicalSourceEvidence["records"],
+  continued: ReadonlyMap<string, string>,
+): PGliteCanonicalFinancialCommitRequest {
   if (continued.size === 0) return request;
   // A fact keyed apart from its occurrence would open a second transaction.
   if (request.transactions.some((fact) => continued.has(fact.sourceOccurrenceKey) && fact.sourceSequence !== fact.sourceOccurrenceKey))
@@ -2486,7 +2566,10 @@ async function admitFinancialRequestInTransaction(
   domainRows: PGliteDomainRecordCitation,
 ): Promise<PGliteAdmittedFinancialCapture> {
   throwIfCancelled(options.signal);
-  const request = await continueRevisedOccurrences(transaction, submitted);
+  const request = await continueOccurrencesByContent(
+    transaction,
+    await continueRevisedOccurrences(transaction, submitted),
+  );
   const attestation = getPGliteHumanAttestationRoute(request.capture.routeKey);
   if (attestation) {
     // The immutable local manifest seeds the first event. A revoked durable

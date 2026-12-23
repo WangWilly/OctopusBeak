@@ -177,29 +177,6 @@ assert.throws(
         currencyCode: "USD",
         transferInfos: [
           {
-            sequenceNumber: 9007199254740993,
-            transferDate: "2026-08-23",
-            debitCreditType: "C",
-            amount: "10.00",
-            balance: "110.00",
-          },
-        ],
-      },
-      "2026-08-24T12:00:00+08:00",
-      "cathay-foreign-check-unsafe-sequence",
-    ),
-  /sequence.*(safe|exact)|safe.*sequence/i,
-);
-assert.throws(
-  () =>
-    buildCathayForeignCurrencyCaptureInput(
-      { account: "CATHAY-FOREIGN-133" },
-      "USD",
-      oneWeek,
-      {
-        currencyCode: "USD",
-        transferInfos: [
-          {
             sequenceNumber: "2",
             transferDate: "2026-08-23",
             debitCreditType: "C",

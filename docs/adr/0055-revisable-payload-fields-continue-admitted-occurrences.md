@@ -6,6 +6,8 @@ Refined by [ADR 0117](0117-fubon-loan-declares-its-revisable-payload-fields.md):
 
 Refined by [ADR 0158](0158-the-max-commit-carries-row-type-state-and-twd-valuation.md) and [ADR 0175](0175-a-holding-shows-provider-cost-and-a-return-from-the-same-observation.md): an investment route may declare revisable fields, because its collision key is derived one-to-one from its occurrence key, so continuation never re-keys a record.
 
+Refined by [ADR 0180](0180-cathay-foreign-rows-are-identified-by-their-content.md): a route whose rows carry no identity of their own continues an admitted occurrence by the row's content.
+
 ## Context
 
 Yuanta's domestic-deposit download has no provider transaction identifier. The contract builds each row's occurrence fingerprint from its composite fence (accounting date, transaction date and time, direction, amount, balance) plus its summary, note, and check number. The collision key is the composite fence with the group ordinal and carries no text.

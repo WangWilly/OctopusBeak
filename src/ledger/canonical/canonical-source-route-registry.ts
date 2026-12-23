@@ -100,6 +100,13 @@ export type CanonicalSourceRouteRegistration = Readonly<{
    */
   revisablePayloadFields?: readonly string[];
   /**
+   * For a route whose rows carry no identity of their own (ADR 0180). A
+   * recaptured row under a key the store does not hold continues the admitted
+   * occurrence alike in every `matchedBy` payload field, and takes over its key
+   * and the `keyFields` that repeat it. Every other field is still compared.
+   */
+  contentContinuity?: Readonly<{ matchedBy: readonly string[]; keyFields: readonly string[] }>;
+  /**
    * Persisted identity epoch keys this route's captures replace (ADR 0062).
    * While the capture's Source Connection still holds a Financial Account of
    * this stream under one of them, the store refuses the capture until a
@@ -377,6 +384,10 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     stream: "foreign-currency-deposit",
     contractVersions: ["foreign-currency/cathay/v1"],
     ruleCombinations: [sameRuleTuple("foreign-currency/cathay/v1", "foreign-currency/cathay/v1")],
+    contentContinuity: {
+      matchedBy: ["amount", "balanceAfter", "currency", "direction", "sourceTime"],
+      keyFields: ["sourceKey", "sequence"],
+    },
   },
   currentBalanceRoute("cathay/domestic-deposit/current-balance-v1"),
   currentBalanceRoute("cathay/foreign-currency/current-balance-v1"),
