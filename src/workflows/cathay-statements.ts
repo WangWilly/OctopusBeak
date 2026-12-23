@@ -655,9 +655,11 @@ async function fillCathayLoginForm(
   await dismissStartupAnnouncements(scope, 15_000);
   await progress?.("authentication-login-announcements-dismissed");
   await fill("#CustID", credentials.cathay_user_id);
+  await progress?.("authentication-login-id-entered");
   await fill("#UserIdKeyin", credentials.cathay_account);
+  await progress?.("authentication-login-account-entered");
   await fill("#PasswordKeyin", credentials.cathay_password);
-  await progress?.("authentication-login-fields-entered");
+  await progress?.("authentication-login-password-entered");
   await dismissStartupAnnouncements(scope, 5_000);
 }
 
@@ -732,9 +734,15 @@ export async function skipCathayPasswordReminder(scope: FrameScope): Promise<boo
   const { page } = scope;
   const reminder = page.getByText(/網銀密碼已超過.{1,6}未更新/u).filter({ visible: true }).first();
   if (!(await scope.race(reminder.isVisible().catch(() => false)))) return false;
-  const later = page.getByText("暫不變更", { exact: true }).filter({ visible: true });
+  const later = page.getByText("暫不變更", { exact: true }).filter({ visible: true }).first();
   await scope.withSignal((signal) => later.click({ timeout: 10_000, signal }));
-  await scope.withSignal((signal) => reminder.waitFor({ state: "hidden", timeout: 15_000, signal }));
+  try {
+    await scope.withSignal((signal) => reminder.waitFor({ state: "hidden", timeout: 15_000, signal }));
+  } catch (error) {
+    if (scope.signal.aborted) throw error;
+    // Best-effort: the signed-in probe confirms the page moved on, so a
+    // reminder that lingers must not fail the sign-in as a timeout.
+  }
   return true;
 }
 

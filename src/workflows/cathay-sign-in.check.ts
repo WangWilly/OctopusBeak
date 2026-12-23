@@ -33,10 +33,12 @@ const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUw
 
 const READY = "advanced authentication-login-form-ready";
 const ANNOUNCEMENTS = "advanced authentication-login-announcements-dismissed";
-const FIELDS = "advanced authentication-login-fields-entered";
+const ID = "advanced authentication-login-id-entered";
+const ACCOUNT = "advanced authentication-login-account-entered";
+const PASSWORD = "advanced authentication-login-password-entered";
 const SUBMITTING = "advanced authentication-login-submit-started";
 const SUBMITTED = "advanced authentication-login-submitted";
-const FILLED = [ANNOUNCEMENTS, FIELDS];
+const FILLED = [ANNOUNCEMENTS, ID, ACCOUNT, PASSWORD];
 const SUBMIT = [REQUESTED, ASSISTED, SUBMITTING, SUBMITTED];
 
 let browser: Browser;
@@ -52,6 +54,8 @@ type Fixture = Readonly<{
   trustPrompt?: boolean;
   startAt?: string;
   captcha?: "off";
+  /** The password reminder stays visible after 「暫不變更」 instead of navigating away. */
+  reminderStuck?: boolean;
 }>;
 
 /**
@@ -147,7 +151,7 @@ async function withCathay(
           body: `<p>距離登出尚餘 591 秒</p><h2>溫馨提醒</h2>
             <p>您的網銀密碼已超過半年未更新。為提升您的帳戶安全，建議變更密碼。</p>
             <a onclick="count('passwordChanges')">立即變更</a>
-            <a onclick="count('reminderSkips'); location.href = '/OnlineBanking/Home'">暫不變更</a>
+            <a onclick="${fixture.reminderStuck ? `count('reminderSkips')` : `count('reminderSkips'); location.href = '/OnlineBanking/Home'`}">暫不變更</a>
             <script>${count}</script>`,
         });
       } else if (pathname === "/OnlineBanking/Home") {
@@ -284,6 +288,16 @@ test("Cathay's reminder of an old password is skipped once and never opens the p
     assert.equal(await stored(page, "reminderSkips"), "1");
     assert.equal(await stored(page, "passwordChanges"), null);
   }));
+
+test("a password reminder that never closes ends the sign-in as verification, not a timeout", () =>
+  withCathay("reminder()", async (page) => {
+    const run = recordedRun(page, solve);
+    const error = await failure(signInCathay(run, page));
+    assert.ok(error instanceof FailureCodeError);
+    assert.equal(error.errorCode, "verification-failed");
+    assert.equal(run.classify(error), "verification-failed");
+    assert.equal(await stored(page, "reminderSkips"), "1");
+  }, { reminderStuck: true }));
 
 test("a sign-in Cathay's firewall blocks ends at once as source-access-challenged", () =>
   withCathay("blocked()", async (page) => {
