@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTestPGlite } from "./baseline-test-template.ts";
-import { commitPGliteCanonicalDepositCapture } from "./deposit.ts";
-import { PGliteStore } from "./transaction.ts";
-import { PGliteCanonicalSourceAdmissionError } from "./source-admission-validation.ts";
-import { admitForeignCurrencyDepositCapture } from "../canonical/foreign-currency-deposit-admission.ts";
+import { createTestPGlite } from "../ledger/pglite/baseline-test-template.ts";
+import { commitPGliteCanonicalDepositCapture } from "../ledger/pglite/deposit.ts";
+import { PGliteStore } from "../ledger/pglite/transaction.ts";
+import { PGliteCanonicalSourceAdmissionError } from "../ledger/pglite/source-admission-validation.ts";
+import { admitForeignCurrencyDepositCapture } from "../ledger/canonical/foreign-currency-deposit-admission.ts";
 import {
   buildCathayForeignCurrencyCaptureInput,
   type CathayForeignTransferResult,
-} from "../../workflows/cathay-foreign-statements.ts";
+} from "./cathay-foreign-statements.ts";
 
 type Row = NonNullable<CathayForeignTransferResult["transferInfos"]>[number];
 
@@ -24,30 +24,24 @@ const refund: Row = { transferDate: "2026-08-22", debitCreditType: "C", custName
 
 let runs = 0;
 
-/** One sync's capture. Cathay numbers the rows by their place in the list it returns. */
-function capture(...rows: readonly Row[]) {
+/** What one sync collects. Cathay numbers the rows by their place in the list it returns. */
+function collect(rows: readonly Row[], currency = "USD", range = RANGE) {
   runs += 1;
-  return admitForeignCurrencyDepositCapture(buildCathayForeignCurrencyCaptureInput(
+  return buildCathayForeignCurrencyCaptureInput(
     { account: ACCOUNT },
-    "USD",
-    RANGE,
-    { currencyCode: "USD", transferInfos: rows.map((row, index) => ({ ...row, sequenceNumber: String(index + 1) })) },
-    `2026-08-24T12:00:${String(runs).padStart(2, "0")}+08:00`,
-    `synthetic-run-${runs}`,
-  ));
-}
-
-/** The same sync as a version before ADR 0180 admitted it: each row identified by its sequence number. */
-function captureBySequenceNumber(...rows: readonly Row[]) {
-  runs += 1;
-  const input = buildCathayForeignCurrencyCaptureInput(
-    { account: ACCOUNT },
-    "USD",
-    RANGE,
-    { currencyCode: "USD", transferInfos: [...rows] },
+    currency,
+    range,
+    { currencyCode: currency, transferInfos: rows.map((row, index) => ({ sequenceNumber: String(index + 1), ...row })) },
     `2026-08-24T12:00:${String(runs).padStart(2, "0")}+08:00`,
     `synthetic-run-${runs}`,
   );
+}
+
+const capture = (...rows: readonly Row[]) => admitForeignCurrencyDepositCapture(collect(rows));
+
+/** The same sync as a version before ADR 0180 admitted it: each row identified by its sequence number. */
+function captureBySequenceNumber(...rows: readonly Row[]) {
+  const input = collect(rows);
   return admitForeignCurrencyDepositCapture({
     ...input,
     records: input.records.map((record, index) => ({
@@ -81,6 +75,11 @@ async function shownTransactions(store: PGliteStore): Promise<string[]> {
 async function transactionIds(store: PGliteStore): Promise<string[]> {
   const rows = await store.query<{ id: string }>("SELECT encode(transaction_id, 'hex') AS id FROM financial_transactions ORDER BY 1");
   return rows.rows.map((row) => row.id);
+}
+
+async function storedRows(store: PGliteStore): Promise<number> {
+  const rows = await store.query<{ count: number }>("SELECT count(*)::int AS count FROM source_records");
+  return rows.rows[0]!.count;
 }
 
 async function refusal(commit: Promise<unknown>): Promise<PGliteCanonicalSourceAdmissionError> {
@@ -139,11 +138,52 @@ for (const [admitted, commitAdmitted] of ADMITTED_BY) {
   }));
 }
 
+const REWRITES = [
+  ["a text", { ...fee, memo: "REWRITTEN" }, ["sourcePayload.memo"]],
+  ["a balance", { ...fee, balance: "101.00" }, ["balanceAfter.coefficient"]],
+  ["a date", { ...fee, transferDate: "2026-08-22" }, ["sourceTime.sourceTime.epochMilliseconds", "sourceTime.sourceTime.localDate", "sourceTime.transactionDateTimeLocal"]],
+] as const;
+
 for (const [admitted, commitAdmitted] of ADMITTED_BY) {
-  test(`a text the provider rewrote on a row admitted ${admitted} is refused and named, not added again`, () => withLedger(async (store) => {
+  for (const [what, rewritten, conflictFields] of REWRITES) {
+    test(`${what} the provider rewrote on a row admitted ${admitted} is refused and named, not added again`, () => withLedger(async (store) => {
+      await commitPGliteCanonicalDepositCapture(store, commitAdmitted(fee, salary));
+      const error = await refusal(commitPGliteCanonicalDepositCapture(store, capture(rewritten, salary)));
+      assert.deepEqual(error.conflictFields, conflictFields);
+      assert.deepEqual(await shownTransactions(store), [SALARY, FEE]);
+    }));
+  }
+
+  test(`a new row of another amount or direction is not taken for one admitted ${admitted} that the list no longer has`, () => withLedger(async (store) => {
+    await commitPGliteCanonicalDepositCapture(store, commitAdmitted(fee, salary));
+    const otherFee: Row = { ...fee, amount: "5.00", balance: "105.00" };
+    await commitPGliteCanonicalDepositCapture(store, capture(refund, otherFee, salary));
+    assert.deepEqual(await shownTransactions(store), [SALARY, FEE, "2026-08-21 outflow 5", REFUND]);
+  }));
+
+  test(`syncing the same rows again stores no row admitted ${admitted} a second time`, () => withLedger(async (store) => {
+    await commitPGliteCanonicalDepositCapture(store, commitAdmitted(fee, salary));
+    await commitPGliteCanonicalDepositCapture(store, capture(refund, fee, salary));
+    assert.equal(await storedRows(store), 3);
+    await commitPGliteCanonicalDepositCapture(store, capture(refund, fee, salary));
+    assert.equal(await storedRows(store), 3);
+  }));
+
+  test(`a later range that no longer covers a row admitted ${admitted} adds a new one like it`, () => withLedger(async (store) => {
+    await commitPGliteCanonicalDepositCapture(store, commitAdmitted(fee, salary));
+    const nextFee: Row = { ...fee, transferDate: "2026-08-25", balance: "102.00" };
+    const later = { startDate: "2026-08-22", endDate: "2026-08-26" };
+    await commitPGliteCanonicalDepositCapture(store, admitForeignCurrencyDepositCapture(collect([nextFee], "USD", later)));
+    assert.deepEqual(await shownTransactions(store), [SALARY, FEE, "2026-08-25 outflow 4"]);
+  }));
+
+  test(`a row in another currency is not taken for one admitted ${admitted}`, () => withLedger(async (store) => {
     await commitPGliteCanonicalDepositCapture(store, commitAdmitted(salary));
-    const error = await refusal(commitPGliteCanonicalDepositCapture(store, capture({ ...salary, memo: "SYNTHETIC  MEMO" })));
-    assert.deepEqual(error.conflictFields, ["sourcePayload.memo"]);
-    assert.deepEqual(await shownTransactions(store), [SALARY]);
+    await commitPGliteCanonicalDepositCapture(store, admitForeignCurrencyDepositCapture(collect([{ ...salary, exRate: "36.10" }], "EUR")));
+    assert.deepEqual(await shownTransactions(store), [SALARY, SALARY]);
   }));
 }
+
+test("a response that repeats a row is refused", () => {
+  assert.throws(() => collect([salary, fee, { ...fee, sequenceNumber: "2" }]), /repeats a row/u);
+});

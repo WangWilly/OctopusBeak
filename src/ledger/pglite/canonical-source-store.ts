@@ -647,9 +647,10 @@ async function continueRevisedOccurrences(
 /**
  * Recognize each row of a route without row identities by its content, so it
  * continues the occurrence it was admitted under (ADR 0180). A row wholly alike
- * is paired first. One alike only in the matched fields then continues what is
- * left, so the occurrence guard refuses and names the text the provider rewrote
- * instead of a second transaction being added.
+ * is paired first. A complete range must still hold every admitted row dated
+ * inside it, so one it lacks was rewritten by the provider. A new row alike in
+ * the matched fields continues that one, and the occurrence guard then refuses
+ * and names the change instead of a second transaction being added.
  */
 async function continueOccurrencesByContent(
   transaction: PGliteTransaction,
@@ -677,7 +678,15 @@ async function continueOccurrencesByContent(
   );
   const admittedKeys = new Set(admitted.map((row) => row.occurrence_key));
   const capturedKeys = new Set(request.capture.records.map((record) => record.occurrenceKey));
-  const unclaimed = new Set(admitted.filter((row) => !capturedKeys.has(row.occurrence_key)));
+  const { startDate, endDate } = request.capture.scope;
+  const unclaimed = new Set(admitted.filter((row) => {
+    if (capturedKeys.has(row.occurrence_key)) return false;
+    const date = continuity.datePath.reduce<unknown>(
+      (value, key) => isPlainObject(value) ? value[key] : undefined,
+      JSON.parse(row.payload_json),
+    );
+    return typeof date === "string" && startDate <= date && date <= endDate;
+  }));
   const records = [...request.capture.records];
   const continued = new Map<string, string>();
   const wholeRow = (payloadJson: string) => comparableOccurrencePayload(payloadJson, continuity.keyFields);
@@ -715,7 +724,7 @@ async function continueOccurrencesByContent(
   return withContinuedOccurrences(request, records, continued);
 }
 
-/** The request with its records replaced and every reference to a continued record re-keyed. */
+/** The request with its records replaced, and the facts and supersessions that name a continued record re-keyed. */
 function withContinuedOccurrences(
   request: PGliteCanonicalFinancialCommitRequest,
   records: PGliteCanonicalSourceEvidence["records"],

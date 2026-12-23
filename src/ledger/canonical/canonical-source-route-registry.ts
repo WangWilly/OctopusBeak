@@ -102,10 +102,17 @@ export type CanonicalSourceRouteRegistration = Readonly<{
   /**
    * For a route whose rows carry no identity of their own (ADR 0180). A
    * recaptured row under a key the store does not hold continues the admitted
-   * occurrence alike in every `matchedBy` payload field, and takes over its key
-   * and the `keyFields` that repeat it. Every other field is still compared.
+   * occurrence it is wholly alike, or else one dated inside the capture's range
+   * that the capture lacks and that is alike in `matchedBy`. It takes over the
+   * occurrence's key and the `keyFields` that repeat it. Every other field is
+   * still compared. `datePath` leads to the row's local date in the payload. A
+   * route that sends balance observations must not declare it.
    */
-  contentContinuity?: Readonly<{ matchedBy: readonly string[]; keyFields: readonly string[] }>;
+  contentContinuity?: Readonly<{
+    matchedBy: readonly string[];
+    keyFields: readonly string[];
+    datePath: readonly string[];
+  }>;
   /**
    * Persisted identity epoch keys this route's captures replace (ADR 0062).
    * While the capture's Source Connection still holds a Financial Account of
@@ -385,8 +392,9 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     contractVersions: ["foreign-currency/cathay/v1"],
     ruleCombinations: [sameRuleTuple("foreign-currency/cathay/v1", "foreign-currency/cathay/v1")],
     contentContinuity: {
-      matchedBy: ["amount", "balanceAfter", "currency", "direction", "sourceTime"],
+      matchedBy: ["amount", "currency", "direction"],
       keyFields: ["sourceKey", "sequence"],
+      datePath: ["sourceTime", "sourceTime", "localDate"],
     },
   },
   currentBalanceRoute("cathay/domestic-deposit/current-balance-v1"),

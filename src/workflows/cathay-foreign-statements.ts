@@ -78,7 +78,7 @@ export type CathayForeignAccountNumberEvidence = Readonly<{
 }>;
 
 type CathayForeignTransferInfo = {
-  /** The row's place in the returned list. It shifts between syncs, so it identifies nothing (ADR 0180). */
+  /** The row's place in this response's list. It shifts between syncs, so it is no identity (ADR 0180). */
   sequenceNumber?: number | string;
   transferDate?: string;
   txntDate?: string;
@@ -235,6 +235,22 @@ function exactCathayAmount(
   return source.replaceAll(",", "");
 }
 
+function cathaySequence(value: number | string | undefined): string {
+  if (value === undefined || value === null)
+    throw new Error("Cathay foreign row lacks source sequence identity.");
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error(
+        "Cathay foreign numeric sequence must be a safe integer; exact identifiers must be strings.",
+      );
+    return String(value);
+  }
+  const sequence = collapseSourceWhitespace(value);
+  if (!sequence)
+    throw new Error("Cathay foreign row lacks source sequence identity.");
+  return sequence;
+}
+
 function cathayDirection(value: string | undefined): "inflow" | "outflow" {
   const type = collapseSourceWhitespace(value).toUpperCase();
   if (
@@ -281,6 +297,7 @@ export function buildCathayForeignCurrencyCaptureInput(
     throw new Error(
       "Cathay foreign empty capture requires provider-explicit-no-data terminal evidence.",
     );
+  const listPlaces = new Set<string>();
   const rowsAlike = new Map<string, number>();
   return {
     source: "cathay",
@@ -297,6 +314,10 @@ export function buildCathayForeignCurrencyCaptureInput(
     endDate: bounds.endDate,
     completeness: "complete-range",
     records: (statement.transferInfos ?? []).map((info) => {
+      const listPlace = cathaySequence(info.sequenceNumber);
+      if (listPlaces.has(listPlace))
+        throw new Error("Cathay foreign response repeats a row's sequence number.");
+      listPlaces.add(listPlace);
       const amount = exactCathayAmount(info.amount, "amount");
       const balanceAfter = exactCathayAmount(info.balance, "balance");
       const observedDate = normalizeDate(
