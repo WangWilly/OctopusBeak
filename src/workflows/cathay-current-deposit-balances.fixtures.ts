@@ -1,6 +1,8 @@
 import type { Page, Response } from "playwright";
 import { CURRENT_DEPOSIT_BALANCE_ROUTE_CONTRACTS } from "../ledger/canonical/current-deposit-route-contracts.ts";
 import {
+  CATHAY_CURRENT_DOMESTIC_UI_PATH,
+  CATHAY_CURRENT_FOREIGN_UI_PATH,
   type CathayCurrentDepositKind,
   type CathayCurrentDepositResponse,
 } from "./cathay-current-deposit-balances.ts";
@@ -16,7 +18,7 @@ export type CathayRecordedOverview = Readonly<{
   date: string;
   /** Domestic only: the twelve-digit account buttons the overview page renders. */
   uiAccounts?: readonly string[];
-  /** How many overview POSTs one click triggers; the reader accepts only one. */
+  /** How many overview POSTs opening the page triggers; the reader accepts only one. */
   posts?: number;
 }>;
 
@@ -73,9 +75,9 @@ function recordedResponse(path: string, overview: CathayRecordedOverview): Respo
 }
 
 /**
- * Cathay's signed-in page with its 臺幣/外幣 menus. Clicking an overview entry
- * delivers that overview's recorded response to the page's listeners, as the
- * provider's own POST would.
+ * Cathay's signed-in page. Opening an overview's address delivers that
+ * overview's recorded response to the page's listeners, as the provider's own
+ * POST would.
  */
 export function cathayOverviewPage(
   base: object,
@@ -85,31 +87,22 @@ export function cathayOverviewPage(
   const deliver = (response: Response) => {
     for (const listener of [...listeners]) listener(response);
   };
-  const overviewFor: Record<string, () => CathayRecordedOverview & Readonly<{ path: string }>> = {
-    臺幣帳戶總覽: () => {
-      if (!overviews.domestic) throw new Error("No recorded Cathay domestic overview.");
-      return { ...overviews.domestic, path: DOMESTIC_CONTRACT.endpointPath };
-    },
-    外幣帳戶總覽: () => {
-      if (!overviews.foreign) throw new Error("No recorded Cathay foreign overview.");
-      return { ...overviews.foreign, path: FOREIGN_CONTRACT.endpointPath };
-    },
+  const overviewAt: Record<string, Readonly<{ path: string; overview?: CathayRecordedOverview }>> = {
+    [CATHAY_CURRENT_DOMESTIC_UI_PATH]: { path: DOMESTIC_CONTRACT.endpointPath, overview: overviews.domestic },
+    [CATHAY_CURRENT_FOREIGN_UI_PATH]: { path: FOREIGN_CONTRACT.endpointPath, overview: overviews.foreign },
   };
-  const controls = ["臺幣", "外幣", ...Object.keys(overviewFor)];
-  const control = (label: string) => ({
-    isVisible: async () => true,
-    click: async () => {
-      const overview = overviewFor[label]?.();
-      if (!overview) return;
-      for (let post = 0; post < (overview.posts ?? 1); post += 1)
-        deliver(recordedResponse(overview.path, overview));
-    },
-  });
   const uiButtons = overviews.domestic?.uiAccounts ?? [];
   return {
     ...base,
     frames: () => [],
     waitForTimeout: async () => undefined,
+    goto: async (url: string) => {
+      const { pathname } = new URL(url);
+      const { path, overview } = overviewAt[pathname] ?? {};
+      if (!path || !overview) throw new Error(`No recorded Cathay overview at ${pathname}.`);
+      for (let post = 0; post < (overview.posts ?? 1); post += 1) deliver(recordedResponse(path, overview));
+      return null;
+    },
     on: (event: string, listener: (response: Response) => void) => {
       if (event === "response") listeners.add(listener);
     },
@@ -126,17 +119,10 @@ export function cathayOverviewPage(
         listeners.add(listener);
       }),
     locator: (selector: string) => {
-      if (selector === "table button") {
-        return {
-          count: async () => uiButtons.length,
-          nth: (index: number) => ({ innerText: async () => uiButtons[index]! }),
-        };
-      }
+      if (selector !== "table button") throw new Error(`Unexpected Cathay overview selector ${selector}.`);
       return {
-        filter: ({ hasText }: { hasText: RegExp }) => {
-          const found = controls.filter((label) => hasText.test(label));
-          return { count: async () => found.length, nth: (index: number) => control(found[index]!) };
-        },
+        count: async () => uiButtons.length,
+        nth: (index: number) => ({ innerText: async () => uiButtons[index]! }),
       };
     },
   } as unknown as Page;

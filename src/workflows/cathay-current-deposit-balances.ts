@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Locator, Page, Response } from "playwright";
+import type { Page, Response } from "playwright";
 import {
   CURRENT_DEPOSIT_BALANCE_ROUTE_CONTRACTS,
   type CurrentDepositAuthorityRoute,
@@ -36,7 +36,7 @@ const FOREIGN_CONTRACT = CURRENT_DEPOSIT_BALANCE_ROUTE_CONTRACTS["cathay/foreign
 
 export const CATHAY_CURRENT_DOMESTIC_UI_PATH =
   "/OnlineBanking/AcctInq/B0101_DepInq" as const;
-const CATHAY_CURRENT_FOREIGN_UI_PATH =
+export const CATHAY_CURRENT_FOREIGN_UI_PATH =
   "/OnlineBanking/FAcctInq/R0101_FDepInq" as const;
 const CATHAY_CURRENT_DEPOSIT_TIME_BOUND_MS = 5 * 60 * 1000;
 
@@ -461,28 +461,6 @@ export function parseCathayCurrentDepositBalanceSnapshot(
   return foreignRows(input.response, input.rawBody);
 }
 
-async function findExactControl(
-  scope: FrameScope,
-  text: string,
-  timeoutMs: number,
-): Promise<Locator> {
-  const { page } = scope;
-  const matcher = new RegExp(`^\\s*${text}\\s*$`, "u");
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    for (const scope of [page, ...page.frames()]) {
-      const controls = scope.locator("a, button, [role='button']").filter({ hasText: matcher });
-      const count = await controls.count().catch(() => 0);
-      for (let index = 0; index < count; index += 1) {
-        const control = controls.nth(index);
-        if (await control.isVisible().catch(() => false)) return control;
-      }
-    }
-    await scope.pause(250);
-  }
-  throw new Error(`Could not find Cathay control "${text}".`);
-}
-
 async function readDomesticUiAccountNumbers(scope: FrameScope, timeoutMs: number): Promise<readonly string[]> {
   const { page } = scope;
   const deadline = Date.now() + timeoutMs;
@@ -522,8 +500,9 @@ export type CathayCurrentDepositResponse = Readonly<{
 }>;
 
 /**
- * Open the 臺幣 or 外幣 account overview through the authenticated menu and
- * passively observe the one overview POST it triggers.
+ * Open the 臺幣 or 外幣 account overview by its address and passively observe
+ * the one overview POST it triggers. The menu is not used: the page sign-in
+ * ends on can cover it.
  */
 export async function readCathayCurrentDepositBalanceResponse(
   page: Page,
@@ -533,25 +512,24 @@ export async function readCathayCurrentDepositBalanceResponse(
 ): Promise<CathayCurrentDepositResponse> {
   const timeoutMs = input.timeoutMs ?? 60_000;
   const scope = frameScope(page, source.signal);
+  const overviewUrl = kind === "domestic"
+    ? `https://${DOMESTIC_CONTRACT.endpointHost}${CATHAY_CURRENT_DOMESTIC_UI_PATH}`
+    : `https://${FOREIGN_CONTRACT.endpointHost}${CATHAY_CURRENT_FOREIGN_UI_PATH}`;
   let matching = 0;
   const listener = (candidate: Response) => {
     if (responseMatches(kind, candidate)) matching += 1;
   };
   page.on("response", listener);
   try {
-    const section = await findExactControl(scope, kind === "domestic" ? "臺幣" : "外幣", timeoutMs);
-    await scope.withSignal((signal) => section.click({ signal }));
-    const overview = await findExactControl(
-      scope,
-      kind === "domestic" ? "臺幣帳戶總覽" : "外幣帳戶總覽",
-      timeoutMs,
-    );
     const { response, evidence } = await source.reader.acquire(
       scope,
       cathayCurrentDepositResponseDeclaration(kind),
       {
         evidence: "json",
-        trigger: () => scope.withSignal((signal) => overview.click({ signal })),
+        trigger: async () => {
+          await scope.withSignal((signal) =>
+            page.goto(overviewUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs, signal }));
+        },
         timeoutMs,
       },
     );
