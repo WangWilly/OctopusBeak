@@ -264,6 +264,10 @@ function installSpendingDesktopApi(model) {
       view: async () => ({ currentVersion: "0.10.0", state: { status: "unsupported", reason: "development-build" } }),
       onChanged: () => () => {},
     },
+    fullBrowser: {
+      state: async () => ({ status: "ready" }),
+      onChanged: () => () => {},
+    },
     settings: {
       load: async () => fixtureSettings,
       save: async (value) => value,

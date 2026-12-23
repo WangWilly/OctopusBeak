@@ -11,6 +11,7 @@
   export let source: DeviceRegistrationSource;
   export let signInDetailsSaved: boolean;
   export let syncActive: boolean;
+  export let browserMissing: boolean;
   export let registering = false;
 
   type Registration =
@@ -145,7 +146,7 @@
       <button
         class="button secondary"
         type="button"
-        disabled={!signInDetailsSaved || syncActive || registration.step === "starting"}
+        disabled={!signInDetailsSaved || browserMissing || syncActive || registration.step === "starting"}
         onclick={() => void start()}
       >
         {#if registration.step === "starting"}<span class="spinner" aria-hidden="true"></span>{/if}
@@ -155,6 +156,8 @@
       </button>
       {#if !signInDetailsSaved}
         <span class="source-device-help">{copy.saveFirst}</span>
+      {:else if browserMissing}
+        <span class="source-device-help">{$t.automation.fullBrowser.registerAfter}</span>
       {:else if syncActive}
         <span class="source-device-help">{copy.failures["sync-running"]}</span>
       {/if}

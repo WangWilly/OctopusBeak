@@ -18,6 +18,7 @@ import type {
 } from "$lib/spending/model.ts";
 import type { SystemSettingsDto } from "$lib/settings/system-settings.ts";
 import type { UsagePing } from "$lib/settings/usage-statistics.ts";
+import type { FullBrowserState } from "$lib/automation/full-browser.ts";
 import type { AppUpdateRestartResult, AppUpdateView } from "$lib/settings/app-updates.ts";
 import type { ErrorReportInput, ErrorReportPayload, ErrorReportResult } from "$lib/automation/error-report-contract.ts";
 import type {
@@ -309,6 +310,13 @@ export type OctopusBeakApi = {
     /** Quits and installs a downloaded update; refused while a run is active. */
     restart(): Promise<AppUpdateRestartResult>;
     onChanged(listener: (view: AppUpdateView) => void): () => void;
+  };
+  /** ADR 0182: the browser some sources need, which the installer does not carry. */
+  fullBrowser: {
+    state(): Promise<FullBrowserState>;
+    /** Downloads it from Google unless it is there or on its way. */
+    download(): Promise<FullBrowserState>;
+    onChanged(listener: (state: FullBrowserState) => void): () => void;
   };
   /** ADR 0081: an Error report the person sends by hand from a failed run. */
   errorReports: {

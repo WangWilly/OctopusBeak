@@ -32,6 +32,7 @@
     structureReportLoaded,
   } from "$lib/automation/structure-report-state.ts";
   import type { AutomationPageState } from "$lib/automation/automation-page-state.ts";
+  import type { FullBrowserState } from "$lib/automation/full-browser.ts";
   import { createRunActions } from "$lib/automation/run-actions.ts";
   import {
     deviceRegistrationSource,
@@ -50,6 +51,7 @@ import { onboardingTaskDisclosure } from "$lib/onboarding/state.ts";
     presentTaskRow,
     tdccExclusionLines,
     workflowEventFailureLabel,
+    type TaskRowFailure,
     type TaskRowViewContext,
   } from "$lib/automation/task-row-view.ts";
 import type { OnboardingWorkflowToken } from "$lib/onboarding/controller.ts";
@@ -190,6 +192,12 @@ import type {
   // ADR 0081: an Error report the person sends by hand. Hidden in builds without a receiver.
   let errorReportsAvailable = false;
   let errorReport: ErrorReportTarget | null = null;
+  let fullBrowser: FullBrowserState | null = null;
+  onMount(() => {
+    const unsubscribe = window.octopusBeak.fullBrowser.onChanged((state) => (fullBrowser = state));
+    void window.octopusBeak.fullBrowser.state().then((state) => (fullBrowser = state)).catch(() => undefined);
+    return unsubscribe;
+  });
   onMount(() => {
     void window.octopusBeak.errorReports?.available()
       .then((available) => (errorReportsAvailable = available))
@@ -399,7 +407,7 @@ import type {
     if (task) await runTask(task);
   }
 
-  type CredentialDestination = "source" | "statements" | "device";
+  type CredentialDestination = "source" | "statements" | "device" | "browser";
 
   async function showCredentialSource(groupId: string | null, destination: CredentialDestination) {
     dispatchSheet({ type: "show-source", groupId });
@@ -427,6 +435,11 @@ import type {
     const source = deviceRegistrationSource(task.credentialGroupId);
     return source !== null && deviceRegistering[source];
   }
+
+  $: browserMissing = (groupId: string | null | undefined) =>
+    fullBrowser !== null
+    && fullBrowser.status !== "ready"
+    && credentialGroups.some((group) => group.id === groupId && group.requiresFullBrowser);
 
   async function openDeviceRegistration(groupId: string | null | undefined) {
     const source = deviceRegistrationSource(groupId);
@@ -463,6 +476,10 @@ import type {
   }
 
   async function runTask(task: AutomationTaskRow) {
+    if (browserMissing(task.credentialGroupId)) {
+      await showCredentialSource(task.credentialGroupId ?? null, "browser");
+      return;
+    }
     await runActions.runTask(task);
   }
 
@@ -600,6 +617,18 @@ import type {
 </script>
 
 <svelte:window onkeydowncapture={handleWindowKeydown} />
+
+{#snippet failureAction(task: AutomationTaskRow, failure: TaskRowFailure)}
+  {#if failure.userAction === "register-device" && deviceRegistrationSource(task.credentialGroupId)}
+    <button class="button secondary device-registration-action" type="button" onclick={() => void openDeviceRegistration(task.credentialGroupId)}>
+      {$t.automation.deviceRegistrationOpenSettings}
+    </button>
+  {:else if failure.userAction === "download-browser" && browserMissing(task.credentialGroupId)}
+    <button class="button secondary device-registration-action" type="button" onclick={() => void showCredentialSource(task.credentialGroupId ?? null, "browser")}>
+      {$t.automation.fullBrowser.openSettings}
+    </button>
+  {/if}
+{/snippet}
 
 <DashboardShell
   active="automation"
@@ -906,11 +935,7 @@ import type {
                         {#if failure.explanation}
                           <span>{failure.explanation}</span>
                         {/if}
-                        {#if failure.userAction === "register-device" && deviceRegistrationSource(task.credentialGroupId)}
-                          <button class="button secondary device-registration-action" type="button" onclick={() => void openDeviceRegistration(task.credentialGroupId)}>
-                            {$t.automation.deviceRegistrationOpenSettings}
-                          </button>
-                        {/if}
+                        {@render failureAction(task, failure)}
                       </div>
                     {/if}
                   </div>
@@ -999,11 +1024,7 @@ import type {
                           {#if failure.explanation}
                             <span>{failure.explanation}</span>
                           {/if}
-                          {#if failure.userAction === "register-device" && deviceRegistrationSource(task.credentialGroupId)}
-                            <button class="button secondary device-registration-action" type="button" onclick={() => void openDeviceRegistration(task.credentialGroupId)}>
-                              {$t.automation.deviceRegistrationOpenSettings}
-                            </button>
-                          {/if}
+                          {@render failureAction(task, failure)}
                           {#if structureReport.report?.taskId === task.id}
                             <button class="button secondary structure-report-action" type="button" onclick={() => (structureReport = openStructureReport(structureReport))}>
                               {$t.automation.structureReport.share}
@@ -1242,6 +1263,8 @@ import type {
   {present}
   pendingTaskIds={$state.pendingTaskIds}
   {registrationBlocksRun}
+  {fullBrowser}
+  {browserMissing}
   {runActions}
   {onboardingTargets}
   bind:credentialForm

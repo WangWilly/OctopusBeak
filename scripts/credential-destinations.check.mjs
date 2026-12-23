@@ -31,6 +31,10 @@ function installAutomation(model) {
     window.submittedDraft = updates.LIBRETTO_CLOUD_FUBON_ACCOUNT;
     return { saved: true };
   };
+  window.octopusBeak.fullBrowser.onChanged = (listener) => {
+    window.pushFullBrowser = listener;
+    return () => {};
+  };
   let target = null;
   api.takeNotificationTarget = async () => {
     const next = target;
@@ -128,5 +132,50 @@ test("a notification waits for the save reply and page reload before opening the
   assert.equal(await page.locator("#fubon-credentials-title").count(), 1);
   await page.evaluate(() => window.finishReload());
   await page.waitForFunction(() => document.activeElement?.id === "maicoin-credentials-title");
+  assert.deepEqual(errors, []);
+});
+
+test("a source that needs the Full browser asks for it before a sync or a registration, and downloads only when told", async (t) => {
+  const { page, errors } = await openAutomation(t);
+  const push = (state) => page.evaluate((state) => window.pushFullBrowser(state), state);
+  await page.waitForFunction(() => typeof window.pushFullBrowser === "function");
+  await page.evaluate(() => {
+    window.downloads = 0;
+    window.runs = 0;
+    window.octopusBeak.fullBrowser.download = async () => { window.downloads += 1; };
+    window.octopusBeak.automation.run = async () => { window.runs += 1; return { started: "fixture" }; };
+  });
+  await push({ status: "missing" });
+
+  await page.locator(`#${taskId("cathay")}-task-row .task-control`).first().click();
+  await page.waitForFunction(() => document.activeElement?.id === "full-browser-title");
+  const panel = page.locator(".full-browser");
+  const register = page.locator(".source-device .source-device-actions button");
+  assert.equal(await page.evaluate(() => window.runs), 0, "no sync starts without the browser");
+  assert.equal(await page.evaluate(() => window.downloads), 0, "opening the panel downloads nothing");
+  assert.equal(await register.isDisabled(), true);
+  assert.match(await panel.textContent(), /187 MB.*372 MB/su, "the person reads both sizes first");
+
+  await panel.getByRole("button").click();
+  assert.equal(await page.evaluate(() => window.downloads), 1);
+  await push({ status: "downloading", received: 93_703_179 });
+  assert.equal(await panel.getByRole("progressbar").getAttribute("aria-valuenow"), "50");
+  assert.equal(await panel.getByRole("button").isDisabled(), true);
+  await push({ status: "failed", code: "download-failed" });
+  await panel.locator(".full-browser-error").waitFor();
+  await panel.getByRole("button").click();
+  assert.equal(await page.evaluate(() => window.downloads), 2, "a failed download can be tried again");
+
+  await push({ status: "ready" });
+  await panel.locator(".full-browser-ok").waitFor();
+  assert.equal(await register.isDisabled(), false);
+  await page.locator(".credential-modal .modal-close").click();
+  await page.locator(`#${taskId("cathay")}-task-row .task-control`).first().click();
+  await page.waitForFunction(() => window.runs === 1);
+
+  await page.locator(`#${taskId("maicoin")}-task-row .task-control`).first().click();
+  await page.waitForFunction(() => document.activeElement?.id === "maicoin-credentials-title");
+  await push({ status: "missing" });
+  assert.equal(await panel.count(), 0, "other sources never ask for it");
   assert.deepEqual(errors, []);
 });

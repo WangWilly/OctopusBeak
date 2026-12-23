@@ -23,6 +23,7 @@ import { displayScaleZoomFactor } from "../src/lib/settings/display-zoom.ts";
 import { watchPreviewVisibility } from "../src/lib/automation/server/settings.ts";
 import type { AutomationSettingsStore } from "../src/lib/automation/server/config-files.ts";
 import type { AppUpdateRestartResult, AppUpdateView } from "../src/lib/settings/app-updates.ts";
+import type { FullBrowserState } from "../src/lib/automation/full-browser.ts";
 import type { ErrorReportInput, ErrorReportPayload, ErrorReportResult } from "../src/lib/automation/error-report-contract.ts";
 import {
   isFiniteDisplayScale,
@@ -38,6 +39,7 @@ export function registerOctopusBeakIpc({
   settings,
   spending,
   appUpdates,
+  fullBrowser,
   errorReports,
   pgliteWorker,
   pgliteFinancial,
@@ -48,6 +50,7 @@ export function registerOctopusBeakIpc({
   settings: SettingsServiceForwards;
   spending: SpendingServiceForwards;
   appUpdates: { view(): AppUpdateView; check(): void; download(): void; restart(): AppUpdateRestartResult };
+  fullBrowser: { state(): FullBrowserState; download(): Promise<void> };
   errorReports: {
     available(): boolean;
     preview(input: ErrorReportInput): ErrorReportPayload;
@@ -98,6 +101,11 @@ export function registerOctopusBeakIpc({
       return appUpdates.view();
     },
     "appUpdates:restart": () => appUpdates.restart(),
+    "fullBrowser:state": () => fullBrowser.state(),
+    "fullBrowser:download": () => {
+      void fullBrowser.download();
+      return fullBrowser.state();
+    },
     "errorReports:available": () => errorReports.available(),
     "errorReports:preview": (_event, input: ErrorReportInput) => errorReports.preview(input),
     "errorReports:send": (_event, input: ErrorReportInput) => errorReports.send(input),

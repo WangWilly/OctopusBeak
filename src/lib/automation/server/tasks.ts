@@ -2,6 +2,7 @@ import type {
   AutomationCredentialGroup,
   AutomationTaskSummary,
 } from "../types.ts";
+import { browserProfileRequiresFullBrowser } from "./browser-runtime.ts";
 import { statementSelectionGroup, VERIFIED_SOURCES } from "./sources/index.ts";
 import type { VerifiedSource } from "./sources/verified-source.ts";
 import { VERIFICATION_CONFIDENCE_THRESHOLD_KEYS } from "../verification-config.ts";
@@ -29,6 +30,7 @@ export type AutomationTask = AutomationTaskSummary & {
 };
 
 function verifiedCredentialGroup(source: VerifiedSource): AutomationCredentialGroup {
+  const { runtime } = source.workflow;
   return {
     ...statementSelectionGroup(source),
     id: source.id,
@@ -40,6 +42,9 @@ function verifiedCredentialGroup(source: VerifiedSource): AutomationCredentialGr
     credentialFields: source.credentialFields,
     setupGuide: source.setupGuide,
     ...(source.sessionTakeover ? { sessionTakeover: { notice: source.sessionTakeover.notice } } : {}),
+    ...(runtime.kind === "browser" && browserProfileRequiresFullBrowser(runtime.browserProfile)
+      ? { requiresFullBrowser: true }
+      : {}),
   };
 }
 

@@ -1,4 +1,5 @@
 import type { Locale } from "../i18n/locale.ts";
+import type { FullBrowserFailure } from "./full-browser.ts";
 import type { RunStageState } from "./run-stage-track.ts";
 import type { WorkflowStage } from "./workflow-executor.ts";
 import type { DeviceRegistrationChannel, DeviceRegistrationFailure, DeviceRegistrationSource } from "./types.ts";
@@ -297,6 +298,25 @@ const en = {
     deviceRegistrationBlocksSync:
       "Device registration is in progress for this source. Finish or cancel it, then run the sync.",
     deviceRegistrationOpenSettings: "Register this device",
+    fullBrowser: {
+      title: "Browser for this source",
+      description: (download: string, disk: string) =>
+        `This source's website needs a full browser to sign in, and OctopusBeak does not include one. It downloads Chrome for Testing (${download} MB) from Google and keeps it on this Mac, where it takes about ${disk} MB. Only OctopusBeak uses it; your own browser does not change.`,
+      download: (size: string) => `Download browser (${size} MB)`,
+      downloading: "Downloading…",
+      progress: (received: string, total: string) => `${received} / ${total} MB`,
+      installing: "Unpacking…",
+      background: "You can close this panel; the download goes on. Quitting OctopusBeak stops it.",
+      retry: "Try again",
+      ready: "The browser is ready. You can register this device or sync now.",
+      registerAfter: "Download the browser first, then register this device.",
+      openSettings: "Download browser",
+      failures: {
+        "download-failed": "The download did not finish. Check your connection and free disk space, then try again.",
+        "verify-failed": "The downloaded file is not the version OctopusBeak expects, so it was deleted. Try again later.",
+        "install-failed": "The browser could not be unpacked. Check your free disk space, then try again.",
+      } satisfies Record<FullBrowserFailure, string>,
+    },
     unvaluedAccounts: {
       title: "Accounts without a current value",
       body: "These accounts were imported, but no balance or holding value was observed, so totals leave them out.",
@@ -708,6 +728,25 @@ const zh: typeof en = {
     },
     deviceRegistrationBlocksSync: "這個來源的裝置註冊進行中。請完成或取消註冊後，再執行同步。",
     deviceRegistrationOpenSettings: "註冊此裝置",
+    fullBrowser: {
+      title: "這個來源需要的瀏覽器",
+      description: (download, disk) =>
+        `這個來源的網站要用完整版瀏覽器才能登入，OctopusBeak 沒有內附。它會從 Google 下載 Chrome for Testing（${download} MB），存放在這台 Mac，約占 ${disk} MB。只有 OctopusBeak 會使用它，不影響你平常用的瀏覽器。`,
+      download: (size) => `下載瀏覽器（${size} MB）`,
+      downloading: "正在下載…",
+      progress: (received, total) => `${received} / ${total} MB`,
+      installing: "正在解壓縮…",
+      background: "可以關閉這個面板，下載會繼續。結束 OctopusBeak 會中斷下載。",
+      retry: "再試一次",
+      ready: "瀏覽器已可使用，現在可以註冊裝置或同步。",
+      registerAfter: "請先下載瀏覽器，再註冊這台裝置。",
+      openSettings: "下載瀏覽器",
+      failures: {
+        "download-failed": "下載沒有完成。請確認網路連線與可用的磁碟空間，再試一次。",
+        "verify-failed": "下載的檔案不是 OctopusBeak 預期的版本，已刪除。請稍後再試。",
+        "install-failed": "瀏覽器無法解壓縮。請確認可用的磁碟空間，再試一次。",
+      },
+    },
     unvaluedAccounts: {
       title: "沒有金額的帳戶",
       body: "這些帳戶已匯入，但沒有觀測到餘額或持股價值，總額不含這些帳戶。",
