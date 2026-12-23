@@ -100,18 +100,21 @@ export type CanonicalSourceRouteRegistration = Readonly<{
    */
   revisablePayloadFields?: readonly string[];
   /**
-   * For a route whose rows carry no identity of their own (ADR 0180). A
-   * recaptured row under a key the store does not hold continues the admitted
-   * occurrence it is wholly alike, or else one dated inside the capture's range
-   * that the capture lacks and that is alike in `matchedBy`. It takes over the
-   * occurrence's key and the `keyFields` that repeat it. Every other field is
-   * still compared. `datePath` leads to the row's local date in the payload. A
-   * route that sends balance observations must not declare it.
+   * For a route whose rows carry no identity of their own (ADR 0180, ADR 0181).
+   * A recaptured row under a key the store does not hold continues the admitted
+   * occurrence it is alike but for the revisable fields, or else one it is alike
+   * in `matchedBy`. It takes over the occurrence's key and the `keyFields` that
+   * repeat it. Every other field is still compared. A route that sends balance observations must
+   * not declare it.
    */
   contentContinuity?: Readonly<{
     matchedBy: readonly string[];
     keyFields: readonly string[];
-    datePath: readonly string[];
+    /**
+     * The path to the row's local date, when `matchedBy` does not hold it. Only
+     * an occurrence dated inside the capture's range is then matched.
+     */
+    datePath?: readonly string[];
   }>;
   /**
    * Persisted identity epoch keys this route's captures replace (ADR 0062).
@@ -384,6 +387,12 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     contractVersions: ["v1"],
     completenessRuleVersions: ["cathay/domestic-deposit/v1"],
     ruleCombinations: [sameRuleTuple("v1", "cathay/domestic-deposit/v1")],
+    // `accountDate` is the accounting date as stored before ADR 0126.
+    revisablePayloadFields: ["description", "accountingDate", "accountDate"],
+    contentContinuity: {
+      matchedBy: ["txnDateTime", "amount", "amountDirection", "balance"],
+      keyFields: ["sequenceNumber"],
+    },
   },
   {
     routeKey: "cathay/foreign-currency/deposit/v1",

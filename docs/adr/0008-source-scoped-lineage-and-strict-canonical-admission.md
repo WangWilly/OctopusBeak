@@ -4,6 +4,8 @@ Accepted amendment: [ADR 0024](./0024-purchase-basis-spending-and-report-dedupli
 
 Accepted amendment: [ADR 0055](./0055-revisable-payload-fields-continue-admitted-occurrences.md) lets a registered route continue an admitted occurrence when a recapture differs only in declared revisable payload fields, making the summary-free group collision key that route's stable claim identity.
 
+Accepted amendment: [ADR 0181](./0181-cathay-domestic-rows-are-identified-by-their-content-and-surplus-copies-are-withdrawn.md) lets a registered route without row identities withdraw a source assertion that only repeats another transaction of the account, proven by what its captures listed together.
+
 Accepted amendment: [ADR 0144](./0144-a-store-removes-derived-kinds-a-refresh-wrote-again-unchanged.md) adds a one-time hard delete of derived Kind assertions a refresh wrote again unchanged, keeping the first of each run so the Kind at every commit stays the same.
 
 Accepted amendment: [ADR 0154](./0154-compaction-removes-the-copies-and-repeats-an-unchanged-re-sync-no-longer-writes.md) adds a third hard delete, an owner-started compaction of the record copies, domain rows and count rows an unchanged re-sync no longer writes, verified against the readers' answers at every knowledge point.

@@ -4,6 +4,8 @@ Status: accepted
 
 Refines [ADR 0121](0121-deposit-sources-stage-through-one-step-that-runs-their-admission.md) and [ADR 0125](0125-a-deposit-commits-its-own-source-evidence.md). Supersedes the Cathay grouping that [ADR 0054](0054-domestic-deposit-admission.md) gave as its reason to keep the mixed commit.
 
+Refined by [ADR 0181](0181-cathay-domestic-rows-are-identified-by-their-content-and-surplus-copies-are-withdrawn.md): the domestic occurrence key and payload no longer hold `sequenceNumber`, and a changed description revises the transaction.
+
 ## Context
 
 ADR 0121 moved seven deposit sources onto `src/workflows/canonical-deposit-staging.ts`. Cathay was the last deposit source outside the step. It still wrote its own staging tail:
