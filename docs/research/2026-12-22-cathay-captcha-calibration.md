@@ -45,7 +45,7 @@ This replay uses the images that chose the threshold, so it shows that the parts
 
 One live sync ran on 2026-12-23 at 08:11, after Cathay's overnight maintenance. The solver answered the first image, and `/MyBank/Home/ChkImgCode` replied `True`. The page then posted the sign-in to `/MyBank/Quicklinks/Home/NormalSignin`, and Cloudflare answered HTTP 403 with the page 「存取已被封鎖 | Access Blocked」. The bank therefore never judged the sign-in details.
 
-The page lists three possible reasons and does not say which one applied: too many attempts in a short time, automated or unusual traffic, or a network location that is not permitted. The login page served that morning carries Cloudflare's JavaScript detection script. The page saved before the maintenance does not. The workflow reports this page as `source-access-challenged` and does not try again.
+The page lists three possible reasons and does not say which one applied: too many attempts in a short time, automated or unusual traffic, or a network location that is not permitted. The login page served that morning carries Cloudflare's JavaScript detection script. The page saved before the maintenance does not. An ordinary browser on the same network signed in later that morning, so the network location is not the reason. The workflow reports this page as `source-access-challenged` and does not try again.
 
 ## Limits
 
