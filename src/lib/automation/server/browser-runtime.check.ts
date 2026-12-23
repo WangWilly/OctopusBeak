@@ -32,7 +32,9 @@ test("default and source profiles share a version-derived normal Chrome User-Age
   assert.match(defaultProfile.userAgent, /Chrome\/151\.0\.7922\.34/u);
   assert.doesNotMatch(defaultProfile.userAgent, /HeadlessChrome|Chrome\/143\./u);
   assert.deepEqual(defaultProfile.args, []);
+  assert.equal(defaultProfile.headless, true);
   assert.deepEqual(ctbcProfile.args, ["--disable-blink-features=AutomationControlled"]);
+  assert.equal(ctbcProfile.headless, true);
   assert.deepEqual(ctbcProfile.cookieReset, { domain: "ctbcbank.com", retainedNames: [] });
 });
 
@@ -45,7 +47,8 @@ test("Cathay login carries the verified automation-flag compatibility setting", 
   const cathayProfile = await runtime.resolve("cathay-login");
 
   assert.deepEqual(cathayProfile.args, ["--disable-blink-features=AutomationControlled"]);
-  assert.equal(cathayProfile.identity.profileRevision, 3);
+  assert.equal(cathayProfile.headless, false);
+  assert.equal(cathayProfile.identity.profileRevision, 4);
   assert.deepEqual(cathayProfile.cookieReset, {
     domain: "cathaybk.com.tw",
     retainedNames: ["CUB.eBank.DeviceId"],

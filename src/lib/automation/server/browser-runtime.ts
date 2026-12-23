@@ -24,6 +24,8 @@ export type BrowserRuntimeConfiguration = Readonly<{
   identity: BrowserRuntimeIdentity;
   userAgent: string;
   args: readonly string[];
+  /** Launch the browser headed (a visible window) instead of headless. */
+  headless: boolean;
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -57,6 +59,7 @@ export class BrowserRuntimeConfigurationError extends Error {
 type ProfileSettings = Readonly<{
   revision: number;
   compatibilityArgs: readonly string[];
+  headless: boolean;
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -64,21 +67,25 @@ const profileSettings: Readonly<Record<BrowserRuntimeProfileId, ProfileSettings>
   default: {
     revision: 1,
     compatibilityArgs: [],
+    headless: true,
     cookieReset: null,
   },
   "ctbc-login": {
     revision: 1,
     compatibilityArgs: ["--disable-blink-features=AutomationControlled"],
+    headless: true,
     cookieReset: { domain: "ctbcbank.com", retainedNames: [] },
   },
   "cathay-login": {
-    revision: 3,
+    revision: 4,
     compatibilityArgs: ["--disable-blink-features=AutomationControlled"],
+    headless: false,
     cookieReset: { domain: "cathaybk.com.tw", retainedNames: [CATHAY_TRUSTED_DEVICE_COOKIE] },
   },
   "esun-login": {
     revision: 1,
     compatibilityArgs: [],
+    headless: true,
     cookieReset: { domain: "esunbank.com.tw", retainedNames: [] },
   },
 };
@@ -161,6 +168,7 @@ export function createBrowserRuntime(dependencies: BrowserRuntimeDependencies = 
         },
         userAgent: `Mozilla/5.0 (${platformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromiumVersion} Safari/537.36`,
         args: [...settings.compatibilityArgs],
+        headless: settings.headless,
         cookieReset: settings.cookieReset,
       };
     },

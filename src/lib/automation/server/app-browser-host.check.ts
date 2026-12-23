@@ -115,6 +115,35 @@ test("CTBC headless profile adds only the verified browser compatibility flag", 
   }
 });
 
+test("Cathay headful profile launches the App browser with headless false", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cathay-headful-"));
+  const observed: Array<{ headless: boolean; args: string[] }> = [];
+  const runtime = createBrowserRuntime({
+    getChromiumVersion: async () => "151.0.7922.34",
+    platform: "darwin",
+  });
+  try {
+    await withAppWorkflowHostPage({
+      taskId: "cathay-headful",
+      taskRunId: "cathay-headful-run",
+      signal: new AbortController().signal,
+      userDataDirectory: root,
+      credentialCodec: null,
+      browserRuntime: runtime,
+      browserProfile: "cathay-login",
+      launchPersistentContext: async (_directory, options) => {
+        observed.push({ headless: options.headless, args: [...options.args] });
+        return { pages: () => [{}], close: async () => {} } as never;
+      },
+    }, async () => undefined);
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].headless, false, "Cathay's profile opens a visible browser window");
+    assert.ok(observed[0].args.includes("--disable-blink-features=AutomationControlled"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("App runtime identity is available before browser launch fails", async () => {
   const root = await mkdtemp(join(tmpdir(), "app-browser-runtime-launch-fail-"));
   const identities: unknown[] = [];
