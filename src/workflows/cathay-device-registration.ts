@@ -5,6 +5,7 @@ import { withAbort } from "./abort.ts";
 import {
   answerCathayTrustDevicePrompt,
   CATHAY_OTP_CHALLENGE,
+  cathayAccessBlocked,
   cathayCaptchaOnForm,
   cathayTrustDevicePrompt,
   clickFirstVisible,
@@ -147,8 +148,10 @@ async function signInOutcome(page: Page, ports: CathayDeviceRegistrationPorts): 
       ["signed-in", () => isCathaySignedIn(page)],
       ["challenge", () => visible(page.locator(CATHAY_OTP_CHALLENGE))],
       ["challenge", () => visible(page.locator("a").filter({ hasText: "Email驗證" }))],
+      ["blocked", () => cathayAccessBlocked(page)],
       ["captcha-rejected", () => visible(page.getByText(CATHAY_CAPTCHA_REJECTION_TEXT, { exact: true }))],
     ] as const);
+    if (outcome === "blocked") return null;
     if (outcome !== "captcha-rejected") return outcome;
   }
   return null;

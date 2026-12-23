@@ -11,6 +11,7 @@ import {
   CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
 } from "../lib/automation/cathay-captcha.ts";
 import type { VerificationStage } from "../lib/automation/verification-stage.ts";
+import { SourceAccessChallengeError } from "../lib/automation/source-access.ts";
 import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import { navigateToCathayLoginForm } from "./cathay-login.ts";
 import { CATHAY_CREDENTIAL_FIELDS, CATHAY_SOURCE } from "../lib/automation/server/sources/cathay.ts";
@@ -728,9 +729,15 @@ async function skipCathayTrustDevicePrompt(scope: FrameScope): Promise<boolean> 
 
 export const CATHAY_OTP_CHALLENGE = "#OtpMailPassword, #js-otp-send, #js-otp-email-send, .js-otp-view";
 
-/** Signed in, or the one-time-code wall that only device registration passes. */
+/** The 403 page Cathay's firewall answers a sign-in with, in place of the bank's own page. */
+export async function cathayAccessBlocked(page: Page): Promise<boolean> {
+  return (await page.title().catch(() => "")).startsWith("存取已被封鎖");
+}
+
+/** Signed in, or a page that ends the sign-in: the firewall's, or the one-time-code wall that only device registration passes. */
 async function cathaySignedIn(scope: FrameScope, progress: Progress): Promise<boolean> {
   if (await scope.race(isCathaySignedIn(scope.page))) return true;
+  if (await scope.race(cathayAccessBlocked(scope.page))) throw new SourceAccessChallengeError();
   const challenge = scope.page
     .locator(CATHAY_OTP_CHALLENGE)
     .or(scope.page.locator("a").filter({ hasText: "Email驗證" }))

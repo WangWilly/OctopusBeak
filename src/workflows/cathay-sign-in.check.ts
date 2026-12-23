@@ -59,7 +59,8 @@ type Fixture = Readonly<{
  * checks the CAPTCHA in the page first, as the live form does: a missing or
  * wrong answer clears every field, shows a message and submits nothing. A
  * right one runs `script`: `home()` opens the signed-in page, `otp()` shows
- * the one-time-code wall. With `captcha: "off"` the form has no CAPTCHA. A `duplicate` session opens the 貼心提醒 modal after the
+ * the one-time-code wall, `blocked()` opens the 403 page the bank's firewall
+ * answers a sign-in with. With `captcha: "off"` the form has no CAPTCHA. A `duplicate` session opens the 貼心提醒 modal after the
  * password is typed; its 登出 closes it and clears the form. Counts live in
  * sessionStorage so they survive the navigation to the signed-in page.
  */
@@ -112,6 +113,7 @@ async function withCathay(
                 document.querySelectorAll("input").forEach((input) => { input.value = ""; });
               }
               function home() { location.href = "/OnlineBanking/Home"; }
+              function blocked() { location.href = "/MyBank/Quicklinks/Home/NormalSignin"; }
               function otp() { document.getElementById("otp").hidden = false; }
               function refuse(message) {
                 count("refusals");
@@ -130,6 +132,12 @@ async function withCathay(
                 ${script}
               }
             </script>`,
+        });
+      } else if (pathname === "/MyBank/Quicklinks/Home/NormalSignin") {
+        void route.fulfill({
+          status: 403,
+          contentType: "text/html; charset=utf-8",
+          body: "<title>存取已被封鎖 | Access Blocked - 國泰世華銀行</title><h1>存取已被封鎖<br>Access Blocked</h1>",
         });
       } else if (pathname === "/OnlineBanking/Home") {
         void route.fulfill({
@@ -254,6 +262,14 @@ test("a CAPTCHA answer Cathay refuses is a provider rejection and submits no sig
     assert.equal(run.classify(error), "captcha-provider-rejected");
     assert.equal(await stored(page, "refusals"), "1");
     assert.equal(await stored(page, "logins"), null);
+  }));
+
+test("a sign-in Cathay's firewall blocks ends at once as source-access-challenged", () =>
+  withCathay("blocked()", async (page) => {
+    const run = recordedRun(page, solve);
+    const error = await failure(signInCathay(run, page));
+    assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, FAILED]);
+    assert.equal(run.classify(error), "source-access-challenged");
   }));
 
 test("Cathay submits a form that has no CAPTCHA without asking for one", () =>
