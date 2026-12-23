@@ -1,27 +1,28 @@
-# Cathay login runs its browser headed
+# Cathay login runs full Chromium in new headless mode
 
-Status: accepted; live Cathay sign-in pending confirmation.
+Status: accepted; live Cathay sign-in confirmed on 2026-12-23.
 
 ## Context
 
-The minimal change in [ADR 0177](0177-cathay-login-hides-the-automation-controlled-marker.md) — replacing the empty `cathay-login` profile with the same `--disable-blink-features=AutomationControlled` compatibility argument CTBC already uses — did not get Cathay past its Cloudflare challenge. A third live sync on 2026-12-23 (~11:00) still ended `source-access-challenged`; this time the login form itself was refused (HTTP 403) before a CAPTCHA ever appeared.
+Cathay United Bank fronts its sign-in with a Cloudflare challenge. The App's workflow browser runs headless, and `chromium.launchPersistentContext({ headless: true })` resolves to the small **headless shell** build ([ADR 0033](0033-browser-runtime-profiles.md)). Live syncs showed the shell getting HTTP 403 `source-access-challenged` (2026-12-23 08:11, 09:25, 11:00, and 12:17), while a headed launch signed in (11:24 and 11:59). A first fix made Cathay headed — a visible window — and that signed in, but opens a window during each run.
 
-The App's workflow browser runs headless ([ADR 0033](0033-browser-runtime-profiles.md)). Headless Chromium is the remaining obvious automation signal after the marker flag, and it is now the likeliest reason Cathay refuses the run while an ordinary browser on the same network signs in. The owner asked to step the browser toward a normal, visible session rather than disable the source.
-
-The development machine has full Playwright Chromium installed beside the headless shell. The packaged App intentionally ships only the Chromium headless shell; a headed browser needs full Chromium.
+A read-only fingerprint comparison isolated the difference. The default headless launch reports `navigator.plugins.length === 0` and `window.chrome` absent, while the full Chromium build launched in its **new headless** mode reports `navigator.plugins.length === 5`, matching a headed Chrome. Playwright reaches new headless on full Chromium via `channel: "chromium"`, not through the shell.
 
 ## Decision
 
-- The `cathay-login` profile launches its browser **headed** — a visible window — while every other profile stays headless. The profile revision moves to 4.
-- No fingerprint spoofing script is added yet. The only changes are: the existing automation-marker flag, and headed launch. If a headed live run still fails, further spoofing is considered only with that live evidence, one signal at a time.
-- Development live testing uses the installed full Chromium. Packaging is unchanged for now: the release still ships only the headless shell. Shipping or installing full Chromium for a released headful Cathay browser is a separate decision left until a headed run passes.
+- The `cathay-login` profile launches **full Chromium in new headless mode** (`channel: "chromium"`, `headless: true`), plus the `--disable-blink-features=AutomationControlled` compatibility argument and the normal Chrome User-Agent. There is no visible window. The profile revision moves to 5.
+- Other profiles stay on the default headless shell.
+- A headed launch for Cathay was tried and is removed in favour of new headless once the new-headless live sign-in passed.
+
+The live Cathay sync on 2026-12-23 13:40 authenticated (`authentication-completed`), collected and admitted statement records, and then stopped on the unrelated [current-balance validation](0177.md) issue — confirming new headless passes the Cloudflare challenge without a window.
 
 ## Consequences
 
-- Each Cathay sync and device registration opens a visible Chromium window, including the daily scheduled collection.
-- A passed headed run still needs the full-Chromium packaging question answered before it can ship that way.
+- No visible window is opened for a Cathay run; the browser stays headless.
+- New headless requires the **full Chromium** build, which the development machine has but the packaged App does not ship (it ships only the headless shell). Shipping or installing full Chromium for release is a follow-up packaging decision.
 
 ## Considered options
 
-- **Keep headless and mask more fingerprints speculatively.** Rejected as the first escalation: headed launch is a single, explainable step that removes most headless tells at once, and further spoofing should follow live evidence.
-- **Stop Cathay automation.** On hold; the owner wants the browser to pass.
+- **Headed, visible window.** Works, but pops a window during sync; replaced once new headless passed.
+- **Headless shell plus fingerprint patching.** Rejected as the fix: the shell is the detectable build; new headless already carries the headed-like fingerprint without any injected patch.
+- **Stop Cathay automation.** Not chosen; the owner wants the App to sync.
