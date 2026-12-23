@@ -4,6 +4,14 @@ import { z } from "zod";
 import {
   StatementComponentAbsentError,
 } from "../lib/automation/product-collection.ts";
+import {
+  CATHAY_CAPTCHA_IMAGE_SELECTOR,
+  CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+  CATHAY_CAPTCHA_INPUT_SELECTOR,
+  CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+} from "../lib/automation/cathay-captcha.ts";
+import type { VerificationStage } from "../lib/automation/verification-stage.ts";
+import { SourceAccessChallengeError } from "../lib/automation/source-access.ts";
 import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import { navigateToCathayLoginForm } from "./cathay-login.ts";
 import { CATHAY_CREDENTIAL_FIELDS, CATHAY_SOURCE } from "../lib/automation/server/sources/cathay.ts";
@@ -647,9 +655,11 @@ async function fillCathayLoginForm(
   await dismissStartupAnnouncements(scope, 15_000);
   await progress?.("authentication-login-announcements-dismissed");
   await fill("#CustID", credentials.cathay_user_id);
+  await progress?.("authentication-login-id-entered");
   await fill("#UserIdKeyin", credentials.cathay_account);
+  await progress?.("authentication-login-account-entered");
   await fill("#PasswordKeyin", credentials.cathay_password);
-  await progress?.("authentication-login-fields-entered");
+  await progress?.("authentication-login-password-entered");
   await dismissStartupAnnouncements(scope, 5_000);
 }
 
@@ -719,11 +729,34 @@ async function skipCathayTrustDevicePrompt(scope: FrameScope): Promise<boolean> 
   return true;
 }
 
+/** After sign-in Cathay may suggest changing a password older than half a year. Skipping keeps the password as it is. */
+export async function skipCathayPasswordReminder(scope: FrameScope): Promise<boolean> {
+  const { page } = scope;
+  const reminder = page.getByText(/網銀密碼已超過.{1,6}未更新/u).filter({ visible: true }).first();
+  if (!(await scope.race(reminder.isVisible().catch(() => false)))) return false;
+  const later = page.getByText("暫不變更", { exact: true }).filter({ visible: true }).first();
+  await scope.withSignal((signal) => later.click({ timeout: 10_000, signal }));
+  try {
+    await scope.withSignal((signal) => reminder.waitFor({ state: "hidden", timeout: 15_000, signal }));
+  } catch (error) {
+    if (scope.signal.aborted) throw error;
+    // Best-effort: the signed-in probe confirms the page moved on, so a
+    // reminder that lingers must not fail the sign-in as a timeout.
+  }
+  return true;
+}
+
 export const CATHAY_OTP_CHALLENGE = "#OtpMailPassword, #js-otp-send, #js-otp-email-send, .js-otp-view";
 
-/** Signed in, or the one-time-code wall that only device registration passes. */
+/** The 403 page Cathay's firewall answers a sign-in with, in place of the bank's own page. */
+export async function cathayAccessBlocked(page: Page): Promise<boolean> {
+  return (await page.title().catch(() => "")).startsWith("存取已被封鎖");
+}
+
+/** Signed in, or a page that ends the sign-in: the firewall's, or the one-time-code wall that only device registration passes. */
 async function cathaySignedIn(scope: FrameScope, progress: Progress): Promise<boolean> {
   if (await scope.race(isCathaySignedIn(scope.page))) return true;
+  if (await scope.race(cathayAccessBlocked(scope.page))) throw new SourceAccessChallengeError();
   const challenge = scope.page
     .locator(CATHAY_OTP_CHALLENGE)
     .or(scope.page.locator("a").filter({ hasText: "Email驗證" }))
@@ -731,6 +764,51 @@ async function cathaySignedIn(scope: FrameScope, progress: Progress): Promise<bo
   if (!(await scope.race(challenge.isVisible().catch(() => false)))) return false;
   await progress("device-registration-required");
   throw new FailureCodeError("device-registration-required");
+}
+
+function cathayCaptchaStage(page: Page): VerificationStage {
+  return {
+    stageId: "cathay-login-captcha",
+    title: "Enter the Cathay CAPTCHA",
+    targets: [
+      {
+        id: "captcha-input",
+        label: "CAPTCHA input",
+        semanticId: CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
+        modes: ["click", "type"],
+        locator: page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR),
+      },
+    ],
+    contextRegions: [
+      {
+        id: "captcha-challenge",
+        label: "CAPTCHA challenge and instructions",
+        semanticId: "cathay.login.captcha-challenge",
+      },
+    ],
+    challengeKind: "text-captcha",
+    charset: "digits",
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    solverConfidenceThreshold: 0.8,
+    expectedAnswerLength: 5,
+    challengeImageRegion: {
+      id: "captcha-image",
+      label: "CAPTCHA image",
+      semanticId: CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
+      locator: page.locator(CATHAY_CAPTCHA_IMAGE_SELECTOR),
+    },
+    completion: { mode: "inline", targetIds: ["captcha-input"] },
+    focus: {
+      targetId: "captcha-input",
+      contextRegionIds: ["captcha-challenge"],
+      initialZoom: 1.15,
+    },
+  };
+}
+
+/** Cathay turns the CAPTCHA on and off on its server, so a form without the field needs no answer. */
+export async function cathayCaptchaOnForm(page: Page): Promise<VerificationStage | null> {
+  return await page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR).isVisible() ? cathayCaptchaStage(page) : null;
 }
 
 /** Reports each form step as an authentication advance; nothing is reported once the attempt ends. */
@@ -754,8 +832,12 @@ export function cathaySignInPlan(credentials: CathayCredentials, event: Workflow
       }
       await fillCathayLoginForm(scope, credentials, progress(scope));
     },
+    captcha: {
+      stage: cathayCaptchaOnForm,
+      answer: (page) => page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR),
+    },
     submit: (scope) => clickCathayLogin(scope, progress(scope)),
-    prompts: skipCathayTrustDevicePrompt,
+    prompts: async (scope) => await skipCathayPasswordReminder(scope) || await skipCathayTrustDevicePrompt(scope),
     dialogs: "accept-for-page",
     session: { none: "GetJWT customer check runs in collection" },
     timeoutMs: 120_000,

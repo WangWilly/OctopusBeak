@@ -20,6 +20,7 @@ import {
 } from "./verification-page-check-support.ts";
 import { SINOPAC_CAPTCHA_IMAGE_SEMANTIC_ID, SINOPAC_CAPTCHA_INPUT_SEMANTIC_ID } from "../sinopac-captcha.ts";
 import { POST_CAPTCHA_IMAGE_SEMANTIC_ID, POST_CAPTCHA_INPUT_SEMANTIC_ID, POST_CAPTCHA_STAGE_ID } from "../post-captcha.ts";
+import { CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID, CATHAY_CAPTCHA_INPUT_SEMANTIC_ID } from "../cathay-captcha.ts";
 import { HNCB_CAPTCHA_IMAGE_SEMANTIC_ID, HNCB_CAPTCHA_INPUT_SEMANTIC_ID } from "../hncb-captcha.ts";
 import {
   FUBON_CAPTCHA_IMAGE_SEMANTIC_ID,
@@ -138,6 +139,9 @@ async function solveAndSubmit(
     /** Observes each page lookup the route makes. */
     onPageLookup?: () => void;
     onResume?: () => void;
+    beforeSubmit?: () => Promise<void>;
+    /** The solver's confidence in its answer to the nth challenge; 0.99 for each by default. */
+    confidenceAt?: (challenge: number) => number;
   }> = {},
 ) {
   let submitted: URLSearchParams | undefined;
@@ -145,9 +149,9 @@ async function solveAndSubmit(
     submitted = new URLSearchParams(route.request().postData() ?? "");
     await route.fulfill({ contentType: "text/html", body: "<p>submitted</p>" });
   });
-  const solver = scriptedSolver(() => {
+  const solver = scriptedSolver((_input, challenge) => {
     options.onSolve?.();
-    return { answer, confidence: 0.99 };
+    return { answer, confidence: options.confidenceAt?.(challenge) ?? 0.99 };
   });
   const failures: string[] = [];
   const outcome: VerificationRoutingOutcome = await routeVerificationActor({
@@ -163,6 +167,7 @@ async function solveAndSubmit(
       solver,
       resume: async () => {
         options.onResume?.();
+        await options.beforeSubmit?.();
         const scope = submitFrame ? page.frame({ name: submitFrame })! : page;
         await Promise.all([page.waitForResponse(`${PROVIDER_ORIGIN}/submit`), scope.click("#submit")]);
       },
@@ -391,6 +396,72 @@ test("HNCB refuses a CAPTCHA of any other natural size without a screenshot fall
     assert.equal(result.submitted, undefined);
   }));
 
+const CATHAY_IMAGE_RECT = { x: 200, y: 20, width: 80, height: 32 };
+
+const cathayPage = (naturalWidth = 70) => loginForm(`
+  <img id="ChkCodeImg" src="${pngDataUrl(naturalWidth, 22)}" style="${at(CATHAY_IMAGE_RECT)}">
+  <input id="ImageCheckCode" name="ImageCheckCode" maxlength="5" style="${at(inputRect)}">`);
+
+const cathayContract = () =>
+  captchaContract(CATHAY_CAPTCHA_INPUT_SEMANTIC_ID, CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID, CATHAY_IMAGE_RECT, {
+    stageId: "cathay-login-captcha",
+    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
+    expectedAnswerLength: 5,
+  });
+
+test("Cathay captures its CAPTCHA at the 70 by 22 natural size, not its CSS box, and submits the answer", () =>
+  withProviderPage(cathayPage(), [], async ({ page }) => {
+    const result = await solveAndSubmit(page, cathayContract(), "13579");
+    assert.deepEqual(result.outcome, { kind: "resumed" });
+    assert.deepEqual(pngSize(result.solver.inputs[0]!.image!), { width: 70, height: 22 }, "never the 80x32 CSS box");
+    assert.equal(result.submitted?.get("ImageCheckCode"), "13579");
+  }));
+
+test("Cathay refuses a CAPTCHA of any other natural size without a screenshot fallback", () =>
+  withProviderPage(cathayPage(80), [], async ({ page }) => {
+    const result = await solveAndSubmit(page, cathayContract(), "13579");
+    assert.deepEqual(result.outcome, { kind: "failed" });
+    assert.deepEqual(result.failures, ["Verification challenge image capture failed."]);
+    assert.equal(result.solver.inputs.length, 0);
+    assert.equal(result.submitted, undefined);
+  }));
+
+const cathayRefreshingPage = (overlay = "") => loginForm(`
+    <input name="CustID" value="synthetic-user">
+    <img id="ChkCodeImg" src="${pngDataUrl(70, 22, 0)}" style="${at(CATHAY_IMAGE_RECT)}" onclick="RefreshImgChkCode();return false;">
+    <input id="ImageCheckCode" name="ImageCheckCode" maxlength="5" style="${at(inputRect)}">
+    <script>
+      const images = ${JSON.stringify([60, 120, 180, 240].map((red) => pngDataUrl(70, 22, red)))};
+      function RefreshImgChkCode() {
+        document.getElementById("ImageCheckCode").value = "";
+        document.getElementById("ChkCodeImg").src = images.shift();
+      }
+    </script>${overlay}`);
+
+test("Cathay refreshes an unread CAPTCHA in the page, keeps the sign-in details, and submits once", () =>
+  withProviderPage(cathayRefreshingPage(), [], async ({ page, requests }) => {
+    const result = await solveAndSubmit(page, cathayContract(), "13579", undefined, {
+      confidenceAt: (challenge) => challenge < 3 ? 0.4 : 0.99,
+    });
+    assert.deepEqual(result.outcome, { kind: "resumed" });
+    assert.equal(new Set(result.solver.inputs.map(({ image }) => image!.toString("base64"))).size, 3, "each solve reads a new image");
+    assert.equal(result.submitted?.get("CustID"), "synthetic-user");
+    assert.equal(result.submitted?.get("ImageCheckCode"), "13579");
+    assert.equal(requests.filter((path) => path === "/submit").length, 1);
+  }));
+
+test("an announcement over Cathay's form stops neither the CAPTCHA refresh nor the answer", () =>
+  withProviderPage(cathayRefreshingPage(`<div id="notice" style="position:fixed;inset:0;background:white">系統維護公告</div>`), [], async ({ page }) => {
+    page.setDefaultTimeout(1_000);
+    const result = await solveAndSubmit(page, cathayContract(), "13579", undefined, {
+      confidenceAt: (challenge) => challenge < 2 ? 0.4 : 0.99,
+      beforeSubmit: () => page.locator("#notice").evaluate((notice) => notice.remove()),
+    });
+    assert.deepEqual(result.outcome, { kind: "resumed" });
+    assert.equal(result.solver.inputs.length, 2);
+    assert.equal(result.submitted?.get("ImageCheckCode"), "13579");
+  }));
+
 const POST_IMAGE_RECT = { x: 200, y: 20, width: 200, height: 45 };
 
 /** Like iPost's Angular page, the image is on screen before the page assigns its source. */
@@ -485,11 +556,12 @@ test("only adapters with calibrated source capture own challenge images", () => 
   assert.equal(host.handlesChallengeImage(fubonContract()), true);
   assert.equal(host.handlesChallengeImage(hncbContract()), true);
   assert.equal(host.handlesChallengeImage(postCaptchaContract()), true);
+  assert.equal(host.handlesChallengeImage(cathayContract()), true);
   assert.equal(host.handlesChallengeImage(contract(YUANTA_BANK_CAPTCHA_INPUT_SEMANTIC_ID)), false);
   assert.equal(host.handlesChallengeImage(contract("cathay.login.email-otp-input")), false);
 });
 
-test("no provider declares an in-page CAPTCHA refresh control yet", async () => {
+test("only Cathay declares an in-page CAPTCHA refresh control", async () => {
   const providerContracts = {
     fubon: fubonContract(),
     sinopac: sinopacContract(),
@@ -498,6 +570,7 @@ test("no provider declares an in-page CAPTCHA refresh control yet", async () => 
     post: postCaptchaContract(),
   };
   const host = createProviderVerificationHost({ pageForRun: () => null });
+  assert.equal(host.refreshesChallengeImage(cathayContract()), true);
   for (const [provider, verification] of Object.entries(providerContracts)) {
     assert.equal(
       host.refreshesChallengeImage(verification),

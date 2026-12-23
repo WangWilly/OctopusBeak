@@ -49,7 +49,8 @@ export type FormPlan = Readonly<{
   /** Navigates when needed. Runs again after a before-submit takeover. */
   fill: Act;
   captcha?: Readonly<{
-    stage(page: Page): VerificationStage | Promise<VerificationStage>;
+    /** Null when the form asks for no CAPTCHA this time; the step then submits it as it is. */
+    stage(page: Page): VerificationStage | null | Promise<VerificationStage | null>;
     answer(page: Page): Locator;
   }>;
   submit: Act;
@@ -229,8 +230,8 @@ class Attempt {
   private async runForm(plan: FormPlan): Promise<void> {
     await this.fillForm(plan);
     const captcha = plan.captcha;
-    if (captcha) {
-      const stage = await this.raced(Promise.resolve().then(() => captcha.stage(this.page)));
+    const stage = captcha ? await this.raced(Promise.resolve().then(() => captcha.stage(this.page))) : null;
+    if (captcha && stage) {
       // Never abandon a pending stage: a dialog verdict aborts the scope, but the port is not raced, so the next raced await throws it.
       await this.context.verification.complete(stage);
       if (!(await this.raced(plan.signedIn(this.scope)))) {

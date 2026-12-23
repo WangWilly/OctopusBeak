@@ -35,6 +35,10 @@ const FAILURE_CODES = new Set<string>([
 ]);
 const SOURCES = new Set(["workflow-worker", "workflow-host", "financial-rpc", "operational-rpc"]);
 const STATEMENT_TYPES = new Set<string>(WORKFLOW_PROGRESS_STATEMENT_TYPE_IDS);
+/** Letters only, so a payload keyed by an account number or an amount cannot pass as a field name. */
+const FIELD_PATH = /^[A-Za-z]+(?:\.[A-Za-z]+)*$/u;
+const MAX_FIELD_PATH_LENGTH = 64;
+const MAX_CONFLICT_FIELDS = 16;
 const MAX_CHAIN = 4;
 const MAX_FRAMES_PER_ERROR = 8;
 const MAX_RECORD_BYTES = 16_384;
@@ -73,6 +77,8 @@ export type WorkflowFailureErrorNode = Readonly<{
   httpStatus?: number;
   /** The provider response check that rejected the source (ADR 0109, ADR 0110). */
   responseCheck?: ProviderResponseCheck;
+  /** The fields in which a ledger record refused as `occurrence-conflict` differs from the admitted one (ADR 0179). */
+  conflictFields?: readonly string[];
   frames: readonly WorkflowFailureStackFrame[];
 }>;
 
@@ -218,12 +224,21 @@ function responseCheckFor(error: Error): ProviderResponseCheck | undefined {
   return isProviderResponseCheck(check) ? check : undefined;
 }
 
+function safeConflictFields(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const fields = value
+    .filter((field): field is string =>
+      typeof field === "string" && field.length <= MAX_FIELD_PATH_LENGTH && FIELD_PATH.test(field))
+    .slice(0, MAX_CONFLICT_FIELDS);
+  return fields.length > 0 ? fields : undefined;
+}
+
 function sqlStateFor(error: Error): string | undefined {
   const code = ownDataValue(error, "code");
   return typeof code === "string" && POSTGRES_SQLSTATES.has(code) ? code : undefined;
 }
 
-/** Capture only fixed error labels, known PostgreSQL states, provider response checks, and repo-local frames. */
+/** Capture only fixed error labels, known PostgreSQL states, provider response checks, conflicting field names, and repo-local frames. */
 export function captureSafeWorkflowFailureError(error: unknown, repoRoot: string): SafeWorkflowFailureError {
   const chain: WorkflowFailureErrorNode[] = [];
   const seen = new Set<object>();
@@ -241,11 +256,13 @@ export function captureSafeWorkflowFailureError(error: unknown, repoRoot: string
       const status = ownDataValue(current, "status");
       const httpStatus = typeof status === "number" && HTTP_FAILURE_STATUSES.has(status) ? status : undefined;
       const responseCheck = responseCheckFor(current);
+      const conflictFields = safeConflictFields(ownDataValue(current, "conflictFields"));
       chain.push({
         type,
         ...(sqlState ? { sqlState } : {}),
         ...(httpStatus ? { httpStatus } : {}),
         ...(responseCheck ? { responseCheck } : {}),
+        ...(conflictFields ? { conflictFields } : {}),
         frames: framesFor(current, repoRoot),
       });
       current = causeOf(current);
@@ -291,11 +308,13 @@ export function sanitizeSafeWorkflowFailureError(
     const httpStatus = typeof item.httpStatus === "number" && HTTP_FAILURE_STATUSES.has(item.httpStatus)
       ? item.httpStatus : undefined;
     const responseCheck = isProviderResponseCheck(item.responseCheck) ? item.responseCheck : undefined;
+    const conflictFields = safeConflictFields(item.conflictFields);
     chain.push({
       type: item.type,
       ...(sqlState ? { sqlState } : {}),
       ...(httpStatus ? { httpStatus } : {}),
       ...(responseCheck ? { responseCheck } : {}),
+      ...(conflictFields ? { conflictFields } : {}),
       frames,
     });
   }

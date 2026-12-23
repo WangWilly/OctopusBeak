@@ -12,6 +12,7 @@ import {
   workflowFailureDiagnosticRepoRoot,
 } from "./workflow-failure-diagnostics.ts";
 import { ProviderResponseCheckError } from "../provider-response-check.ts";
+import { PGliteCanonicalSourceAdmissionError } from "../../../ledger/pglite/source-admission-validation.ts";
 
 const repository = "/Volumes/projects02/libretto-playground";
 
@@ -87,6 +88,20 @@ test("a provider response check survives capture and host validation; an unknown
     sanitizeSafeWorkflowFailureError({ chain: [{ type: "Error", responseCheck: "account-1234", frames: [] }] }, repository).chain[0]?.responseCheck,
     undefined,
   );
+});
+
+test("a ledger conflict keeps the names of the differing fields and drops anything that is not a plain field path", () => {
+  const conflict = new PGliteCanonicalSourceAdmissionError("occurrence-conflict", "memo=private-memo", {
+    conflictFields: ["sourcePayload.memo", "account 1234", "sourceTime.localDate", "12345", "x".repeat(65)],
+  });
+  const captured = captureSafeWorkflowFailureError(conflict, repository);
+  assert.deepEqual(captured.chain[0]?.conflictFields, ["sourcePayload.memo", "sourceTime.localDate"]);
+  assert.deepEqual(sanitizeSafeWorkflowFailureError(captured, repository).chain[0]?.conflictFields, ["sourcePayload.memo", "sourceTime.localDate"]);
+  assert.deepEqual(
+    sanitizeSafeWorkflowFailureError({ chain: [{ type: "Error", conflictFields: "private-memo", frames: [] }] }, repository).chain,
+    [{ type: "Error", frames: [] }],
+  );
+  assert.doesNotMatch(JSON.stringify(captured), /private|1234/u);
 });
 
 test("worker diagnostic parsing copies only bounded safe fields", () => {

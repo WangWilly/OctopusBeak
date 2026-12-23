@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PGliteStore, PGliteTransaction } from "./transaction.ts";
 import { captureSourceRecordIdsSql } from "./capture-manifest.ts";
 import { insertPGliteCanonicalCommit } from "./canonical-commit.ts";
@@ -516,14 +517,18 @@ async function assertOccurrenceContinuity(
     for (const row of prior.rows) {
       const priorJson = comparableOccurrencePayload(row.payload_json, revisableFields);
       const providerMatches = row.provider_key === record.providerKey;
-      if (
-        !providerMatches ||
-        !samePersistedOccurrenceGroup(row, record.occurrenceGroup) ||
-        priorJson !== comparablePayloadJson
-      ) {
+      const groupMatches = samePersistedOccurrenceGroup(row, record.occurrenceGroup);
+      if (!providerMatches || !groupMatches || priorJson !== comparablePayloadJson) {
         throw new PGliteCanonicalSourceAdmissionError(
           "occurrence-conflict",
           "Source occurrence content or group identity overwrite is forbidden.",
+          {
+            conflictFields: [
+              ...(providerMatches ? [] : ["providerKey"]),
+              ...(groupMatches ? [] : ["occurrenceGroup"]),
+              ...differingFields(JSON.parse(priorJson), JSON.parse(comparablePayloadJson)),
+            ],
+          },
         );
       }
     }
@@ -581,6 +586,19 @@ function comparableOccurrencePayload(payloadJson: string, revisableFields: reado
   return canonicalJson(parsed);
 }
 
+/** The dotted paths at which two parsed payloads differ. A list is compared whole, so its path has no index. */
+function differingFields(prior: unknown, current: unknown, path = ""): string[] {
+  if (isPlainObject(prior) && isPlainObject(current)) {
+    return [...new Set([...Object.keys(prior), ...Object.keys(current)])].sort()
+      .flatMap((key) => differingFields(prior[key], current[key], path ? `${path}.${key}` : key));
+  }
+  return isDeepStrictEqual(prior, current) ? [] : [path];
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * A recapture that differs from an admitted occurrence only in the route's
  * revisable payload fields derives a new occurrence key, while its collision
@@ -623,6 +641,95 @@ async function continueRevisedOccurrences(
       occurrenceGroup: { ...record.occurrenceGroup, fingerprint: priorFingerprint },
     };
   }
+  return withContinuedOccurrences(request, records, continued);
+}
+
+/**
+ * Recognize each row of a route without row identities by its content, so it
+ * continues the occurrence it was admitted under (ADR 0180). A row wholly alike
+ * is paired first. A complete range must still hold every admitted row dated
+ * inside it, so one it lacks was rewritten by the provider. A new row alike in
+ * the matched fields continues that one, and the occurrence guard then refuses
+ * and names the change instead of a second transaction being added.
+ */
+async function continueOccurrencesByContent(
+  transaction: PGliteTransaction,
+  request: PGliteCanonicalFinancialCommitRequest,
+): Promise<PGliteCanonicalFinancialCommitRequest> {
+  const continuity = canonicalSourceRouteRegistration(request.capture.routeKey)?.contentContinuity;
+  if (!continuity) return request;
+  const sourceSubjectId = await findPGliteSourceSubjectId(transaction, request.capture);
+  if (!sourceSubjectId) return request;
+  const { rows: admitted } = await txQuery<{
+    occurrence_key: string;
+    collision_key: string;
+    provider_key: string;
+    sequence_lexeme: string;
+    content_hash: string;
+    payload_json: string;
+  }>(
+    transaction,
+    `SELECT DISTINCT ON (occurrence_key)
+            occurrence_key, collision_key, provider_key, sequence_lexeme, content_hash, payload_json
+       FROM source_records
+      WHERE source_subject_id = ? AND record_kind = ?
+      ORDER BY occurrence_key`,
+    [sourceSubjectId, request.capture.recordKind],
+  );
+  const admittedKeys = new Set(admitted.map((row) => row.occurrence_key));
+  const capturedKeys = new Set(request.capture.records.map((record) => record.occurrenceKey));
+  const { startDate, endDate } = request.capture.scope;
+  const unclaimed = new Set(admitted.filter((row) => {
+    if (capturedKeys.has(row.occurrence_key)) return false;
+    const date = continuity.datePath.reduce<unknown>(
+      (value, key) => isPlainObject(value) ? value[key] : undefined,
+      JSON.parse(row.payload_json),
+    );
+    return typeof date === "string" && startDate <= date && date <= endDate;
+  }));
+  const records = [...request.capture.records];
+  const continued = new Map<string, string>();
+  const wholeRow = (payloadJson: string) => comparableOccurrencePayload(payloadJson, continuity.keyFields);
+  const matchedFields = (payloadJson: string) => {
+    const payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    return canonicalJson(Object.fromEntries(continuity.matchedBy.map((field) => [field, payload[field]])));
+  };
+  for (const likeness of [wholeRow, matchedFields]) {
+    const candidates = Map.groupBy(unclaimed, (row) => likeness(row.payload_json));
+    for (const [index, record] of records.entries()) {
+      if (admittedKeys.has(record.occurrenceKey)) continue;
+      const payloadJson = canonicalSourceRecordJson(record);
+      const prior = candidates.get(likeness(payloadJson))?.shift();
+      if (!prior) continue;
+      unclaimed.delete(prior);
+      continued.set(record.occurrenceKey, prior.occurrence_key);
+      const priorPayload = JSON.parse(prior.payload_json) as Record<string, unknown>;
+      const compact = {
+        ...JSON.parse(payloadJson) as Record<string, unknown>,
+        ...Object.fromEntries(continuity.keyFields.map((field) => [field, priorPayload[field]])),
+      };
+      records[index] = {
+        ...record,
+        occurrenceKey: prior.occurrence_key,
+        collisionKey: prior.collision_key,
+        providerKey: prior.provider_key,
+        sequenceLexeme: prior.sequence_lexeme,
+        // A row wholly alike is the stored record, so its hash is too.
+        contentHash: likeness === wholeRow ? prior.content_hash : record.contentHash,
+        compact,
+        compactJson: JSON.stringify(compact),
+      };
+    }
+  }
+  return withContinuedOccurrences(request, records, continued);
+}
+
+/** The request with its records replaced, and the facts and supersessions that name a continued record re-keyed. */
+function withContinuedOccurrences(
+  request: PGliteCanonicalFinancialCommitRequest,
+  records: PGliteCanonicalSourceEvidence["records"],
+  continued: ReadonlyMap<string, string>,
+): PGliteCanonicalFinancialCommitRequest {
   if (continued.size === 0) return request;
   // A fact keyed apart from its occurrence would open a second transaction.
   if (request.transactions.some((fact) => continued.has(fact.sourceOccurrenceKey) && fact.sourceSequence !== fact.sourceOccurrenceKey))
@@ -2468,7 +2575,10 @@ async function admitFinancialRequestInTransaction(
   domainRows: PGliteDomainRecordCitation,
 ): Promise<PGliteAdmittedFinancialCapture> {
   throwIfCancelled(options.signal);
-  const request = await continueRevisedOccurrences(transaction, submitted);
+  const request = await continueOccurrencesByContent(
+    transaction,
+    await continueRevisedOccurrences(transaction, submitted),
+  );
   const attestation = getPGliteHumanAttestationRoute(request.capture.routeKey);
   if (attestation) {
     // The immutable local manifest seeds the first event. A revoked durable

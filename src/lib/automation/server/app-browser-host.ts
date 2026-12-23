@@ -28,7 +28,8 @@ export type AppWorkflowBrowserProfile = BrowserRuntimeProfileId;
 export type AppWorkflowBrowserLaunchOptions = Readonly<{
   acceptDownloads: false;
   args: string[];
-  headless: true;
+  headless: boolean;
+  channel?: string;
   locale: "zh-TW";
   viewport: { width: 1280; height: 900 };
   userAgent?: string;
@@ -102,7 +103,7 @@ async function defaultPersistentContext(
 ) {
   return await chromium.launchPersistentContext(userDataDirectory, {
     ...options,
-    headless: true,
+    headless: options.headless,
   });
 }
 
@@ -410,8 +411,10 @@ async function hostPage<T>(
     try {
       context = await launch(browserRuntimeDirectory, {
         ...launchOptions,
+        headless: profileConfiguration.headless,
         args: [...launchOptions.args, ...profileConfiguration.args],
         userAgent: profileConfiguration.userAgent,
+        ...(profileConfiguration.channel ? { channel: profileConfiguration.channel } : {}),
       });
     } catch (error) {
       if (input.signal.aborted) throw error;

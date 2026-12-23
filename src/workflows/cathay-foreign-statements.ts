@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Page } from "playwright";
 import { z } from "zod";
 import { frameScope } from "./frame-scope.ts";
@@ -78,6 +78,7 @@ export type CathayForeignAccountNumberEvidence = Readonly<{
 }>;
 
 type CathayForeignTransferInfo = {
+  /** The row's place in this response's list. It shifts between syncs, so it is no identity (ADR 0180). */
   sequenceNumber?: number | string;
   transferDate?: string;
   txntDate?: string;
@@ -296,6 +297,8 @@ export function buildCathayForeignCurrencyCaptureInput(
     throw new Error(
       "Cathay foreign empty capture requires provider-explicit-no-data terminal evidence.",
     );
+  const listPlaces = new Set<string>();
+  const rowsAlike = new Map<string, number>();
   return {
     source: "cathay",
     accountNo: account.account,
@@ -311,7 +314,10 @@ export function buildCathayForeignCurrencyCaptureInput(
     endDate: bounds.endDate,
     completeness: "complete-range",
     records: (statement.transferInfos ?? []).map((info) => {
-      const sequence = cathaySequence(info.sequenceNumber);
+      const listPlace = cathaySequence(info.sequenceNumber);
+      if (listPlaces.has(listPlace))
+        throw new Error("Cathay foreign response repeats a row's sequence number.");
+      listPlaces.add(listPlace);
       const amount = exactCathayAmount(info.amount, "amount");
       const balanceAfter = exactCathayAmount(info.balance, "balance");
       const observedDate = normalizeDate(
@@ -320,9 +326,7 @@ export function buildCathayForeignCurrencyCaptureInput(
       if (!/^\d{4}-\d{2}-\d{2}$/.test(observedDate))
         throw new Error("Cathay foreign row lacks a source transaction date.");
       const reportedRateText = collapseSourceWhitespace(info.exRate);
-      return {
-        sourceKey: `${account.account}:${currencyCode}:${sequence}`,
-        sequence,
+      const content = {
         amount,
         direction: cathayDirection(info.debitCreditType),
         currencyEvidence: { kind: "scope" as const, currency: currencyCode },
@@ -343,6 +347,11 @@ export function buildCathayForeignCurrencyCaptureInput(
           exchangeRate: info.exRate ?? "",
         },
       };
+      const digest = createHash("sha256").update(JSON.stringify(content)).digest("base64url");
+      const nth = (rowsAlike.get(digest) ?? 0) + 1;
+      rowsAlike.set(digest, nth);
+      const sequence = nth === 1 ? digest : `${digest}#${nth}`;
+      return { sourceKey: `${account.account}:${currencyCode}:${sequence}`, sequence, ...content };
     }),
   };
 }

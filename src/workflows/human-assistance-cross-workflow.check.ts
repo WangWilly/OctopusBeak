@@ -15,6 +15,7 @@ const providerWorkflows = [
   "sinopac-statements.ts",
   "hncb-statements.ts",
   "post-statements.ts",
+  "cathay-statements.ts",
 ] as const;
 
 const sharedProviderAssistanceWorkflows = new Set([
@@ -37,6 +38,7 @@ const solverBackedCaptchaWorkflows = [
   { provider: "HNCB", source: "../workflows/hncb-statements.ts" },
   { provider: "Chunghwa Post", source: "../workflows/post-statements.ts" },
   { provider: "SinoPac", source: "../workflows/sinopac-statements.ts" },
+  { provider: "Cathay United Bank", source: "../workflows/cathay-statements.ts" },
 ] as const;
 
 const solverBackedAudioCaptchaWorkflows = [
@@ -44,11 +46,6 @@ const solverBackedAudioCaptchaWorkflows = [
 ] as const;
 
 const explicitlyExcludedCaptchaWorkflows = [
-  {
-    provider: "Cathay United Bank",
-    source: "../workflows/cathay-statements.ts",
-    reason: "a registered trusted device signs in without a code (ADR 0050)",
-  },
   {
     provider: "E-Invoice",
     source: "../workflows/einvoice-personal-invoices.ts",
@@ -130,7 +127,7 @@ test("solver-backed CAPTCHA workflow contract is explicit and excludes human flo
   );
   assert.deepEqual(
     solverSources.map(({ provider }) => provider),
-    ["Fubon", "Yuanta Bank", "HNCB", "Chunghwa Post", "SinoPac"],
+    ["Fubon", "Yuanta Bank", "HNCB", "Chunghwa Post", "SinoPac", "Cathay United Bank"],
   );
   for (const { provider, content } of solverSources) {
     assert.match(
@@ -197,10 +194,6 @@ test("solver-backed CAPTCHA workflow contract is explicit and excludes human flo
       `${provider} must remain outside the solver-backed workflow table (${reason})`,
     );
   }
-  const cathay = excludedSources.find(({ provider }) => provider === "Cathay United Bank");
-  assert.ok(cathay);
-  assert.doesNotMatch(cathay.content, /challengeKind:\s*["']text-captcha["']/);
-  assert.doesNotMatch(cathay.content, /\bVerificationStage\b/);
   const einvoice = excludedSources.find(({ provider }) => provider === "E-Invoice");
   assert.ok(einvoice);
   assert.doesNotMatch(einvoice.content, /challengeKind:\s*["']text-captcha["']/);

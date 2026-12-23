@@ -49,7 +49,7 @@ test("the sources that prove their own CAPTCHA rejection are the ones the round 
     .map((source) => source.task.id);
   assert.deepEqual(
     owned.sort(),
-    ["einvoice-personal-invoices", "fubon-all-statements", "post-statements", "sinopac-statements", "yuanta-all-statements"],
+    ["cathay-all-statements", "einvoice-personal-invoices", "fubon-all-statements", "post-statements", "sinopac-statements", "yuanta-all-statements"],
   );
   const probed = VERIFIED_SOURCES
     .filter((source) => source.workflow.verification !== undefined && source.workflow.verification.rejection === undefined)
