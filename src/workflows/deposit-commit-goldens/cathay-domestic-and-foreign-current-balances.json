@@ -73,11 +73,11 @@
                 ],
                 "records": [
                   {
-                    "occurrenceKey": "sha256:eeF4VqJ_2f1gmZG3rGN5SV1XwfN11i9RRuAjHGWdYzg",
-                    "collisionKey": "sha256:zwdjk81Y7xKsT1KPFs3Sv9D1AOMAFgXrhdGr9z6FvVQ",
-                    "providerKey": "sha256:T07zZcUmIZw2kYGdjyLjFFAIyelTJ--4rXPr_cW1v_I",
+                    "occurrenceKey": "sha256:lykKzTu9Uhj4xM-Irg4E9Db9cW-lzarMWzMIKj9U1Jg",
+                    "collisionKey": "sha256:L4Io19hCXZu4sDp4wiRoNbi0sZsE1SxZq5T8E53fkvw",
+                    "providerKey": "sha256:wLvRWJP_C2nXvwMfXnhDPdE2_G1nnHkxuptZNhj0Iqk",
                     "contentHash": "sha256:vdcJyz_PCCrSxIzVstKsGM-i2iaUQEC-Kaueigo0APM",
-                    "sequenceLexeme": "sha256:eeF4VqJ_2f1gmZG3rGN5SV1XwfN11i9RRuAjHGWdYzg",
+                    "sequenceLexeme": "sha256:lykKzTu9Uhj4xM-Irg4E9Db9cW-lzarMWzMIKj9U1Jg",
                     "compactJson": "{\"accountingDate\":\"2026-07-01\",\"txnDateTime\":\"2026-07-01T09:00:00\",\"amount\":\"12500\",\"amountDirection\":\"inflow\",\"balance\":\"12500\",\"description\":\"Synthetic Cathay deposit description\"}",
                     "amount": {
                       "coefficient": "12500",
@@ -102,11 +102,11 @@
                     "description": "Synthetic Cathay deposit description"
                   },
                   {
-                    "occurrenceKey": "sha256:L0TgQUq_PvoFxkU3rQqrfeRqa1sHjL9OJcsMyQXQwxc",
-                    "collisionKey": "sha256:K5Tx0g7GxEeRbUNy4wry0WanBKL8mbIYyn6VTgBB4E0",
-                    "providerKey": "sha256:8VPMx9Pu3PVLTbPq4L1G_OwD6TR3jTUKvfQ7xl07-VA",
+                    "occurrenceKey": "sha256:qByAYUaakA_eY2b9KEje6L52bmozRTcuLNS8M_VXqcI",
+                    "collisionKey": "sha256:0DeGxV1RVIbwA9Xa4T_za74CqGa5A4LVJ4ktqtgEvpo",
+                    "providerKey": "sha256:OSpIEDwPSwQ3m8z2moJ15Zuuktm7nbbqzjPHdY_4bdg",
                     "contentHash": "sha256:_t1Rz65V1RFGfE3YwUSvrPe2WG8zKsIT7qhLER6Kr5E",
-                    "sequenceLexeme": "sha256:L0TgQUq_PvoFxkU3rQqrfeRqa1sHjL9OJcsMyQXQwxc",
+                    "sequenceLexeme": "sha256:qByAYUaakA_eY2b9KEje6L52bmozRTcuLNS8M_VXqcI",
                     "compactJson": "{\"accountingDate\":\"2026-07-02\",\"txnDateTime\":\"2026-07-02T10:15:30\",\"amount\":\"300\",\"amountDirection\":\"outflow\",\"balance\":\"12200\",\"description\":\"Synthetic Cathay transfer description\"}",
                     "amount": {
                       "coefficient": "300",
@@ -131,11 +131,11 @@
                     "description": "Synthetic Cathay transfer description"
                   },
                   {
-                    "occurrenceKey": "sha256:Srg1FkRhuGsw4iC8vjt8V_MEuioCEfVPF4OzZNxAHDQ",
-                    "collisionKey": "sha256:2zHIgQTiFmDgpOCE-cLhV6WUJGsb1n5mKR_uMVUSR2A",
-                    "providerKey": "sha256:d8L4M4eXohiGDhd6tHNcra1x0RhDJ__ypTlRoUOKM0E",
+                    "occurrenceKey": "sha256:9zo7lle9vtAIqDDzKI848RhGJKDnEEuTPVhj50nJoHU",
+                    "collisionKey": "sha256:jzM4R4YKAzyuxXUVjH3AI1mOD74a8cdWNACK5g5EUv4",
+                    "providerKey": "sha256:1kQnm-KOhkC4sK8eW53PDkzugr140dmN7SxKhYNCKw0",
                     "contentHash": "sha256:Hrq1KYmg0-FAe9G-0RHafiRkwXDN2Ob-wERNTu1LKmQ",
-                    "sequenceLexeme": "sha256:Srg1FkRhuGsw4iC8vjt8V_MEuioCEfVPF4OzZNxAHDQ",
+                    "sequenceLexeme": "sha256:9zo7lle9vtAIqDDzKI848RhGJKDnEEuTPVhj50nJoHU",
                     "compactJson": "{\"accountingDate\":\"2026-07-03\",\"txnDateTime\":\"2026-07-03T11:45:00\",\"amount\":\"800\",\"amountDirection\":\"inflow\",\"balance\":\"13000\",\"description\":\"Synthetic Cathay credit description\"}",
                     "amount": {
                       "coefficient": "800",
@@ -232,11 +232,11 @@
                 ],
                 "records": [
                   {
-                    "occurrenceKey": "sha256:EsqDIjtM63F_cOmVZpobDvjLO-0acwZEhQEjh91_zI0",
-                    "collisionKey": "sha256:HJyKPe5-t2sijmFMWQlR270G3zd_ijKcjEqVPhZ50BI",
-                    "providerKey": "sha256:wtdxJXeeBMMsxHVc-Uf-ZM56UzgnA71cTvlDODP2eD0",
+                    "occurrenceKey": "sha256:qjVmdIQbR-4J0y8FOEseVbHEadNhvM-JaAcTzU2Ycao",
+                    "collisionKey": "sha256:0Csi04GwVQ1RHOJMAXmDcUkBGrEryvrNJHcSTYqlcEs",
+                    "providerKey": "sha256:HjzXaBKfENzrqP1_mbRjb-aDqIkPJmuuF_jPERT79r4",
                     "contentHash": "sha256:-qBRKZuQ6MZCDkhVGTN4SWvM7uP0Jzf3O_mWVwpV8FM",
-                    "sequenceLexeme": "sha256:EsqDIjtM63F_cOmVZpobDvjLO-0acwZEhQEjh91_zI0",
+                    "sequenceLexeme": "sha256:qjVmdIQbR-4J0y8FOEseVbHEadNhvM-JaAcTzU2Ycao",
                     "compactJson": "{\"accountingDate\":\"2026-07-01\",\"txnDateTime\":\"2026-07-01T09:00:00\",\"amount\":\"12500\",\"amountDirection\":\"inflow\",\"balance\":\"12500\",\"description\":\"Synthetic Cathay deposit description\"}",
                     "amount": {
                       "coefficient": "12500",
@@ -261,11 +261,11 @@
                     "description": "Synthetic Cathay deposit description"
                   },
                   {
-                    "occurrenceKey": "sha256:PfSWGAEfGHNNlipuvxoFSeSoq_Nqi9-6h9F4Brg2yPw",
-                    "collisionKey": "sha256:rnGlq28alyRz2hiuAVcsy9db3dEO8eu8tNubJQ6IJbQ",
-                    "providerKey": "sha256:_cyVJt6fq-oOKphmGEVibpxjbYWQ8dDMRTnZSfziUKw",
+                    "occurrenceKey": "sha256:E49EPUEKFIMivCbCu3oUkVzKibcKE9adel3lx8IHtGU",
+                    "collisionKey": "sha256:bpZ5FeuKUCaRRZcp9GA4j2Gq8US5kpl25Wr0vduQjGk",
+                    "providerKey": "sha256:tfOL2qd2Ie0tjixWP-IdWGsWiia1YTXFlytJnhHtX5M",
                     "contentHash": "sha256:i9fHFsJ_xLeHIOUwyr7pZdvjuzZW5ncxtsLJiBqTfSg",
-                    "sequenceLexeme": "sha256:PfSWGAEfGHNNlipuvxoFSeSoq_Nqi9-6h9F4Brg2yPw",
+                    "sequenceLexeme": "sha256:E49EPUEKFIMivCbCu3oUkVzKibcKE9adel3lx8IHtGU",
                     "compactJson": "{\"accountingDate\":\"2026-07-02\",\"txnDateTime\":\"2026-07-02T10:15:30\",\"amount\":\"300\",\"amountDirection\":\"outflow\",\"balance\":\"12200\",\"description\":\"Synthetic Cathay transfer description\"}",
                     "amount": {
                       "coefficient": "300",
@@ -290,11 +290,11 @@
                     "description": "Synthetic Cathay transfer description"
                   },
                   {
-                    "occurrenceKey": "sha256:aTHVxReCaRZ54jJiRCNhIdXGABT9zG9C0Poj78SMXuQ",
-                    "collisionKey": "sha256:CsBS5KPXdyfzgRJTVENBqfAZq9oZuvJEvXc_Qaollak",
-                    "providerKey": "sha256:gEm2l7LErWC5JJqSnWO4M_yRzonk1cDuXcT9WP69gB8",
+                    "occurrenceKey": "sha256:aqIy0sKrAU5rSvOFijhqwai3YE64l67dVXz6HvJLPDw",
+                    "collisionKey": "sha256:ekexi0WJMuUUKS48MRtYChqGZVKIq44xybmnmopvDIU",
+                    "providerKey": "sha256:vvtPLBRk1JtbS5LrSxQuALzfBKSDMmb2iKwl0JZlC8U",
                     "contentHash": "sha256:ZmxsH9aAkqDfy6ksdDp_OhFzTsVS-aWRP6nKEfA6nYw",
-                    "sequenceLexeme": "sha256:aTHVxReCaRZ54jJiRCNhIdXGABT9zG9C0Poj78SMXuQ",
+                    "sequenceLexeme": "sha256:aqIy0sKrAU5rSvOFijhqwai3YE64l67dVXz6HvJLPDw",
                     "compactJson": "{\"accountingDate\":\"2026-07-03\",\"txnDateTime\":\"2026-07-03T11:45:00\",\"amount\":\"800\",\"amountDirection\":\"inflow\",\"balance\":\"13000\",\"description\":\"Synthetic Cathay credit description\"}",
                     "amount": {
                       "coefficient": "800",

@@ -7,10 +7,14 @@ import {
   cathayOpaqueIdentity,
 } from "../canonical/cathay-domestic-deposit-admission.ts";
 import type { CanonicalFinancialDepositCapture } from "../canonical/canonical-financial-deposit-admission.ts";
-import { createTestPGlite } from "./baseline-test-template.ts";
+import { createTestPGlite, type TestBaseline } from "./baseline-test-template.ts";
+import { insertPGliteCanonicalCommit } from "./canonical-commit.ts";
+import { applyPgliteCashFlowTransferSchema } from "./cash-flow-transfer.ts";
 import { commitPGliteCanonicalDepositCapture } from "./deposit.ts";
 import { readKnowledgePoint } from "./knowledge-point.ts";
+import { applyPgliteManualAssetsSchema } from "./manual-assets.ts";
 import { applyPGliteFinancialPageAction } from "./spending-command.ts";
+import { createSpendingCategoryFixture } from "./spending-test-fixture.ts";
 import { PGliteStore } from "./transaction.ts";
 
 type Row = Readonly<{
@@ -22,7 +26,8 @@ type Row = Readonly<{
   balance: number;
 }>;
 
-const ACCOUNT = "SYNTHETIC-ACCOUNT-001";
+const ACCOUNT = "1".repeat(12);
+const OTHER_ACCOUNT = "2".repeat(12);
 const income: Row = { txnDateTime: "2026-07-01T09:00:00", accountDate: "2026-07-01", description: "SYNTHETIC INCOME", expendAmt: null, incomeAmt: 500, balance: 500 };
 const lunch: Row = { txnDateTime: "2026-07-02T12:15:30", accountDate: "2026-07-02", description: "SYNTHETIC LUNCH", expendAmt: 30, incomeAmt: null, balance: 470 };
 const refund: Row = { txnDateTime: "2026-08-18T11:45:00", accountDate: "2026-08-18", description: "SYNTHETIC REFUND", expendAmt: null, incomeAmt: 8, balance: 478 };
@@ -32,7 +37,7 @@ const LUNCH = "2026-07-02 outflow 30";
 const REFUND = "2026-08-18 inflow 8";
 
 /** One day's sync over a year that ends that day. Cathay numbers the rows by their place in the list. */
-function capture(endDate: string, rows: readonly Row[], startDate = `2025${endDate.slice(4)}`): CanonicalFinancialDepositCapture {
+function capture(endDate: string, rows: readonly Row[], startDate = `2025${endDate.slice(4)}`, account = ACCOUNT): CanonicalFinancialDepositCapture {
   const scope = { startDate, endDate };
   return admitCathayDomesticDepositCapture({
     sourceConnectionId: "synthetic-connection",
@@ -42,7 +47,8 @@ function capture(endDate: string, rows: readonly Row[], startDate = `2025${endDa
     observedAt: `${endDate}T12:00:00+08:00`,
     syncState: { cursor: null },
     pages: [{
-      accountNo: ACCOUNT,
+      accountNo: account,
+      accountNumber: { kind: "depository-account", value: account, evidenceVersion: "cathay/domestic-deposit/account-number/v1", sourceField: "accountNumber" },
       currency: "TWD",
       scope,
       pageOrdinal: 0,
@@ -54,7 +60,7 @@ function capture(endDate: string, rows: readonly Row[], startDate = `2025${endDa
         content: {
           datas: [{
             queryStatus: "Success",
-            accountNumber: ACCOUNT,
+            accountNumber: account,
             count: rows.length,
             ...scope,
             details: rows.map((row, index) => ({ sequenceNumber: index + 1, ...row })),
@@ -68,15 +74,20 @@ function capture(endDate: string, rows: readonly Row[], startDate = `2025${endDa
   });
 }
 
-/** The same sync as a version before ADR 0181 admitted it: each row identified by its place in the list. */
-function captureByPlace(...sync: Parameters<typeof capture>): CanonicalFinancialDepositCapture {
+/**
+ * The same sync as a version before ADR 0181 admitted it: each row identified by
+ * its place in the list. Before ADR 0126 the payload held the provider's
+ * `accountDate` instead of `accountingDate`, see {@link commitBeforeAdr0126}.
+ */
+function captureByPlace(sync: Readonly<Parameters<typeof capture>>, beforeAdr0126 = false): CanonicalFinancialDepositCapture {
   const admitted = capture(...sync);
   return {
     ...admitted,
     records: admitted.records.map((record, index) => {
       const place = String(index + 1);
-      const { sequenceNumber: _place, ...payload } = JSON.parse(record.compactJson) as Record<string, string>;
-      const compactJson = JSON.stringify({ sequenceNumber: place, ...payload });
+      const { accountingDate, ...payload } = JSON.parse(record.compactJson) as Record<string, string>;
+      const date = beforeAdr0126 ? { accountDate: `${accountingDate}T00:00:00` } : { accountingDate };
+      const compactJson = JSON.stringify({ sequenceNumber: place, ...date, ...payload });
       const identity = (kind: string, value: string) => cathayOpaqueIdentity(`cathay/domestic-deposit/${kind}/v1|${ACCOUNT}|${value}`);
       return {
         ...record,
@@ -91,8 +102,8 @@ function captureByPlace(...sync: Parameters<typeof capture>): CanonicalFinancial
   };
 }
 
-async function withLedger(run: (store: PGliteStore) => Promise<void>): Promise<void> {
-  const store = new PGliteStore(await createTestPGlite("ledger"));
+async function withLedger(run: (store: PGliteStore) => Promise<void>, baseline: TestBaseline = "ledger"): Promise<void> {
+  const store = new PGliteStore(await createTestPGlite(baseline));
   try {
     await run(store);
   } finally {
@@ -125,21 +136,35 @@ const ids = (rows: readonly Shown[]) => rows.map((row) => row.id);
  * earlier row under a new place, so the earlier rows are out of its sight here.
  */
 async function commitByPlace(store: PGliteStore, ...syncs: readonly Readonly<Parameters<typeof capture>>[]): Promise<void> {
-  for (const sync of syncs) {
-    await store.query("UPDATE source_records SET record_kind = 'out-of-sight'");
-    await commit(store, captureByPlace(...sync));
+  await commitUnseen(store, syncs.map((sync) => captureByPlace(sync)));
+}
+
+async function commitUnseen(store: PGliteStore, captures: readonly CanonicalFinancialDepositCapture[]): Promise<void> {
+  for (const admitted of captures) {
+    await store.query("UPDATE source_records SET record_kind = 'out-of-sight' WHERE record_kind = 'cathay-domestic-deposit'");
+    await commit(store, admitted);
   }
-  await store.query("UPDATE source_records SET record_kind = 'cathay-domestic-deposit'");
+  await store.query("UPDATE source_records SET record_kind = 'cathay-domestic-deposit' WHERE record_kind = 'out-of-sight'");
+}
+
+/** Commit a sync as a version before ADR 0126 did: the place in the list is also the identity of the transaction. */
+async function commitBeforeAdr0126(store: PGliteStore, ...sync: Parameters<typeof capture>): Promise<void> {
+  await commitUnseen(store, [captureByPlace(sync, true)]);
+  await store.query(
+    `UPDATE financial_transactions financial SET source_sequence = record.sequence_lexeme
+       FROM source_records record WHERE record.occurrence_key = financial.source_sequence`,
+  );
 }
 
 const commit = (store: PGliteStore, admitted: CanonicalFinancialDepositCapture) => commitPGliteCanonicalDepositCapture(store, { capture: admitted });
 
-/** Write a note on a transaction, as a person does on its detail page. */
-async function note(store: PGliteStore, transactionId: string): Promise<void> {
-  await applyPGliteFinancialPageAction(store, {
-    action: "annotate", kind: "note", transactionId, note: "SYNTHETIC NOTE", dataVersion: await readKnowledgePoint(store),
-  });
-}
+/** Do what a person does on a page, at the current data version. */
+const act = async (store: PGliteStore, action: Readonly<Record<string, unknown>>) =>
+  applyPGliteFinancialPageAction(store, { ...action, dataVersion: await readKnowledgePoint(store) } as Parameters<typeof applyPGliteFinancialPageAction>[1]);
+
+/** Write a note on a transaction, or clear it. */
+const note = (store: PGliteStore, transactionId: string, text: string | null = "SYNTHETIC NOTE") =>
+  act(store, { action: "annotate", kind: "note", transactionId, note: text });
 
 test("a new transaction that renumbers the list on a later day is added and the others stay as they are", () => withLedger(async (store) => {
   await commit(store, capture("2026-08-17", [lunch, income]));
@@ -181,6 +206,23 @@ test("copies dated before the range of the next sync are withdrawn too", () => w
   assert.deepEqual(ids(after), [copies[0]!.id, copies[3]!.id, copies[5]!.id]);
 }));
 
+const LATER_SYNCS: readonly (readonly [where: string, sync: Readonly<Parameters<typeof capture>>])[] = [
+  ["inside", ["2026-08-19", [refund, lunch, income]]],
+  ["before", ["2026-08-19", [refund], "2026-08-11"]],
+];
+
+for (const [where, sync] of LATER_SYNCS)
+  test(`copies stored before ADR 0126 are withdrawn too, ${where} the range of the sync`, () => withLedger(async (store) => {
+    await commitBeforeAdr0126(store, "2026-07-02", [lunch, income]);
+    await commitByPlace(store, ["2026-08-10", [lunch, income]], ["2026-08-18", [refund, lunch, income]]);
+    const copies = await shown(store);
+    assert.deepEqual(texts(copies), [INCOME, INCOME, INCOME, LUNCH, LUNCH, LUNCH, REFUND]);
+    for (let run = 0; run < 2; run += 1) {
+      await commit(store, capture(...sync));
+      assert.deepEqual(ids(await shown(store)), [copies[0]!.id, copies[3]!.id, copies[6]!.id]);
+    }
+  }));
+
 test("a copy a second sync on the same day already withdrew is not the one that stays", () => withLedger(async (store) => {
   const late: Row = { ...lunch, txnDateTime: "2026-08-17T10:00:00", accountDate: "2026-08-17", balance: 440 };
   await commitByPlace(store,
@@ -212,6 +254,19 @@ test("rows alike in one list stay as many transactions as the list has", () => w
   }
 }));
 
+test("rows alike in one list stay after a person edits a later copy of one", () => withLedger(async (store) => {
+  await commitByPlace(store, ["2026-08-10", [lunch, lunch, income]], ["2026-08-18", [refund, income, lunch, lunch]]);
+  const lunches = (await shown(store)).filter((row) => row.text === LUNCH);
+  assert.equal(lunches.length, 4);
+  await note(store, lunches[3]!.id);
+  for (const day of ["2026-12-01", "2026-12-02", "2026-12-03"]) {
+    await commit(store, capture(day, [], `2026-11-${day.slice(8)}`));
+    const after = (await shown(store)).filter((row) => row.text === LUNCH);
+    assert.equal(after.length, 2);
+    assert.ok(ids(after).includes(lunches[3]!.id));
+  }
+}));
+
 test("the copy a person edited is the one that stays", () => withLedger(async (store) => {
   const copies = await commitCopies(store);
   await note(store, copies[1]!.id);
@@ -219,13 +274,89 @@ test("the copy a person edited is the one that stays", () => withLedger(async (s
   assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[3]!.id, copies[5]!.id]);
 }));
 
-test("no copy a person edited is withdrawn", () => withLedger(async (store) => {
+test("copies a person edited differently all stay", () => withLedger(async (store) => {
   const copies = await commitCopies(store);
-  await note(store, copies[1]!.id);
+  await note(store, copies[1]!.id, "SYNTHETIC NOTE A");
+  await note(store, copies[2]!.id, "SYNTHETIC NOTE B");
+  for (const day of ["2026-08-19", "2026-08-20"]) {
+    await commit(store, capture(day, [refund, lunch, income]));
+    assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[2]!.id, copies[3]!.id, copies[5]!.id]);
+  }
+}));
+
+test("one of the copies a person edited alike stays, with the edit", () => withLedger(async (store) => {
+  const copies = await commitCopies(store);
+  for (const copy of copies.slice(1, 3)) await note(store, copy.id);
+  await commit(store, capture("2026-08-19", [refund, lunch, income]));
+  assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[3]!.id, copies[5]!.id]);
+  // Taking the edits back on the one that stayed does not bring back another copy that still has them.
+  await note(store, copies[1]!.id, null);
+  await commit(store, capture("2026-08-20", [refund, lunch, income]));
+  assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[3]!.id, copies[5]!.id]);
+}));
+
+test("a copy a person edited comes back when a second sync on the same day had withdrawn it", () => withLedger(async (store) => {
+  await commitByPlace(store, ["2026-08-18", [lunch]]);
+  const [edited] = await shown(store);
+  await note(store, edited!.id);
+  await commitByPlace(store, ["2026-08-18", [refund, lunch]]);
+  assert.ok(!ids(await shown(store)).includes(edited!.id));
+  await commit(store, capture("2026-08-19", [refund, lunch]));
+  const after = await shown(store);
+  assert.deepEqual(texts(after), [LUNCH, REFUND]);
+  assert.equal(after[0]!.id, edited!.id);
+}));
+
+test("copies a person split differently both stay", () => withLedger(async (store) => {
+  const fee: Row = { ...lunch, description: "跨行費用" };
+  await commitByPlace(store, ["2026-07-02", [fee]], ["2026-08-18", [refund, fee]]);
+  const copies = await shown(store);
+  for (const [index, amounts] of [["10", "20"], ["20", "10"]].entries())
+    await act(store, {
+      action: "allocate", kind: "allocation", purchaseId: `transaction:${copies[index]!.id}`,
+      components: ["dining", "food_and_groceries"].map((categoryCode, part) => ({ categoryCode, amount: { coefficient: amounts[part], scale: 0, currency: "TWD" } })),
+    });
+  await commit(store, capture("2026-08-19", [refund, fee]));
+  assert.deepEqual(ids(await shown(store)), ids(copies));
+}, "full"));
+
+test("a copy whose edit a person took back is withdrawn beside one that still has an edit", () => withLedger(async (store) => {
+  const copies = await commitCopies(store);
+  for (const text of ["SYNTHETIC NOTE", null]) await note(store, copies[1]!.id, text);
   await note(store, copies[2]!.id);
   await commit(store, capture("2026-08-19", [refund, lunch, income]));
-  assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[2]!.id, copies[3]!.id, copies[5]!.id]);
+  assert.deepEqual(ids(await shown(store)), [copies[2]!.id, copies[3]!.id, copies[5]!.id]);
 }));
+
+for (const [decision, kind] of [["pair", "transfer_pair"], ["deny", "transfer_deny"]] as const)
+  test(`the copy with a transfer decision (${decision}) is the one that stays`, () => withLedger(async (store) => {
+    const transferOut: Row = { ...lunch, description: "網銀轉帳", expendAmt: 300, balance: 200 };
+    const transferIn: Row = { ...lunch, expendAmt: null, incomeAmt: 300, balance: 300 };
+    await commitByPlace(store, ["2026-07-02", [transferOut]], ["2026-08-18", [refund, transferOut]]);
+    await commit(store, capture("2026-08-18", [transferIn], undefined, OTHER_ACCOUNT));
+    const [received, , laterCopy] = await shown(store);
+    await act(store, { action: decision, kind, outflowTransactionId: laterCopy!.id, inflowTransactionId: received!.id });
+    await commit(store, capture("2026-08-19", [refund, transferOut]));
+    assert.deepEqual(ids(await shown(store)).slice(0, 2), [received!.id, laterCopy!.id]);
+    assert.equal((await shown(store)).length, 3);
+  }, "full"));
+
+test("the copy with a rejected match is the one that stays, unless the rejection was taken back", () => withLedger(async (store) => {
+  const copies = await commitCopies(store);
+  const decide = (copy: Shown, event: "rejected" | "withdrawn") => store.transaction(async (transaction) => {
+    const { id } = await insertPGliteCanonicalCommit(transaction, { kind: "user_assertion", authorityRoute: "user/local", time: { kind: "after-latest" } });
+    await transaction.query(
+      `INSERT INTO kind_evidence_rejection_events(event_id, transaction_id, match_kind, event_kind, user_id, commit_id)
+       VALUES (decode(replace(gen_random_uuid()::text, '-', ''), 'hex'), decode(replace($1, '-', ''), 'hex'), 'account-number', $2, 'local-user', $3)`,
+      [copy.id, event, id],
+    );
+  });
+  await decide(copies[0]!, "rejected");
+  await decide(copies[0]!, "withdrawn");
+  await decide(copies[1]!, "rejected");
+  await commit(store, capture("2026-08-19", [refund, lunch, income]));
+  assert.deepEqual(ids(await shown(store)), [copies[1]!.id, copies[3]!.id, copies[5]!.id]);
+}, "full"));
 
 test("a description the bank rewrote revises the transaction instead of adding it again", () => withLedger(async (store) => {
   const copies = await commitCopies(store);
@@ -236,6 +367,38 @@ test("a description the bank rewrote revises the transaction instead of adding i
     assert.deepEqual(ids(after), [copies[0]!.id, copies[3]!.id, copies[5]!.id]);
     assert.equal(after[1]!.description, rewritten.description);
   }
+}));
+
+test("an accounting date the bank changed revises the transaction instead of adding it again", () => withLedger(async (store) => {
+  const copies = await commitCopies(store);
+  for (const day of ["2026-08-19", "2026-08-20"]) {
+    await commit(store, capture(day, [refund, { ...lunch, accountDate: "2026-07-03" }, income]));
+    const after = await shown(store);
+    assert.deepEqual(texts(after), [INCOME, "2026-07-03 outflow 30", REFUND]);
+    assert.deepEqual(ids(after), [copies[0]!.id, copies[3]!.id, copies[5]!.id]);
+  }
+}));
+
+test("descriptions the bank rewrote on several rows at once revise each transaction", () => withLedger(async (store) => {
+  const copies = await commitCopies(store);
+  const rewritten = [refund, lunch, income].map((row) => ({ ...row, description: `${row.description}, REWRITTEN` }));
+  for (const day of ["2026-08-19", "2026-08-20"]) {
+    await commit(store, capture(day, rewritten));
+    const after = await shown(store);
+    assert.deepEqual(ids(after), [copies[0]!.id, copies[3]!.id, copies[5]!.id]);
+    assert.deepEqual(after.map((row) => row.description), [income, lunch, refund].map((row) => `${row.description}, REWRITTEN`));
+  }
+}));
+
+test("the copy a person edited stays even where another copy has the description the bank gives now", () => withLedger(async (store) => {
+  const rewritten = { ...lunch, description: "SYNTHETIC LUNCH, REWRITTEN" };
+  await commitByPlace(store, ["2026-08-17", [lunch]], ["2026-08-18", [refund, rewritten]]);
+  const [edited] = await shown(store);
+  await note(store, edited!.id);
+  await commit(store, capture("2026-08-19", [refund, rewritten]));
+  const after = await shown(store);
+  assert.deepEqual(texts(after), [LUNCH, REFUND]);
+  assert.deepEqual([after[0]!.id, after[0]!.description], [edited!.id, rewritten.description]);
 }));
 
 test("a transaction the bank lists again after its copies were withdrawn is not doubled", () => withLedger(async (store) => {
@@ -257,3 +420,35 @@ test("rows that differ in time, amount, direction or balance are not taken for c
   await commit(store, capture("2026-08-30", [refund], "2026-08-22"));
   assert.equal((await shown(store)).length, 6);
 }));
+
+for (const listed of [true, false])
+  test(`the copy that stays is matched again with its other account, ${listed ? "inside" : "before"} the range of the sync`, async () => {
+    const fixture = await createSpendingCategoryFixture();
+    const { store } = fixture;
+    try {
+      await applyPgliteManualAssetsSchema(store);
+      await applyPgliteCashFlowTransferSchema(store);
+      const received: Row = { ...lunch, description: "網銀轉帳", expendAmt: null, incomeAmt: 5000, balance: 7000 };
+      await commitByPlace(store, ["2026-07-02", [received]], ["2026-08-18", [refund, received]]);
+      await fixture.addTransaction({
+        amount: "5000", direction: "outflow", date: received.accountDate, description: `跨行轉出 · 00${ACCOUNT}`,
+        account: "3".repeat(14), accountStream: { namespace: "fubon", stream: "domestic-deposit", accountType: "depository", institutionKey: "fubon" },
+      });
+      const kinds = async () => (await store.query<{ kind: string }>(
+        `SELECT enrichment.value_text AS kind
+           FROM current_transaction_enrichment enrichment
+           JOIN current_transactions current ON current.transaction_id = enrichment.transaction_id
+          WHERE enrichment.field_name = 'kind' AND EXISTS (
+                SELECT 1 FROM financial_transactions financial
+                  JOIN source_records record ON record.occurrence_key = financial.source_sequence
+                 WHERE financial.transaction_id = enrichment.transaction_id AND record.description = $1)`,
+        [received.description],
+      )).rows.map((row) => row.kind);
+      assert.equal((await kinds()).length, 2);
+      assert.ok(!(await kinds()).includes("transfer.internal"), "two copies leave the counterpart ambiguous");
+      await commit(store, listed ? capture("2026-08-19", [refund, received]) : capture("2026-08-19", [refund], "2026-08-11"));
+      assert.deepEqual(await kinds(), ["transfer.internal"]);
+    } finally {
+      await fixture.close();
+    }
+  });

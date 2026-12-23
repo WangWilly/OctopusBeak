@@ -14,6 +14,7 @@ import {
   getPGliteHumanAttestationRoute,
   recordInitialPGliteHumanAttestationIfMissing,
 } from "./attestation.ts";
+import { readUserEdits } from "./user-edits.ts";
 import {
   canonicalSourceRecordJson,
   classifyPGliteCanonicalAdmissionError,
@@ -613,7 +614,7 @@ async function continueRevisedOccurrences(
   if (revisableFields.length === 0) return request;
   const sourceSubjectId = await findPGliteSourceSubjectId(transaction, request.capture);
   if (!sourceSubjectId) return request;
-  const continued = new Map<string, string>();
+  const continued = new Map<string, ContinuedOccurrence>();
   const records: PGliteCanonicalSourceEvidence["records"][number][] = [];
   for (const record of request.capture.records) {
     records.push(record);
@@ -634,7 +635,7 @@ async function continueRevisedOccurrences(
     if (priorKeys.size !== 1 || !priorKey || priorKey === record.occurrenceKey || !priorFingerprint) continue;
     const payload = comparableOccurrencePayload(canonicalSourceRecordJson(record), revisableFields);
     if (!prior.rows.every((row) => comparableOccurrencePayload(row.payload_json, revisableFields) === payload)) continue;
-    continued.set(record.occurrenceKey, priorKey);
+    continued.set(record.occurrenceKey, { occurrenceKey: priorKey, sourceSequence: priorKey });
     records[records.length - 1] = {
       ...record,
       occurrenceKey: priorKey,
@@ -644,81 +645,116 @@ async function continueRevisedOccurrences(
   return withContinuedOccurrences(request, records, continued);
 }
 
-type AdmittedOccurrence = Readonly<{
+type StoredOccurrence = Readonly<{
   occurrence_key: string;
   collision_key: string;
   provider_key: string;
-  sequence_lexeme: string;
   content_hash: string;
   payload_json: string;
-  transaction_id: string | null;
+}>;
+
+/** A transaction by the occurrence whose content it has now. */
+type HeldTransaction = Readonly<{
+  occurrence_key: string;
+  transaction_id: string;
+  /** The identity of the transaction in its account. */
+  source_sequence: string;
   /** The source still supports the transaction. */
   supported: boolean;
-  /** A person changed something on the transaction. */
+}>;
+
+type AdmittedOccurrence = StoredOccurrence & Readonly<{
+  held: HeldTransaction | null;
+  /** The person edited the transaction, even if they took the edits back. */
   edited: boolean;
+  /** The edits that stand, if any. */
+  edits: string | null;
 }>;
 
 /**
  * Every occurrence admitted for a subject, by its latest record. The one to
- * keep among alike ones comes first: edited, then supported, then oldest.
+ * keep among alike ones comes first: one a person edited, then one the source
+ * supports, then one whose edits stand, then the first admitted.
  */
 async function listAdmittedOccurrences(
   transaction: PGliteTransaction,
   sourceSubjectId: Uint8Array,
   recordKind: string,
 ): Promise<readonly AdmittedOccurrence[]> {
-  const { rows } = await txQuery<AdmittedOccurrence>(
+  const stored = await txQuery<StoredOccurrence>(
     transaction,
-    `SELECT latest.*, encode(financial.transaction_id, 'hex') AS transaction_id,
-            COALESCE(source_support.latest_event, 'observed') <> 'withdrawn' AS supported,
-            EXISTS(SELECT 1 FROM user_assertions edit WHERE edit.transaction_id = financial.transaction_id)
-              OR EXISTS(SELECT 1 FROM spending_dedup_decision_events decision
-                         WHERE decision.transaction_id = financial.transaction_id AND decision.decision_origin = 'user') AS edited
-       FROM (
-         SELECT DISTINCT ON (record.occurrence_key)
-                record.occurrence_key, record.collision_key, record.provider_key,
-                record.sequence_lexeme, record.content_hash, record.payload_json
-           FROM source_records record
-           JOIN canonical_commits record_commit ON record_commit.commit_id = record.commit_id
-          WHERE record.source_subject_id = ? AND record.record_kind = ?
-          ORDER BY record.occurrence_key, record_commit.commit_sequence DESC
-       ) latest
-       LEFT JOIN financial_transactions financial ON financial.source_sequence = latest.occurrence_key
-       LEFT JOIN canonical_commits created ON created.commit_id = financial.created_commit_id
-       LEFT JOIN LATERAL (
-         SELECT (SELECT transition.event_kind
-                   FROM assertion_transitions transition
-                   JOIN canonical_commits transition_commit ON transition_commit.commit_id = transition.commit_id
-                  WHERE transition.assertion_id = assertion.assertion_id
-                  ORDER BY transition_commit.commit_sequence DESC, encode(transition.event_id, 'hex') DESC
-                  LIMIT 1) AS latest_event
-           FROM assertions assertion
-           JOIN transaction_revisions revision ON revision.revision_id = assertion.revision_id
-          WHERE assertion.transaction_id = financial.transaction_id
-            AND assertion.origin = 'source' AND assertion.field_name = 'transaction_revision'
-          ORDER BY revision.revision_number DESC
-          LIMIT 1
-       ) source_support ON TRUE
-      ORDER BY edited DESC, supported DESC, created.commit_sequence, latest.occurrence_key`,
+    `SELECT DISTINCT ON (record.occurrence_key)
+            record.occurrence_key, record.collision_key, record.provider_key,
+            record.content_hash, record.payload_json
+       FROM source_records record
+       JOIN canonical_commits record_commit ON record_commit.commit_id = record.commit_id
+      WHERE record.source_subject_id = ? AND record.record_kind = ?
+      ORDER BY record.occurrence_key, record_commit.commit_sequence DESC`,
     [sourceSubjectId, recordKind],
   );
-  return rows;
+  // Before ADR 0126 a transaction was identified by its place in the list, not by
+  // its occurrence, so the record of its latest revision names the occurrence. A
+  // store has no statistics to plan a join of both reads by, so they stay apart.
+  const transactions = await txQuery<HeldTransaction>(
+    transaction,
+    `SELECT record.occurrence_key, encode(financial.transaction_id, 'hex')::uuid::text AS transaction_id, financial.source_sequence,
+            COALESCE((SELECT transition.event_kind
+                        FROM assertions assertion
+                        JOIN assertion_transitions transition ON transition.assertion_id = assertion.assertion_id
+                        JOIN canonical_commits transition_commit ON transition_commit.commit_id = transition.commit_id
+                       WHERE assertion.revision_id = latest.revision_id AND assertion.origin = 'source'
+                       ORDER BY transition_commit.commit_sequence DESC, encode(transition.event_id, 'hex') DESC
+                       LIMIT 1), 'observed') <> 'withdrawn' AS supported
+       FROM financial_transactions financial
+       JOIN canonical_commits created ON created.commit_id = financial.created_commit_id
+       JOIN LATERAL (
+         SELECT revision.revision_id, revision.source_record_id
+           FROM transaction_revisions revision
+          WHERE revision.transaction_id = financial.transaction_id
+          ORDER BY revision.revision_number DESC
+          LIMIT 1
+       ) latest ON TRUE
+       JOIN source_records record ON record.source_record_id = latest.source_record_id
+      WHERE financial.account_id IN (
+              SELECT scope.account_id
+                FROM source_captures capture
+                JOIN capture_scopes scope ON scope.capture_id = capture.capture_id
+               WHERE capture.source_subject_id = ?)
+        AND record.source_subject_id = ? AND record.record_kind = ?
+      ORDER BY created.commit_sequence, record.occurrence_key`,
+    [sourceSubjectId, sourceSubjectId, recordKind],
+  );
+  const edits = await readUserEdits(transaction, transactions.rows.map((row) => row.transaction_id));
+  const admittedOrder = new Map(transactions.rows.map((row, index) => [row.occurrence_key, index]));
+  const rank = (row: AdmittedOccurrence) =>
+    Number(row.edited) * 4 + Number(row.held?.supported ?? false) * 2 + Number(row.edits !== null);
+  const order = (row: AdmittedOccurrence) => admittedOrder.get(row.occurrence_key) ?? transactions.rows.length;
+  return stored.rows
+    .map((row) => {
+      const held = transactions.rows[admittedOrder.get(row.occurrence_key) ?? -1] ?? null;
+      const id = held?.transaction_id ?? "";
+      return { ...row, held, edited: edits.has(id), edits: edits.get(id) ?? null };
+    })
+    .sort((left, right) => rank(right) - rank(left) || order(left) - order(right));
 }
 
 /**
  * Recognize each row of a route without row identities by its content, so it
- * continues the occurrence it was admitted under (ADR 0180). A row wholly alike
- * is paired first, then one alike in the matched fields. Where those do not hold
- * the date, only an occurrence dated inside the range is matched: a complete
- * range must still hold it, so one it lacks was rewritten by the provider. The
- * occurrence guard then refuses and names the change, or a revisable field
- * revises the transaction, instead of a second transaction being added.
+ * continues the occurrence it was admitted under (ADR 0180). Rows alike but for
+ * what the provider may revise are paired first, then rows alike in the matched
+ * fields. Where those do not hold the date, only an occurrence dated inside the
+ * range is matched: a complete range must still hold it, so one it lacks was
+ * rewritten by the provider. The occurrence guard then refuses and names the
+ * change, or a revisable field revises the transaction, instead of a second
+ * transaction being added. Among alike occurrences the one to keep is continued,
+ * even where another one has the text the provider gives now.
  */
 async function continueOccurrencesByContent(
   transaction: PGliteTransaction,
   request: PGliteCanonicalFinancialCommitRequest,
 ): Promise<PGliteCanonicalFinancialCommitRequest> {
-  const continuity = canonicalSourceRouteRegistration(request.capture.routeKey)?.contentContinuity;
+  const registration = canonicalSourceRouteRegistration(request.capture.routeKey);
+  const continuity = registration?.contentContinuity;
   if (!continuity) return request;
   const sourceSubjectId = await findPGliteSourceSubjectId(transaction, request.capture);
   if (!sourceSubjectId) return request;
@@ -738,8 +774,10 @@ async function continueOccurrencesByContent(
   const capturedKeys = new Set(request.capture.records.map((record) => record.occurrenceKey));
   const unclaimed = new Set(admitted.filter((row) => !capturedKeys.has(row.occurrence_key)));
   const records = [...request.capture.records];
-  const continued = new Map<string, string>();
+  const continued = new Map<string, ContinuedOccurrence>();
   const wholeRow = (payloadJson: string) => comparableOccurrencePayload(payloadJson, continuity.keyFields);
+  const unrevisableRow = (payloadJson: string) =>
+    comparableOccurrencePayload(payloadJson, [...continuity.keyFields, ...registration.revisablePayloadFields ?? []]);
   const matchedFields = (payloadJson: string) => {
     const payload = JSON.parse(payloadJson) as Record<string, unknown>;
     return canonicalJson(Object.fromEntries(continuity.matchedBy.map((field) => [field, payload[field] ?? null])));
@@ -753,9 +791,9 @@ async function continueOccurrencesByContent(
     );
     return typeof date === "string" && startDate <= date && date <= endDate;
   };
-  for (const likeness of [wholeRow, matchedFields]) {
+  for (const likeness of [unrevisableRow, matchedFields]) {
     const candidates = Map.groupBy(
-      [...unclaimed].filter((row) => likeness === wholeRow || insideRange(row.payload_json)),
+      [...unclaimed].filter((row) => likeness === unrevisableRow || insideRange(row.payload_json)),
       (row) => likeness(row.payload_json),
     );
     for (const [index, record] of records.entries()) {
@@ -764,10 +802,13 @@ async function continueOccurrencesByContent(
       const prior = candidates.get(likeness(payloadJson))?.shift();
       if (!prior) continue;
       unclaimed.delete(prior);
-      continued.set(record.occurrenceKey, prior.occurrence_key);
+      continued.set(record.occurrenceKey, {
+        occurrenceKey: prior.occurrence_key,
+        sourceSequence: prior.held?.source_sequence ?? prior.occurrence_key,
+      });
       const priorPayload = JSON.parse(prior.payload_json) as Record<string, unknown>;
-      // A row wholly alike is the stored record, byte for byte.
-      const content = likeness === wholeRow
+      // A row wholly alike is the stored payload, byte for byte.
+      const content = wholeRow(payloadJson) === wholeRow(prior.payload_json)
         ? { contentHash: prior.content_hash, compactJson: prior.payload_json }
         : {
             contentHash: record.contentHash,
@@ -778,13 +819,14 @@ async function continueOccurrencesByContent(
                 .map((field) => [field, priorPayload[field]])),
             }),
           };
+      // The sequence stays this capture's own: two rows admitted by different
+      // captures may have had the same one, and a capture lists each once.
       records[index] = {
         ...record,
         ...content,
         occurrenceKey: prior.occurrence_key,
         collisionKey: prior.collision_key,
         providerKey: prior.provider_key,
-        sequenceLexeme: prior.sequence_lexeme,
         compact: JSON.parse(content.compactJson) as Record<string, unknown>,
       };
     }
@@ -812,8 +854,9 @@ async function continueOccurrencesByContent(
 /**
  * The transactions that only repeat another one of the same account (ADR 0181).
  * Alike rows are as many transactions as the most any one capture ever listed
- * together. The ledger holds more when captures keyed the same row differently.
- * An edited transaction is never listed.
+ * together, withdrawn ones included. The ledger holds more when captures keyed
+ * the same row differently. An edited transaction is listed only if one that
+ * stays has the same edits.
  */
 async function listSurplusCopies(
   transaction: PGliteTransaction,
@@ -826,10 +869,14 @@ async function listSurplusCopies(
   const capturedKeys = new Set(captured.map((row) => row.occurrenceKey));
   const capturedCount = new Map<string, number>();
   for (const row of captured) capturedCount.set(row.content, (capturedCount.get(row.content) ?? 0) + 1);
-  const repeated = [...Map.groupBy(
-    admitted.filter((row) => row.supported || capturedKeys.has(row.occurrence_key)),
-    (row) => contentOf(row.payload_json),
-  )].filter(([content, alike]) => alike.length > Math.max(1, capturedCount.get(content) ?? 0));
+  const contentByKey = new Map<string, string>();
+  const repeated: (readonly [content: string, alike: readonly AdmittedOccurrence[]])[] = [];
+  for (const [content, all] of Map.groupBy(admitted, (row) => contentOf(row.payload_json))) {
+    const alike = all.filter((row) => row.held?.supported || capturedKeys.has(row.occurrence_key));
+    if (alike.length <= Math.max(1, capturedCount.get(content) ?? 0)) continue;
+    repeated.push([content, alike]);
+    for (const row of all) contentByKey.set(row.occurrence_key, content);
+  }
   if (repeated.length === 0) return [];
   const listed = await txQuery<{ capture_id: string; occurrence_key: string }>(
     transaction,
@@ -839,26 +886,30 @@ async function listSurplusCopies(
        JOIN source_records record ON record.source_record_id = member.source_record_id
       WHERE capture.source_subject_id = ? AND capture.record_kind = ?
         AND record.occurrence_key IN (${TEXT_VALUES_SQL})`,
-    [sourceSubjectId, recordKind, JSON.stringify(repeated.flatMap(([, alike]) => alike.map((row) => row.occurrence_key)))],
+    [sourceSubjectId, recordKind, JSON.stringify([...contentByKey.keys()])],
   );
-  const contentByKey = new Map(repeated.flatMap(([content, alike]) => alike.map((row) => [row.occurrence_key, content] as const)));
   const mostListed = new Map(repeated.map(([content]) => [content, Math.max(1, capturedCount.get(content) ?? 0)]));
   for (const rows of Map.groupBy(listed.rows, (row) => row.capture_id).values())
     for (const [content, alike] of Map.groupBy(rows, (row) => contentByKey.get(row.occurrence_key)!))
       mostListed.set(content, Math.max(mostListed.get(content)!, alike.length));
   return repeated.flatMap(([content, alike]) => {
-    const kept = alike.filter((row) => capturedKeys.has(row.occurrence_key));
+    const listedNow = alike.filter((row) => capturedKeys.has(row.occurrence_key));
     const rest = alike.filter((row) => !capturedKeys.has(row.occurrence_key));
-    return rest.slice(Math.max(0, mostListed.get(content)! - kept.length))
-      .flatMap((row) => row.edited || row.transaction_id === null ? [] : [row.transaction_id]);
+    const others = Math.max(0, mostListed.get(content)! - listedNow.length);
+    const stayingEdits = new Set([...listedNow, ...rest.slice(0, others)].map((row) => row.edits));
+    return rest.slice(others).flatMap((row) =>
+      row.held === null || (row.edits !== null && !stayingEdits.has(row.edits)) ? [] : [row.held.transaction_id]);
   });
 }
+
+/** The admitted occurrence a captured row continues, and the identity of its transaction in the account. */
+type ContinuedOccurrence = Readonly<{ occurrenceKey: string; sourceSequence: string }>;
 
 /** The request with its records replaced, and the facts and supersessions that name a continued record re-keyed. */
 function withContinuedOccurrences(
   request: PGliteCanonicalFinancialCommitRequest,
   records: PGliteCanonicalSourceEvidence["records"],
-  continued: ReadonlyMap<string, string>,
+  continued: ReadonlyMap<string, ContinuedOccurrence>,
 ): PGliteCanonicalFinancialCommitRequest {
   if (continued.size === 0) return request;
   // A fact keyed apart from its occurrence would open a second transaction.
@@ -867,20 +918,18 @@ function withContinuedOccurrences(
       "occurrence-conflict",
       "A continued occurrence requires its fact to be keyed by that occurrence.",
     );
-  const continuedKey = (key: string) => continued.get(key) ?? key;
   return {
     ...request,
     capture: { ...request.capture, records },
-    transactions: request.transactions.map((fact) => ({
-      ...fact,
-      sourceOccurrenceKey: continuedKey(fact.sourceOccurrenceKey),
-      sourceSequence: continuedKey(fact.sourceSequence),
-    })),
+    transactions: request.transactions.map((fact) => {
+      const prior = continued.get(fact.sourceOccurrenceKey);
+      return prior ? { ...fact, sourceOccurrenceKey: prior.occurrenceKey, sourceSequence: prior.sourceSequence } : fact;
+    }),
     ...(request.occurrenceSupersessions
       ? {
           occurrenceSupersessions: request.occurrenceSupersessions.map((entry) => ({
             ...entry,
-            successorOccurrenceKey: continuedKey(entry.successorOccurrenceKey),
+            successorOccurrenceKey: continued.get(entry.successorOccurrenceKey)?.occurrenceKey ?? entry.successorOccurrenceKey,
           })),
         }
       : {}),
@@ -2562,6 +2611,8 @@ export type PGliteAdmittedFinancialCapture = Readonly<{
   accountId: Uint8Array;
   /** The capture gave an existing deposit account its first account number. */
   accountNumberAssigned: boolean;
+  /** The commit withdrew transactions that only repeated another one (ADR 0181). */
+  copiesWithdrawn: boolean;
 }>;
 
 /**
@@ -2598,7 +2649,8 @@ export async function refreshPGliteAdmittedFinancialProjection(
       Uint8Array.from(Buffer.from(row.transactionId.replaceAll("-", ""), "hex")))),
     ...refresh,
     // A note of any date may name the newly numbered account, so every Kind is re-derived (ADR 0171).
-    ...(admitted.some((entry) => entry.accountNumberAssigned) ? { refreshEnrichmentAll: true } : {}),
+    // A transaction whose copy is gone may now match its other account, wherever that one is.
+    ...(admitted.some((entry) => entry.accountNumberAssigned || entry.copiesWithdrawn) ? { refreshEnrichmentAll: true } : {}),
   });
 }
 
@@ -2755,6 +2807,7 @@ async function admitFinancialRequestInTransaction(
     capture,
     accountId,
     accountNumberAssigned: numberAssigned,
+    copiesWithdrawn: (request.occurrenceWithdrawals?.length ?? 0) > (submitted.occurrenceWithdrawals?.length ?? 0),
   };
 }
 

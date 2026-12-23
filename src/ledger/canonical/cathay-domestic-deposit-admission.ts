@@ -606,8 +606,8 @@ function validateCapture(
       amountDirection: direction,
       balance: balanceLexeme,
     };
-    const identity = Object.values(payload).join("|");
     if (description !== null) payload.description = description;
+    const identity = [transactionDateTime, amountLexeme, direction, balanceLexeme].join("|");
     return {
       sequence: sequenceLexeme,
       accountDate,

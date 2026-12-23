@@ -14,15 +14,21 @@ A copy can be older than the current collection period. The bank no longer lists
 
 ## Decision
 
-**A row's key comes from its accounting date, transaction time, amount, direction and balance.** The nth row with the same values in one response is the nth such transaction. The place in the list still has to be unique within a response, but it is no longer in the key or the payload.
+**A row's key comes from its transaction time, amount, direction and balance.** The nth row with the same values in one response is the nth such transaction. The place in the list still has to be unique within a response, but it is no longer in the key or the payload.
 
-**The description is not in the key.** It is a revisable payload field ([ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.md)), so a description the bank rewrites revises the transaction.
+**The description and the accounting date are not in the key.** They are revisable payload fields ([ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.md)), so one the bank rewrites revises the transaction. The transaction time is exact to the second and the balance follows every transaction, so the four fields identify the row without them.
 
-**The route declares `contentContinuity`.** It matches by the same five fields. They hold the date, so a match needs no check against the capture's range. A row therefore continues the transaction it was admitted under, whatever its old place was. A stored payload without one of the five fields is never recognized.
+**The route declares `contentContinuity`.** It matches by the same four fields. They hold the transaction date, so a match needs no check against the capture's range. A row therefore continues the transaction it was admitted under, whatever its old place was. A stored payload without one of the four fields is never recognized. The stored sequence is the row's own in each capture, because two rows admitted by different captures may have had the same place.
 
-**The next commit withdraws the surplus copies.** On a route with `contentContinuity` that may infer withdrawals, the store groups the supported transactions of the account by the matched fields. ADR 0005 reconciles alike rows as a multiset, so a group is as many transactions as the most any one capture of the account ever listed together. The store withdraws the rest. The proof is what the captures listed together, not absence, so it also holds for a copy older than the current range.
+**A row stored before ADR 0126 is recognized too.** Its accounting date had another field name, `accountDate`, and its transaction was identified by the place alone. The store therefore finds an occurrence's transaction by the record of its latest revision, not by its key. A row that continues such a transaction keeps the transaction's old identity.
 
-**The copy to keep is chosen in this order:** the one a person edited, the one the source still supports, the one admitted first. A transaction a person edited is never withdrawn.
+**The next commit withdraws the surplus copies.** On a route with `contentContinuity` that may infer withdrawals, the store groups the supported transactions of the account by the matched fields. ADR 0005 reconciles alike rows as a multiset, so a group is as many transactions as the most any one capture of the account ever listed together. That count includes transactions withdrawn since, so a cleanup does not lower it for the next one. The store withdraws the rest. The proof is what the captures listed together, not absence, so it also holds for a copy older than the current range.
+
+**The copy to keep is chosen in this order:** one a person edited, one the source still supports, one whose edits still stand, the one admitted first. A row of the capture continues that copy, even where another copy has the description the bank gives now.
+
+**This step does not lose an edit.** An edit is a note, tag or category, a decision on an invoice link or a transfer, or a rejected match. A copy with edits is withdrawn only if a copy that stays has the same ones. A split category or a transfer decision is never the same as another. An edit the person took back does not protect a copy.
+
+**The commit that withdraws copies derives every Kind again.** Two copies leave a transfer's other side ambiguous. Without a copy the match can hold, for a transaction of any date.
 
 A withdrawal is the `withdrawn` transition the store already uses. The transaction leaves the current projection. Its revisions, records and assertions stay.
 
@@ -32,11 +38,13 @@ A withdrawal is the `withdrawn` transition the store already uses. The transacti
 - **Withdraw every admitted row inside the range that the capture lacks.** Rejected. One wrong empty response would withdraw a year of transactions, and it would not reach the copies older than the range.
 - **A repair step when the App starts.** Rejected. The commit already holds the account's rows, and a withdrawal needs a capture as its provenance.
 - **Hide the copies in the reports.** Rejected. Every reader would need the rule, and the ledger would still hold two transactions for one.
-- **Refuse a rewritten description, as the foreign-currency route does.** Rejected. The route accepted one before, and the five fields identify the row without it.
+- **Refuse a rewritten description, as the foreign-currency route does.** Rejected. The route accepted one before, and the four fields identify the row without it.
 
 ## Consequences
 
 - The next Cathay domestic sync removes the copies from every total. Past reports read at an earlier knowledge point still show them.
-- If a person edited more copies of one transaction than there are real ones, those copies stay visible.
-- A balance or date the bank restates gives the row a new identity. It is added beside the old one, unless both syncs had the same start and end date. This was so before.
+- If a person edited more copies of one transaction than there are real ones, and edited them differently, those copies stay visible.
+- A second sync with the same start and end date still withdraws a transaction the bank no longer lists, edited or not. A copy with edits can leave that way too. If no other copy has edits, the next sync that lists the transaction brings it back.
+- The first sync stores each listed row once more, because its sequence was its place. Later syncs reuse that record.
+- A balance or transaction time the bank restates gives the row a new identity. It is added beside the old one, unless both syncs had the same start and end date. This was so before.
 - An App version older than this one adds the rows again under their places. The next sync with this version withdraws those copies.
