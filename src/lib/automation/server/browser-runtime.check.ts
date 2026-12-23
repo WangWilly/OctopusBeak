@@ -47,8 +47,9 @@ test("Cathay login carries the verified automation-flag compatibility setting", 
   const cathayProfile = await runtime.resolve("cathay-login");
 
   assert.deepEqual(cathayProfile.args, ["--disable-blink-features=AutomationControlled"]);
-  assert.equal(cathayProfile.headless, false);
-  assert.equal(cathayProfile.identity.profileRevision, 4);
+  assert.equal(cathayProfile.headless, true);
+  assert.equal(cathayProfile.channel, "chromium");
+  assert.equal(cathayProfile.identity.profileRevision, 5);
   assert.deepEqual(cathayProfile.cookieReset, {
     domain: "cathaybk.com.tw",
     retainedNames: ["CUB.eBank.DeviceId"],

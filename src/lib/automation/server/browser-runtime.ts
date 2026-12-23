@@ -26,6 +26,12 @@ export type BrowserRuntimeConfiguration = Readonly<{
   args: readonly string[];
   /** Launch the browser headed (a visible window) instead of headless. */
   headless: boolean;
+  /**
+   * The Playwright channel naming the Chromium build: `"chromium"` is the full
+   * browser (whose headless mode is the "new headless", with a headed-like
+   * fingerprint); omitting it keeps the smaller headless shell.
+   */
+  channel?: "chromium";
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -60,6 +66,7 @@ type ProfileSettings = Readonly<{
   revision: number;
   compatibilityArgs: readonly string[];
   headless: boolean;
+  channel?: "chromium";
   cookieReset: BrowserCookieReset | null;
 }>;
 
@@ -77,9 +84,10 @@ const profileSettings: Readonly<Record<BrowserRuntimeProfileId, ProfileSettings>
     cookieReset: { domain: "ctbcbank.com", retainedNames: [] },
   },
   "cathay-login": {
-    revision: 4,
+    revision: 5,
     compatibilityArgs: ["--disable-blink-features=AutomationControlled"],
-    headless: false,
+    headless: true,
+    channel: "chromium",
     cookieReset: { domain: "cathaybk.com.tw", retainedNames: [CATHAY_TRUSTED_DEVICE_COOKIE] },
   },
   "esun-login": {
@@ -169,6 +177,7 @@ export function createBrowserRuntime(dependencies: BrowserRuntimeDependencies = 
         userAgent: `Mozilla/5.0 (${platformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromiumVersion} Safari/537.36`,
         args: [...settings.compatibilityArgs],
         headless: settings.headless,
+        ...(settings.channel ? { channel: settings.channel } : {}),
         cookieReset: settings.cookieReset,
       };
     },

@@ -29,6 +29,7 @@ export type AppWorkflowBrowserLaunchOptions = Readonly<{
   acceptDownloads: false;
   args: string[];
   headless: boolean;
+  channel?: string;
   locale: "zh-TW";
   viewport: { width: 1280; height: 900 };
   userAgent?: string;
@@ -413,6 +414,7 @@ async function hostPage<T>(
         headless: profileConfiguration.headless,
         args: [...launchOptions.args, ...profileConfiguration.args],
         userAgent: profileConfiguration.userAgent,
+        ...(profileConfiguration.channel ? { channel: profileConfiguration.channel } : {}),
       });
     } catch (error) {
       if (input.signal.aborted) throw error;
