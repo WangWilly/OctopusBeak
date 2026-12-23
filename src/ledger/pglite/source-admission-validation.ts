@@ -43,13 +43,16 @@ export type PGliteCanonicalAdmissionFailureReason =
 export class PGliteCanonicalSourceAdmissionError extends Error {
   readonly reason: PGliteCanonicalAdmissionFailureReason;
   readonly code: PGliteCanonicalAdmissionFailureReason;
+  /** The names, never the values, of the fields in which a refused record differs from the admitted one. */
+  readonly conflictFields?: readonly string[];
 
   constructor(
     reason: PGliteCanonicalAdmissionFailureReason,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; conflictFields?: readonly string[] },
   ) {
     super(message, options);
+    if (options?.conflictFields) this.conflictFields = options.conflictFields;
     this.name = "PGliteCanonicalSourceAdmissionError";
     this.reason = reason;
     this.code = reason;

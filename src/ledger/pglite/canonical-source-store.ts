@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PGliteStore, PGliteTransaction } from "./transaction.ts";
 import { captureSourceRecordIdsSql } from "./capture-manifest.ts";
 import { insertPGliteCanonicalCommit } from "./canonical-commit.ts";
@@ -516,14 +517,18 @@ async function assertOccurrenceContinuity(
     for (const row of prior.rows) {
       const priorJson = comparableOccurrencePayload(row.payload_json, revisableFields);
       const providerMatches = row.provider_key === record.providerKey;
-      if (
-        !providerMatches ||
-        !samePersistedOccurrenceGroup(row, record.occurrenceGroup) ||
-        priorJson !== comparablePayloadJson
-      ) {
+      const groupMatches = samePersistedOccurrenceGroup(row, record.occurrenceGroup);
+      if (!providerMatches || !groupMatches || priorJson !== comparablePayloadJson) {
         throw new PGliteCanonicalSourceAdmissionError(
           "occurrence-conflict",
           "Source occurrence content or group identity overwrite is forbidden.",
+          {
+            conflictFields: [
+              ...(providerMatches ? [] : ["providerKey"]),
+              ...(groupMatches ? [] : ["occurrenceGroup"]),
+              ...differingFields(JSON.parse(priorJson), JSON.parse(comparablePayloadJson)),
+            ],
+          },
         );
       }
     }
@@ -579,6 +584,19 @@ function comparableOccurrencePayload(payloadJson: string, revisableFields: reado
     else for (const element of Array.isArray(parsed[list!]) ? parsed[list!] as Record<string, unknown>[] : []) delete element[member];
   }
   return canonicalJson(parsed);
+}
+
+/** The dotted paths at which two parsed payloads differ. A list is compared whole, so its path has no index. */
+function differingFields(prior: unknown, current: unknown, path = ""): string[] {
+  if (isPlainObject(prior) && isPlainObject(current)) {
+    return [...new Set([...Object.keys(prior), ...Object.keys(current)])].sort()
+      .flatMap((key) => differingFields(prior[key], current[key], path ? `${path}.${key}` : key));
+  }
+  return isDeepStrictEqual(prior, current) ? [] : [path];
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
