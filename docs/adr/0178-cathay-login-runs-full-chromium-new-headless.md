@@ -1,10 +1,10 @@
 # Cathay login runs full Chromium in new headless mode
 
-Status: accepted; live Cathay sign-in confirmed on 2026-12-23.
+Status: accepted; live Cathay sign-in confirmed.
 
 ## Context
 
-Cathay United Bank fronts its sign-in with a Cloudflare challenge. The App's workflow browser runs headless, and `chromium.launchPersistentContext({ headless: true })` resolves to the small **headless shell** build ([ADR 0033](0033-browser-runtime-profiles.md)). Live syncs showed the shell getting HTTP 403 `source-access-challenged` (2026-12-23 08:11, 09:25, 11:00, and 12:17), while a headed launch signed in (11:24 and 11:59). A first fix made Cathay headed — a visible window — and that signed in, but opens a window during each run.
+Cathay United Bank fronts its sign-in with a Cloudflare challenge. The App's workflow browser runs headless, and `chromium.launchPersistentContext({ headless: true })` resolves to the small **headless shell** build ([ADR 0033](0033-browser-runtime-profiles.md)). In live syncs the shell always got HTTP 403 `source-access-challenged`, while a headed launch signed in. A first fix made Cathay headed — a visible window — and that signed in, but opens a window during each run.
 
 A read-only fingerprint comparison isolated the difference. The default headless launch reports `navigator.plugins.length === 0` and `window.chrome` absent, while the full Chromium build launched in its **new headless** mode reports `navigator.plugins.length === 5`, matching a headed Chrome. Playwright reaches new headless on full Chromium via `channel: "chromium"`, not through the shell.
 
@@ -14,7 +14,7 @@ A read-only fingerprint comparison isolated the difference. The default headless
 - Other profiles stay on the default headless shell.
 - A headed launch for Cathay was tried and is removed in favour of new headless once the new-headless live sign-in passed.
 
-The live Cathay sync on 2026-12-23 13:40 authenticated (`authentication-completed`), collected and admitted statement records, and then stopped on the unrelated [current-balance validation](0177.md) issue — confirming new headless passes the Cloudflare challenge without a window.
+A live Cathay sync in this mode authenticated (`authentication-completed`) and admitted statement records. New headless therefore passes the Cloudflare challenge without a window.
 
 ## Consequences
 

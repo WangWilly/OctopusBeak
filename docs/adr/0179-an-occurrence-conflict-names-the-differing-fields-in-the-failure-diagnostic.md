@@ -8,7 +8,7 @@ Extends the sanitized failure record of [ADR 0109](0109-a-failed-snapshot-check-
 
 The ledger refuses a recollected record whose occurrence key it already holds when anything else about the record changed. The failure diagnostic says `occurrence-conflict` and points at the throw, but not at what changed.
 
-Cathay's foreign-currency statements failed this way on 2026-12-23, twice. The two likely causes need opposite fixes. If the bank rewrote a text field, the route should declare that field revisable ([ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.md)). If the bank gave the sequence number to another transaction, the number is not an identity and the route needs a new one. The diagnostic could not tell them apart.
+Cathay's foreign-currency statements failed this way. The two likely causes need opposite fixes. If the bank rewrote a text field, the route should declare that field revisable ([ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.md)). If the bank gave the sequence number to another transaction, the number is not an identity and the route needs a new one. The diagnostic could not tell them apart.
 
 ## Decision
 

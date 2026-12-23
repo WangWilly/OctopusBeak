@@ -43,13 +43,13 @@ This replay uses the images that chose the threshold, so it shows that the parts
 
 ## Live syncs
 
-The first live sync ran on 2026-12-23 at 08:11, after Cathay's overnight maintenance. The solver answered the first image, and `/MyBank/Home/ChkImgCode` replied `True`. The page then posted the sign-in to `/MyBank/Quicklinks/Home/NormalSignin`, and Cloudflare answered HTTP 403 with the page 「存取已被封鎖 | Access Blocked」. The bank therefore never judged the sign-in details.
+In the first live sync the solver answered the first image, and `/MyBank/Home/ChkImgCode` replied `True`. The page then posted the sign-in to `/MyBank/Quicklinks/Home/NormalSignin`, and Cloudflare answered HTTP 403 with the page 「存取已被封鎖 | Access Blocked」. The bank therefore never judged the sign-in details.
 
-The page lists three possible reasons and does not say which one applied: too many attempts in a short time, automated or unusual traffic, or a network location that is not permitted. The login page served that morning carries Cloudflare's JavaScript detection script. The page saved before the maintenance does not. An ordinary browser on the same network signed in later that morning, so the network location is not the reason.
+The page lists three possible reasons and does not say which one applied: too many attempts in a short time, automated or unusual traffic, or a network location that is not permitted. The login page now carries Cloudflare's JavaScript detection script. The page saved for this calibration does not. An ordinary browser on the same network is let through, so the network location is not the reason.
 
-A second sync at 09:25, with no debugging tool attached to its browser, also ended at the firewall. Cathay therefore appears to refuse the App's automated browser, although the page does not confirm it. The workflow reports this page as `source-access-challenged` and does not try again.
+A second sync, with no debugging tool attached to its browser, also ended at the firewall. Cathay therefore appears to refuse the App's automated browser, although the page does not confirm it. The workflow reports this page as `source-access-challenged` and does not try again.
 
 ## Limits
 
 - The threshold was chosen on the same images that measure it. There is no held-out set.
-- The live evidence for the solver is two syncs that got past the CAPTCHA. No live sync has finished, because Cathay's firewall refuses the sign-in that follows.
+- The live evidence for the solver is two syncs that got past the CAPTCHA. Cathay's firewall refused the sign-in that followed both. [ADR 0178](../adr/0178-cathay-login-runs-full-chromium-new-headless.md) records the browser mode that it lets through.

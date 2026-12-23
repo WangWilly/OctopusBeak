@@ -8,7 +8,7 @@ Refines [ADR 0055](0055-revisable-payload-fields-continue-admitted-occurrences.m
 
 Each row of Cathay's foreign-currency statement carries a `sequenceNumber`. The App built the row's identity from the account, the currency and that number.
 
-The number is the row's place in the returned list. When the list changes, the same number names another transaction. On 2026-12-23 the diagnostic of [ADR 0179](0179-an-occurrence-conflict-names-the-differing-fields-in-the-failure-diagnostic.md) showed a refused recapture that differed in amount, balance, direction, date, description and rate, all at once. The ledger was right to refuse it. Every later sync would have been refused too.
+The number is the row's place in the returned list. When the list changes, the same number names another transaction. The diagnostic of [ADR 0179](0179-an-occurrence-conflict-names-the-differing-fields-in-the-failure-diagnostic.md) showed a refused recapture that differed in amount, balance, direction, date, description and rate, all at once. The ledger was right to refuse it. Every later sync would have been refused too.
 
 The response holds no other identifier. The foreign-currency scope never infers a withdrawal from absence, so a new key formula alone would leave every admitted transaction in place and add it a second time under its new key.
 

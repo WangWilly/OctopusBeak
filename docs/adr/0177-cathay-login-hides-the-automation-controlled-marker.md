@@ -4,7 +4,7 @@ Status: accepted; live Cathay sign-in pending confirmation.
 
 ## Context
 
-Cathay United Bank's sign-in form gained a five-digit image CAPTCHA near 2026-12-21, and its login submission is then guarded by a Cloudflare challenge. In two live syncs run from the owner's App on 2026-12-23 the browser answered the CAPTCHA correctly but the login POST came back HTTP 403 "存取已被封鎖" (Access Blocked). An ordinary browser on the same network signed in the same day, so the block targets the App's browser rather than the network position.
+Cathay United Bank's sign-in form gained a five-digit image CAPTCHA near 2026-12-21, and its login submission is then guarded by a Cloudflare challenge. In live syncs the App's browser answered the CAPTCHA correctly but the login POST came back HTTP 403 "存取已被封鎖" (Access Blocked). An ordinary browser on the same network is let through, so the block targets the App's browser rather than the network position.
 
 The App runs its workflow browser headlessly through [Browser Runtime](../specs/browser-runtime-design.md). The `cathay-login` profile ([ADR 0033](0033-browser-runtime-profiles.md) and [ADR 0050](0050-cathay-trusted-device-registration.md)) launches with no compatibility arguments, so page JavaScript observes `navigator.webdriver === true`, the standard automation marker. The `ctbc-login` profile already disables the Blink `AutomationControlled` feature, which removes that marker, and that is the only compatibility setting any source profile carries.
 

@@ -148,7 +148,7 @@ async function withCathay(
       } else if (pathname === "/fixture/password-reminder") {
         void route.fulfill({
           contentType: "text/html; charset=utf-8",
-          body: `<p>距離登出尚餘 591 秒</p><h2>溫馨提醒</h2>
+          body: `<p>距離登出尚餘 600 秒</p><h2>溫馨提醒</h2>
             <p>您的網銀密碼已超過半年未更新。為提升您的帳戶安全，建議變更密碼。</p>
             <a onclick="count('passwordChanges')">立即變更</a>
             <a onclick="${fixture.reminderStuck ? `count('reminderSkips')` : `count('reminderSkips'); location.href = '/OnlineBanking/Home'`}">暫不變更</a>
