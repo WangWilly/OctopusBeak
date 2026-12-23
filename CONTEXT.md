@@ -1014,7 +1014,7 @@ The once-daily start, at one time shared by every enabled source, of an Automati
 _Avoid_: Per-source schedule, background OTP prompt, exchange-rate schedule
 
 **User-action failure**:
-An Automation Task Run outcome that only the person can resolve, such as an untrusted device, rejected Sign-in Details, an account restriction, or an outdated provider protocol. A sync's summary notification leads with it and opens where the person resolves it; transient failures are only counted there.
+An Automation Task Run outcome that only the person can resolve, such as an untrusted device, a Full browser not yet downloaded, rejected Sign-in Details, an account restriction, or an outdated provider protocol. A sync's summary notification leads with it and opens where the person resolves it; transient failures are only counted there.
 _Avoid_: Transient failure, retryable failure, human assistance
 
 **Session takeover**:
@@ -1080,6 +1080,10 @@ _Avoid_: Cancelled run, failed run, partial run
 **Browser execution profile**:
 A named, versioned browser environment required by an automation source, applied consistently throughout an Automation Task Run. A run uses its selected profile without silently trying alternative profiles when the source rejects access.
 _Avoid_: Solver profile, browser engine selection, arbitrary launch settings
+
+**Full browser**:
+The complete Chromium build that some Browser execution profiles require because their source refuses the smaller headless shell. The installer does not carry it. The App downloads one pinned build from Google after the person agrees in sign-in settings, and a run that needs it before then ends as a User-action failure (ADR 0182).
+_Avoid_: Headless shell, the person's own Chrome, bundled browser
 
 **Active automation task run**:
 An Automation Task Run that has not yet reached a terminal outcome, from the moment its task is claimed until its finalization. At most one exists per automation task, and it alone accepts status changes, cancellation, force-quit, and finalization for that run.
