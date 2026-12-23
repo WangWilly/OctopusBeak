@@ -60,7 +60,8 @@ type Fixture = Readonly<{
  * wrong answer clears every field, shows a message and submits nothing. A
  * right one runs `script`: `home()` opens the signed-in page, `otp()` shows
  * the one-time-code wall, `blocked()` opens the 403 page the bank's firewall
- * answers a sign-in with. With `captcha: "off"` the form has no CAPTCHA. A `duplicate` session opens the 貼心提醒 modal after the
+ * answers a sign-in with, and `reminder()` opens the page that suggests
+ * changing an old password. With `captcha: "off"` the form has no CAPTCHA. A `duplicate` session opens the 貼心提醒 modal after the
  * password is typed; its 登出 closes it and clears the form. Counts live in
  * sessionStorage so they survive the navigation to the signed-in page.
  */
@@ -114,6 +115,7 @@ async function withCathay(
               }
               function home() { location.href = "/OnlineBanking/Home"; }
               function blocked() { location.href = "/MyBank/Quicklinks/Home/NormalSignin"; }
+              function reminder() { location.href = "/fixture/password-reminder"; }
               function otp() { document.getElementById("otp").hidden = false; }
               function refuse(message) {
                 count("refusals");
@@ -138,6 +140,15 @@ async function withCathay(
           status: 403,
           contentType: "text/html; charset=utf-8",
           body: "<title>存取已被封鎖 | Access Blocked - 國泰世華銀行</title><h1>存取已被封鎖<br>Access Blocked</h1>",
+        });
+      } else if (pathname === "/fixture/password-reminder") {
+        void route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<p>距離登出尚餘 591 秒</p><h2>溫馨提醒</h2>
+            <p>您的網銀密碼已超過半年未更新。為提升您的帳戶安全，建議變更密碼。</p>
+            <a onclick="count('passwordChanges')">立即變更</a>
+            <a onclick="count('reminderSkips'); location.href = '/OnlineBanking/Home'">暫不變更</a>
+            <script>${count}</script>`,
         });
       } else if (pathname === "/OnlineBanking/Home") {
         void route.fulfill({
@@ -262,6 +273,16 @@ test("a CAPTCHA answer Cathay refuses is a provider rejection and submits no sig
     assert.equal(run.classify(error), "captcha-provider-rejected");
     assert.equal(await stored(page, "refusals"), "1");
     assert.equal(await stored(page, "logins"), null);
+  }));
+
+test("Cathay's reminder of an old password is skipped once and never opens the password change", () =>
+  withCathay("reminder()", async (page) => {
+    const run = recordedRun(page, solve);
+    await signInCathay(run, page);
+    assert.deepEqual(run.codes, [STARTED, READY, ...FILLED, ...SUBMIT, DONE]);
+    assert.equal(page.url(), HOME_URL);
+    assert.equal(await stored(page, "reminderSkips"), "1");
+    assert.equal(await stored(page, "passwordChanges"), null);
   }));
 
 test("a sign-in Cathay's firewall blocks ends at once as source-access-challenged", () =>

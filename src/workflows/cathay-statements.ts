@@ -727,6 +727,17 @@ async function skipCathayTrustDevicePrompt(scope: FrameScope): Promise<boolean> 
   return true;
 }
 
+/** After sign-in Cathay may suggest changing a password older than half a year. Skipping keeps the password as it is. */
+export async function skipCathayPasswordReminder(scope: FrameScope): Promise<boolean> {
+  const { page } = scope;
+  const reminder = page.getByText(/網銀密碼已超過.{1,6}未更新/u).filter({ visible: true }).first();
+  if (!(await scope.race(reminder.isVisible().catch(() => false)))) return false;
+  const later = page.getByText("暫不變更", { exact: true }).filter({ visible: true });
+  await scope.withSignal((signal) => later.click({ timeout: 10_000, signal }));
+  await scope.withSignal((signal) => reminder.waitFor({ state: "hidden", timeout: 15_000, signal }));
+  return true;
+}
+
 export const CATHAY_OTP_CHALLENGE = "#OtpMailPassword, #js-otp-send, #js-otp-email-send, .js-otp-view";
 
 /** The 403 page Cathay's firewall answers a sign-in with, in place of the bank's own page. */
@@ -818,7 +829,7 @@ export function cathaySignInPlan(credentials: CathayCredentials, event: Workflow
       answer: (page) => page.locator(CATHAY_CAPTCHA_INPUT_SELECTOR),
     },
     submit: (scope) => clickCathayLogin(scope, progress(scope)),
-    prompts: skipCathayTrustDevicePrompt,
+    prompts: async (scope) => await skipCathayPasswordReminder(scope) || await skipCathayTrustDevicePrompt(scope),
     dialogs: "accept-for-page",
     session: { none: "GetJWT customer check runs in collection" },
     timeoutMs: 120_000,

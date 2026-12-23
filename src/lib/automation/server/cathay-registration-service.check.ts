@@ -33,6 +33,7 @@ type FixtureOptions = Readonly<{
   view?: "sms" | "email-behind-toggle";
   codeOutcome?: "expired";
   captcha?: boolean;
+  passwordReminder?: boolean;
 }>;
 
 type FixtureLog = {
@@ -63,7 +64,7 @@ async function sendsRecorded(log: FixtureLog, count: number): Promise<readonly s
 
 let fixtureRuns = 0;
 
-function loginPage({ view = "sms", captcha = false }: FixtureOptions) {
+function loginPage({ view = "sms", captcha = false, passwordReminder = false }: FixtureOptions) {
   return `<!doctype html><meta charset="utf-8"><title>Synthetic Cathay</title>
 <input id="CustID"><input id="UserIdKeyin"><input id="PasswordKeyin" type="password">
 ${captcha ? `<input id="ImageCheckCode" maxlength="5"><img id="ChkCodeImg" src="${pngDataUrl(70, 22)}" width="80" height="32"><p id="captcha-error" hidden></p>` : ""}
@@ -89,7 +90,7 @@ ${captcha ? `<input id="ImageCheckCode" maxlength="5"><img id="ChkCodeImg" src="
 <script>
 const $ = (id) => document.getElementById(id);
 const post = (path) => fetch(path, { method: "POST", credentials: "include" }).then((response) => response.json());
-const home = () => { location.href = "/OnlineBanking/Home"; };
+const home = () => { location.href = "${passwordReminder ? "/fixture/password-reminder" : "/OnlineBanking/Home"}"; };
 let channel = null;
 document.querySelector(".js-login").onclick = async () => {
   if ($("ImageCheckCode") && $("ImageCheckCode").value !== ${JSON.stringify(CAPTCHA_ANSWER)}) {
@@ -148,6 +149,12 @@ async function installCathayFixture(context: BrowserContext, options: FixtureOpt
           headers: {
             "set-cookie": "CUB.eBank.DeviceId=synthetic-device; Domain=.cathaybk.com.tw; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax",
           },
+        });
+      case "/fixture/password-reminder":
+        return await route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><meta charset="utf-8"><p>您的網銀密碼已超過半年未更新。為提升您的帳戶安全，建議變更密碼。</p>
+<a>立即變更</a><a onclick="location.href = '/OnlineBanking/Home'">暫不變更</a>`,
         });
       case "/OnlineBanking/Home":
         return await route.fulfill({ contentType: "text/html; charset=utf-8", body: '<!doctype html><meta charset="utf-8"><a href="#">登出</a>' });
@@ -304,6 +311,17 @@ test("registration stops after three refused CAPTCHA answers without signing in"
     assert.equal(log.logins, 0);
     assert.equal(lock.holder(), null);
   }, { solver });
+});
+
+test("registration gets past Cathay's reminder of an old password on a device it already trusts", async () => {
+  await withFixture({ passwordReminder: true }, async ({ service, log }) => {
+    const sms = await service.start();
+    const registrationId = sms.status === "code-required" ? sms.registrationId : "";
+    assert.deepEqual(await service.submitCode(registrationId, CODE), { status: "registered", channels: ["sms"] });
+    assert.deepEqual(await service.start(), { status: "registered", channels: [] });
+    assert.equal(log.trustedLogins, 1);
+    assert.deepEqual(log.sends, ["sms"], "a trusted device asks for no second code");
+  });
 });
 
 test("registration switches to the Email code when Cathay keeps its sender behind the Email link", async () => {

@@ -11,10 +11,12 @@ import {
   clickFirstVisible,
   enterCathayCredentials,
   isCathaySignedIn,
+  skipCathayPasswordReminder,
   submitCathayLogin,
   type CathayCredentials,
 } from "./cathay-statements.ts";
 import { CATHAY_BANK_ENTRY_URL, CATHAY_TRUSTED_DEVICE_COOKIE, navigateToCathayLoginForm } from "./cathay-login.ts";
+import { frameScope } from "./frame-scope.ts";
 
 export type CathayOtpChannel = "email" | "sms";
 
@@ -141,11 +143,16 @@ async function submitSignIn(
   return true;
 }
 
+async function signedInPastReminder(page: Page, signal: AbortSignal): Promise<boolean> {
+  await skipCathayPasswordReminder(frameScope(page, signal));
+  return await isCathaySignedIn(page);
+}
+
 async function signInOutcome(page: Page, ports: CathayDeviceRegistrationPorts): Promise<"signed-in" | "challenge" | null> {
   for (let attempt = 1; attempt <= MAX_CAPTCHA_ATTEMPTS; attempt += 1) {
     if (!(await submitSignIn(page, ports))) continue;
     const outcome = await firstOutcome(page, ports.signal, 60_000, [
-      ["signed-in", () => isCathaySignedIn(page)],
+      ["signed-in", () => signedInPastReminder(page, ports.signal)],
       ["challenge", () => visible(page.locator(CATHAY_OTP_CHALLENGE))],
       ["challenge", () => visible(page.locator("a").filter({ hasText: "Email驗證" }))],
       ["blocked", () => cathayAccessBlocked(page)],
@@ -200,7 +207,7 @@ async function advance(
       await submit.click();
       const outcome = await firstOutcome(page, signal, 45_000, [
         ["trust-prompt", () => visible(cathayTrustDevicePrompt(page))],
-        ["signed-in", () => isCathaySignedIn(page)],
+        ["signed-in", () => signedInPastReminder(page, signal)],
         ["code-expired", () => visible(page.getByText(/驗證碼.{0,6}(逾時|過期|失效)/u))],
         ["code-rejected", () => visible(page.getByText(/驗證碼.{0,6}(錯誤|不正確|不符)|驗證失敗/u))],
       ] as const);
