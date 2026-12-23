@@ -407,6 +407,7 @@ function localDateToUtcMicros(value: string): number {
 }
 
 type ValidatedCathayRow = {
+  /** The row's place in this response's list. It shifts between syncs, so it is no identity (ADR 0181). */
   sequence: string;
   accountDate: string;
   transactionDateTime: string;
@@ -416,6 +417,8 @@ type ValidatedCathayRow = {
   amount: ExactDecimal;
   direction: "inflow" | "outflow";
   balance: ExactDecimal;
+  /** What tells the row from every other: all it carries but its description, which the bank may rewrite. */
+  identity: string;
   payload: string;
 };
 
@@ -597,13 +600,13 @@ function validateCapture(
         : null;
     const direction = incomeLexeme === null ? "outflow" : "inflow";
     const payload: Record<string, string> = {
-      sequenceNumber: sequenceLexeme,
       accountingDate: accountDate,
       txnDateTime: transactionDateTime,
       amount: amountLexeme,
       amountDirection: direction,
       balance: balanceLexeme,
     };
+    const identity = Object.values(payload).join("|");
     if (description !== null) payload.description = description;
     return {
       sequence: sequenceLexeme,
@@ -615,6 +618,7 @@ function validateCapture(
       amount,
       direction,
       balance,
+      identity,
       payload: JSON.stringify(payload),
     } satisfies ValidatedCathayRow;
   });
@@ -817,24 +821,21 @@ function exactAmount(value: ExactDecimal): { coefficient: string; scale: number 
 function depositRecord(
   accountNo: string,
   row: ValidatedCathayRow,
+  nthAlike: number,
 ): CanonicalFinancialDepositRecord {
   if (row.balance.coefficient < 0n)
     throw new Error("Cathay domestic negative balance is unsupported by the canonical deposit contract.");
   const [localDate, localTime] = row.transactionDateTime.split("T") as [string, string];
+  const rowKey = `${accountNo}|${row.identity}|${nthAlike}`;
+  const occurrenceKey = cathayOpaqueIdentity(`cathay/domestic-deposit/occurrence/v2|${rowKey}`);
   return {
-    occurrenceKey: cathayOpaqueIdentity(
-      `cathay/domestic-deposit/occurrence/v1|${accountNo}|${row.sequence}|${row.payload}`,
-    ),
-    collisionKey: cathayOpaqueIdentity(
-      `cathay/domestic-deposit/collision/v1|${accountNo}|${row.sequence}|${row.payload}`,
-    ),
-    providerKey: cathayOpaqueIdentity(
-      `cathay/domestic-deposit/provider/v1|${accountNo}|${row.sequence}`,
-    ),
+    occurrenceKey,
+    collisionKey: cathayOpaqueIdentity(`cathay/domestic-deposit/collision/v2|${rowKey}`),
+    providerKey: cathayOpaqueIdentity(`cathay/domestic-deposit/provider/v2|${rowKey}`),
     contentHash: cathayOpaqueIdentity(
       `cathay/domestic-deposit/content/v1|${accountNo}|${row.payload}`,
     ),
-    sequenceLexeme: row.sequence,
+    sequenceLexeme: occurrenceKey,
     compactJson: row.payload,
     amount: exactAmount(row.amount),
     balanceAfter: exactAmount(row.balance),
@@ -869,6 +870,7 @@ export function admitCathayDomesticDepositCapture(
   const identityEpochKey = cathayOpaqueIdentity(validated.identityEpoch);
   const contractFingerprint = cathayOpaqueIdentity(scope.contractFingerprint);
   const preflightFingerprint = cathayOpaqueIdentity(scope.preflightFingerprint);
+  const rowsAlike = new Map<string, number>();
   return admitCanonicalFinancialDepositCapture({
     captureId: idToString(uuidV7()),
     authorityRoute: validated.authorityRoute,
@@ -938,6 +940,10 @@ export function admitCathayDomesticDepositCapture(
         responseDigest: page.responseDigest,
       }),
     })),
-    records: scope.rows.map((row) => depositRecord(scope.accountNo, row)),
+    records: scope.rows.map((row) => {
+      const nthAlike = (rowsAlike.get(row.identity) ?? 0) + 1;
+      rowsAlike.set(row.identity, nthAlike);
+      return depositRecord(scope.accountNo, row, nthAlike);
+    }),
   });
 }

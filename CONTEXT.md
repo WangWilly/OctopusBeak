@@ -416,7 +416,7 @@ A user-governed presentation grouping that may place multiple source-scoped Fina
 _Avoid_: Canonical account, reconciliation group, calculation authority
 
 **Source assertion lifecycle**:
-The append-only, provenance-bearing history `observed`, `revised`, `withdrawn`, and `restored` describing what a source asserts about a canonical projection. Only an explicit source tombstone or absence from a comparable contract-declared complete scope may withdraw a claim, and later reassertion of the same stable key may restore it; users cannot initiate either action, and neither action implies refund, reversal, cancellation, deletion, or Contract Purge.
+The append-only, provenance-bearing history `observed`, `revised`, `withdrawn`, and `restored` describing what a source asserts about a canonical projection. Only an explicit source tombstone, absence from a comparable contract-declared complete scope, or proof from the source's own captures that the claim only repeats another one may withdraw a claim, and later reassertion of the same stable key may restore it; users cannot initiate either action, and neither action implies refund, reversal, cancellation, deletion, or Contract Purge.
 _Avoid_: Economic transaction status, incomplete-scope absence, user withdrawal, contract purge
 
 **Import run**:

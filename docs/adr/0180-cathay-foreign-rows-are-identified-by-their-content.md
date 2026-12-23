@@ -47,4 +47,4 @@ A paired row takes over the admitted occurrence, collision and provider keys, th
 - An amount or a direction the bank rewrites is not recognized, and the row is added beside the old one.
 - A removed row stays in the ledger, as before. If a new row in the same range has its amount, currency and direction, that sync is refused.
 - An App version older than this one adds the content-keyed rows again under their numbers.
-- Cathay's domestic rows also have the sequence number in their key. That route withdraws a missing row only when a later capture has the same start and end date, so a renumbered list on another day adds the rows again. This decision does not change it.
+- Cathay's domestic rows had the same number in their key. [ADR 0181](0181-cathay-domestic-rows-are-identified-by-their-content-and-surplus-copies-are-withdrawn.md) changes that route.
