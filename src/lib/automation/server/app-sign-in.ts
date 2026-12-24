@@ -23,7 +23,7 @@ export type AppSignInRequest = Readonly<Omit<AppSignInPage, "fields"> & {
 /** A signed-in session the App hands to the page that collects. */
 export type HandedOverSession = Readonly<{
   cookies: Parameters<BrowserContext["addCookies"]>[0];
-  /** The page the provider showed once signed in, kept because opening its address again may not show it. */
+  /** The page the provider showed once signed in, kept because a provider may refuse its address when it is opened on its own. */
   document: Readonly<{ url: string; html: string }>;
 }>;
 

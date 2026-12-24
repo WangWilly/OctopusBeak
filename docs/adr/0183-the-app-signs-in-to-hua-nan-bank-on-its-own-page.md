@@ -23,7 +23,7 @@ Hua Nan Bank's CAPTCHA stage, its image source owner and its calibration entry a
 - **Show the page and let the person sign in or press the button.** Rejected. The person has already authorised the sync and saved the details, and Turnstile passes without them. A click would add a step to every sync and stop scheduled collection.
 - **Collect on the Electron page as well.** Rejected. The workflow drives its page through Playwright, which would need a debugging port on the App itself.
 - **Use the Full browser of [ADR 0182](0182-the-app-downloads-the-full-browser-when-the-person-agrees.md).** Rejected. It did not pass Turnstile either.
-- **Hand over the address instead of the page.** Rejected. The run that opened the signed-in address again found no signed-in page there. Why the bank answered so was not established.
+- **Hand over the address instead of the page.** Rejected. The bank answers 500 to that address when the request names no referrer, and a newly opened address has none. Setting a referrer by hand worked, but would rest on that detail of the bank's site.
 
 ## Consequences
 
