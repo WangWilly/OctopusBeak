@@ -9,7 +9,7 @@ import {
   createPgliteOperationalProvider,
 } from "../../../ledger/pglite/operational.ts";
 import { PGliteStore } from "../../../ledger/pglite/transaction.ts";
-import type { AppWorkflowWorkerHandle, ExecutionHost, WorkerLaunch } from "./execution-host.ts";
+import type { AppWorkflowWorkerHandle, ExecutionHost, ExecutionHostRound, WorkerLaunch } from "./execution-host.ts";
 import type { AppWorkflowBrowserHostInput } from "./app-browser-host.ts";
 import type { WorkflowExecution } from "./active-task-run.ts";
 import {
@@ -28,6 +28,7 @@ import {
   completeAppWorkflowHumanAssistance,
   type AppWorkflowHumanAssistanceRequest,
 } from "./app-workflow-human-assistance.ts";
+import { SourceAccessChallengeError } from "../source-access.ts";
 import { BrowserRuntimeConfigurationError } from "./browser-runtime.ts";
 import { workflowBrowserProfileForWorkflow } from "./app-workflow-registry.ts";
 import { APP_WORKFLOW_WORKER_PROTOCOL_VERSION, type AppWorkflowWorkerStart, type AppWorkflowWorkerInboundFrame } from "./app-workflow-worker-protocol.ts";
@@ -664,6 +665,35 @@ test("runtime identity remains on a failed run when browser launch fails before 
     assert.deepEqual(run?.browserRuntime, runtimeIdentity);
     assert.equal(run?.appWorkflowOutcome?.summary, null);
     assert.doesNotMatch(run?.recordJson ?? "", /private browser launch detail|fixture-phone|fixture-password/u);
+  } finally {
+    await store.close();
+  }
+});
+
+test("a source the App signs in for hands its details to the host alone", async () => {
+  const task = taskById("hncb-statements");
+  assert.ok(task);
+  const detail = (name: string) => ["LIBRETTO", "CLOUD", "HNCB", name].join("_");
+  const database = await createTestPGlite("operational");
+  const store = new PGliteStore(database);
+  try {
+    const provider = createPgliteOperationalProvider(store);
+    const rounds: ExecutionHostRound[] = [];
+    const result = await runForCheck(runtimeForCheck(provider, {
+      executionHost: {
+        async hostRound(round) {
+          rounds.push(round);
+          throw new SourceAccessChallengeError();
+        },
+      },
+      environment: { [detail("USER_ID")]: "fixture-id", [detail("ACCOUNT")]: "fixture-code", [detail("PASSWORD")]: "fixture-password" },
+    }), task.id);
+    assert.equal(rounds.length, 1, "a challenged sign-in is not tried again");
+    const [{ appSignIn }] = rounds;
+    assert.deepEqual(appSignIn?.fields.map(({ value }) => value), ["fixture-id", "fixture-code", "fixture-password"]);
+    const run = await provider.automation.taskRunById(result.taskRunId);
+    assert.equal(run?.appWorkflowOutcome?.errorCode, "source-access-challenged");
+    assert.doesNotMatch(run?.recordJson ?? "", /fixture-(?:id|code|password)/u);
   } finally {
     await store.close();
   }

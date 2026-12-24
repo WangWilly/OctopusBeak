@@ -32,7 +32,7 @@ import {
   runAppWorkflowWorker,
   runAppWorkflowWorkerThread,
 } from "./app-workflow-worker-runtime.ts";
-import { chromiumThreadHost } from "./execution-host.ts";
+import { chromiumThreadHost, createChromiumThreadHost } from "./execution-host.ts";
 import { inputForCheck } from "./task-run-check-support.ts";
 import { ATTACHED_PREVIEW_PRODUCTS } from "../../preview-sources/attached-products.ts";
 import type { WorkflowPreviewWritePort } from "../../preview-sources/workflow.ts";
@@ -626,6 +626,31 @@ test("the Chromium thread host refuses a browser round's worker when its page ex
       page = "hosted";
     });
     assert.equal(page, "hosted", "the round still ran with its page open");
+  } finally {
+    await close();
+  }
+});
+
+test("the Chromium thread host signs in with the signer it was given, and refuses the round without one", async () => {
+  const appSignIn = {
+    url: "https://bank.invalid/login",
+    fields: [{ selector: "#password", value: "fixture-password" }],
+    checkAnswer: "#answer",
+    submit: "#submit",
+    signedIn: { selector: "a", text: "登出" },
+  };
+  const { round, close } = await standInRound();
+  try {
+    const refused = new Error("the bank refused");
+    const asked: unknown[] = [];
+    const host = createChromiumThreadHost(async (...request) => {
+      asked.push(request);
+      throw refused;
+    });
+    const supervise = async () => assert.fail("a round without a session starts no worker");
+    await assert.rejects(host.hostRound({ ...round, appSignIn }, supervise), refused);
+    assert.deepEqual(asked, [[appSignIn, round.page.signal]]);
+    await assert.rejects(chromiumThreadHost.hostRound({ ...round, appSignIn }, supervise), /cannot sign in for a source/u);
   } finally {
     await close();
   }

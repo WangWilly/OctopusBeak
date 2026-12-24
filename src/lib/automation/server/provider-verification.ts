@@ -25,13 +25,6 @@ import {
   POST_CAPTCHA_STAGE_ID,
 } from "../post-captcha.ts";
 import {
-  HNCB_CAPTCHA_IMAGE_SELECTOR,
-  HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
-  HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
-  HNCB_CAPTCHA_NATURAL_HEIGHT,
-  HNCB_CAPTCHA_NATURAL_WIDTH,
-} from "../hncb-captcha.ts";
-import {
   YUANTA_TRADE_AUDIO_PATH,
   YUANTA_TRADE_AUDIO_SEMANTIC_ID,
   YUANTA_TRADE_CAPTCHA_CHALLENGE_SELECTOR,
@@ -206,12 +199,6 @@ function sinopacCaptchaContract(contract: HumanAssistanceContract) {
   ) && contract.challengeImageRegion?.semanticId === SINOPAC_CAPTCHA_IMAGE_SEMANTIC_ID;
 }
 
-function hncbCaptchaContract(contract: HumanAssistanceContract) {
-  return contract.targets.some(
-    (target) => target.semanticId === HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
-  ) && contract.challengeImageRegion?.semanticId === HNCB_CAPTCHA_IMAGE_SEMANTIC_ID;
-}
-
 function cathayCaptchaContract(contract: HumanAssistanceContract) {
   return contract.targets.some(
     (target) => target.semanticId === CATHAY_CAPTCHA_INPUT_SEMANTIC_ID,
@@ -383,13 +370,6 @@ function createAdapters(
     naturalWidth: SINOPAC_CAPTCHA_NATURAL_WIDTH,
     naturalHeight: SINOPAC_CAPTCHA_NATURAL_HEIGHT,
   });
-  const hncbSourceOwner = createLoadedCaptchaSourceOwner({
-    id: HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
-    withPage,
-    resolveImage: (page) => resolvePageCaptchaImage(page, HNCB_CAPTCHA_IMAGE_SELECTOR, "__octopusBeakHncbCaptchaPageMarker"),
-    naturalWidth: HNCB_CAPTCHA_NATURAL_WIDTH,
-    naturalHeight: HNCB_CAPTCHA_NATURAL_HEIGHT,
-  });
   const cathaySourceOwner = createLoadedCaptchaSourceOwner({
     id: CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID,
     withPage,
@@ -438,17 +418,6 @@ function createAdapters(
       owns: (contract) => contract.targets.some(
         (target) => target.semanticId === FUBON_CAPTCHA_INPUT_SEMANTIC_ID,
       ),
-      inspectCompletion: async () => false,
-    },
-    {
-      id: "hncb",
-      capabilityOwner: {
-        id: hncbSourceOwner.id,
-        capabilities: ["challenge-image"],
-        owns: hncbCaptchaContract,
-        sourceOwner: hncbSourceOwner,
-      },
-      owns: (contract) => contract.targets.some((target) => target.semanticId === HNCB_CAPTCHA_INPUT_SEMANTIC_ID),
       inspectCompletion: async () => false,
     },
     {

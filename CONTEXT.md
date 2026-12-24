@@ -1025,6 +1025,10 @@ _Avoid_: Silent sign-out, account lock, device registration
 The part of a browser-driven Verified Source's run that signs in: it fills the Sign-in Details, completes any Verification Stage, submits, and waits for the signed-in page while classifying every provider dialog and prompt. It alone confirms a Session Takeover prompt, and it turns proven CAPTCHA rejection into a CAPTCHA Retry Trigger (ADR 0061). It hands each provider step a scope bound to this sign-in, and a dialog that ends the sign-in stops the provider's browser work the way cancelling the run does (ADR 0101).
 _Avoid_: Login attempt, per-source login helper
 
+**App sign-in**:
+A sign-in that the App makes on a page of its own, which no window shows, for a Verified Source whose provider's check does not accept the browser that collects. It fills the saved Sign-in Details only after that check has answered, submits once, and hands the session to the collecting page, where Source Sign-in then only waits for the signed-in page (ADR 0183). It needs nothing from the person and does not disguise the page.
+_Avoid_: Manual sign-in window, CAPTCHA bypass, Source device registration
+
 **Source site**:
 A provider's signed-in website, meaning its frames, its routes and how each product's page is reached, starting where Source Sign-in ends. Each product declares where its page is, and the site reaches it the same way from any signed-in page, while every wait yields to the run's cancellation (ADR 0066).
 _Avoid_: eBank page, product navigation fallback
@@ -1208,10 +1212,6 @@ _Avoid_: Unrestricted Bank SinoPac CAPTCHA, mixed-layout Bank SinoPac CAPTCHA co
 **Taipei Fubon login CAPTCHA**:
 The supported local-solver CAPTCHA family on the Taipei Fubon Bank login workflow: a 158-by-30-pixel white-background image whose answer is exactly six decimal digits rendered as colored, variably tilted glyphs without an interference-line requirement. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.9. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
 _Avoid_: Repeated identical Fubon OCR attempt, lowered Fubon confidence threshold, mixed-layout Fubon CAPTCHA corpus
-
-**Hua Nan Bank login CAPTCHA**:
-The single supported CAPTCHA family on the Hua Nan Bank login workflow: a 100-by-50-pixel image whose answer is exactly four decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.5. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.
-_Avoid_: On-screen Hua Nan Bank CAPTCHA screenshot, mixed-layout Hua Nan Bank CAPTCHA corpus
 
 **Chunghwa Post login CAPTCHA**:
 The single supported CAPTCHA family on the Chunghwa Post iPost login workflow: a 142-by-48-pixel image whose answer is exactly four decimal digits, read at its natural size rather than as a screenshot of its on-screen box. Automatic submission requires the Pretrained CAPTCHA Recognizer's reading at a Solve Confidence of at least 0.95. A capture with different dimensions, answer length, or character set is unsupported and must not be submitted automatically.

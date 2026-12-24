@@ -49,6 +49,7 @@ import type { ErrorReportInput } from "../src/lib/automation/error-report-contra
 import { quitOnTerminationSignals } from "./automation-shutdown.ts";
 import { createOrderedQuit, routeLedgerFailure } from "./fatal-quit.ts";
 import { applyOctopusBeakAppIdentity } from "./app-identity.ts";
+import { signInOnAppPage } from "./app-sign-in.ts";
 import { openSafeStorageCredentialStore } from "./credential-codec.ts";
 import { askAboutStuckRestore, recoverUnusableLedger } from "./ledger-recovery.ts";
 import { isLedgerUnusable } from "./ledger-unusable.ts";
@@ -116,6 +117,7 @@ import {
 } from "../src/lib/automation/server/cathay-registration-service.ts";
 import { createTdccSecretStore } from "../src/lib/automation/server/tdcc-secret-store.ts";
 import { appHostsPageFor, withAppWorkflowHostPage } from "../src/lib/automation/server/app-browser-host.ts";
+import { createChromiumThreadHost } from "../src/lib/automation/server/execution-host.ts";
 import { FULL_BROWSER_BUILD, fullBrowserUrl } from "../src/lib/automation/full-browser.ts";
 import { findFullBrowser, fullBrowsersDirectory } from "../src/lib/automation/server/full-browser-location.ts";
 import { DEVICE_REGISTRATION_TASK_IDS } from "../src/lib/automation/server/source-device-lock.ts";
@@ -486,6 +488,7 @@ async function start() {
     credentials,
     settings: automationSettings,
     userDataDirectory: userData,
+    executionHost: createChromiumThreadHost(signInOnAppPage),
   });
   automationRuntime = runtime;
   // Reconcile abandoned execution rows off the shell's critical path. The

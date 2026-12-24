@@ -142,8 +142,8 @@ const explanations = {
   cancelled: null,
   "source-integrity-failed": null,
   "source-access-challenged": {
-    zh: "來源網站以安全驗證或 HTTP 403 阻擋登入，未取得登入表單。請確認網站可正常開啟後再重試。",
-    en: "The provider blocked sign-in with a security challenge or HTTP 403. The login form was unavailable; check the site before retrying.",
+    zh: "來源網站以安全驗證或 HTTP 403 阻擋登入。請確認網站可正常開啟後再重試。",
+    en: "The provider blocked sign-in with a security challenge or HTTP 403. Check the site before retrying.",
   },
   "source-unavailable": {
     zh: "來源網站未提供可用的登入表單（系統忙碌或空白回應）。請稍後重試。",

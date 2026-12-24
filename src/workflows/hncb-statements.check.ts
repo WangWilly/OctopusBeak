@@ -3,10 +3,8 @@ import { strictSourceText } from "../lib/automation/source-text.ts";
 import { readFileSync } from "node:fs";
 import { type Frame } from "playwright";
 import { launchCheckBrowser } from "../lib/automation/check-browser.fixtures.ts";
-import { resolveVerificationStage } from "../lib/automation/verification-stage.ts";
 import {
   buildHncbCapture,
-  hncbCaptchaAssistanceStage,
   ensureHncbStatementForm,
   isNoStatementDataText,
   normalizeHncbTransactionRows,
@@ -286,35 +284,6 @@ try {
     await form.locator('input[name="excel_download"]').inputValue(),
     "",
   );
-
-  const captchaPage = await browser.newPage();
-  await captchaPage.setContent(`
-    <input id="TrxCaptchaKey" style="width: 92px; height: 32px" />
-    <img
-      id="code_Cap"
-      src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-      width="80"
-      height="30"
-      alt="HNCB CAPTCHA"
-    />
-  `);
-  const captchaContract = await resolveVerificationStage(hncbCaptchaAssistanceStage(captchaPage));
-  assert.equal(captchaContract.stageId, "hncb-login-captcha");
-  assert.equal(captchaContract.challengeKind, "text-captcha");
-  assert.equal(captchaContract.charset, "digits");
-  assert.deepEqual(captchaContract.ocrAttemptPlan, [{ recognizer: "ddddocr" }]);
-  assert.equal(captchaContract.solverConfidenceThreshold, 0.5);
-  assert.equal(captchaContract.expectedAnswerLength, 4);
-  assert.equal(
-    captchaContract.targets[0]?.semanticId,
-    "hncb.login.captcha-input",
-  );
-  assert.equal(
-    captchaContract.challengeImageRegion?.semanticId,
-    "hncb.login.captcha-image",
-  );
-  assert.ok(captchaContract.challengeImageRegion?.rect);
-  await captchaPage.close();
 } finally {
   await browser.close();
 }

@@ -13,7 +13,6 @@ const providerWorkflows = [
   "fubon-credit-card-statements.ts",
   "fubon-loan-statements.ts",
   "sinopac-statements.ts",
-  "hncb-statements.ts",
   "post-statements.ts",
   "cathay-statements.ts",
 ] as const;
@@ -35,7 +34,6 @@ const sharedFubonAssistanceWorkflows = new Set([
 const solverBackedCaptchaWorkflows = [
   { provider: "Fubon", source: "../workflows/fubon-auth.ts" },
   { provider: "Yuanta Bank", source: "../workflows/yuanta-auth.ts" },
-  { provider: "HNCB", source: "../workflows/hncb-statements.ts" },
   { provider: "Chunghwa Post", source: "../workflows/post-statements.ts" },
   { provider: "SinoPac", source: "../workflows/sinopac-statements.ts" },
   { provider: "Cathay United Bank", source: "../workflows/cathay-statements.ts" },
@@ -127,7 +125,7 @@ test("solver-backed CAPTCHA workflow contract is explicit and excludes human flo
   );
   assert.deepEqual(
     solverSources.map(({ provider }) => provider),
-    ["Fubon", "Yuanta Bank", "HNCB", "Chunghwa Post", "SinoPac", "Cathay United Bank"],
+    ["Fubon", "Yuanta Bank", "Chunghwa Post", "SinoPac", "Cathay United Bank"],
   );
   for (const { provider, content } of solverSources) {
     assert.match(

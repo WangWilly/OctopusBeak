@@ -200,24 +200,6 @@ function sinopacSite(image, { beforeImage = "Promise.resolve()" } = {}) {
   };
 }
 
-function hncbSite(image, { beforeImage = "Promise.resolve()" } = {}) {
-  return (method, url) => {
-    if (url.host !== "netbank.hncb.com.tw" || method !== "GET") return null;
-    if (url.pathname === "/netbank/servlet/TrxDispatcher") {
-      return html(`<html><body><form name="LoginForm" id="LoginForm_post" method="post" action="/netbank/servlet/TrxDispatcher">
-        <input id="USERIDTEXT"><input id="NICKNAME"><input id="password" type="password"><input id="TrxCaptchaKey">
-        <img id="code_Cap" width="80" height="30">
-        <ul><li id="WannaLogin"><a href="javascript:void( 0 )" onclick="document.getElementById('LoginForm_post').submit(); return false;">登入</a></li></ul>
-        <script>${beforeImage}.finally(() => { document.getElementById("code_Cap").src = "/netbank/pages/jsp/html/CaptchaImage_2.jsp"; });</script>
-      </form></body></html>`);
-    }
-    if (url.pathname === "/netbank/pages/jsp/html/CaptchaImage_2.jsp") {
-      return { status: 200, contentType: "image/png", body: image, delayMs: 300 };
-    }
-    return null;
-  };
-}
-
 function cathaySite(image, { beforeImage = "Promise.resolve()" } = {}) {
   return (method, url) => {
     if (url.host !== "www.cathaybk.com.tw" || method !== "GET") return null;
@@ -330,7 +312,6 @@ const BANK_CASES = [
   { bank: "yuantabank", inputFormat: "patterned PNG", site: yuantabankSite, image: () => patternPng(180, 50), size: [180, 50], mediaType: "image/png", exactPixels: true },
   { bank: "fubon", inputFormat: "patterned PNG", site: fubonSite, image: () => patternPng(158, 30), size: [158, 30], mediaType: "image/png", exactPixels: true },
   { bank: "sinopac", inputFormat: "patterned PNG", site: sinopacSite, image: () => patternPng(120, 40), size: [120, 40], mediaType: "image/png", exactPixels: true },
-  { bank: "hncb", inputFormat: "patterned PNG", site: hncbSite, image: () => patternPng(100, 50), size: [100, 50], mediaType: "image/png", exactPixels: true },
   { bank: "post", inputFormat: "patterned PNG", site: postSite, image: () => patternPng(142, 48), size: [142, 48], mediaType: "image/png", exactPixels: true },
   { bank: "cathay", inputFormat: "patterned PNG", site: cathaySite, image: () => patternPng(70, 22), size: [70, 22], mediaType: "image/png", exactPixels: true },
 ];
@@ -407,8 +388,6 @@ const DENIED_CASES = [
     site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
   { bank: "sinopac", rule: "sinopac-mma-post", path: "/MemberPortal/Member/MMALogin.aspx", body: "__VIEWSTATE=v&ctl00%24ctl00%24ContentPlaceHolder1%24DefaultContent%24sino_keyword3=",
     site: async (beforeImage) => sinopacSite(patternPng(120, 40), { beforeImage }) },
-  { bank: "hncb", rule: "hncb-netbank-post", path: "/netbank/servlet/TrxDispatcher", body: "trx=com.lb.wibc.trx.Login&state=login&TrxCaptchaKey=0000",
-    site: async (beforeImage) => hncbSite(patternPng(100, 50), { beforeImage }) },
   { bank: "post", rule: "post-esoaf-transaction", path: "/pst/EsoafDispatcher", body: esoafBody("LOGIN", "loginInquire"),
     site: async (beforeImage) => postSite(patternPng(142, 48), { beforeImage }) },
   { bank: "cathay", rule: "cathay-mybank-post", path: "/MyBank/Quicklinks/Home/NormalSignin", body: "CustID=A&ImageCheckCode=00000",
@@ -475,14 +454,6 @@ test("sinopac: sign-in and CAPTCHA-validation posts are denied while the menu an
     assert.equal(post(host, path), null, `${path} is allowed`);
 });
 
-test("hncb: the sign-in post is denied while the login page's Login.json lookup is allowed", () => {
-  const post = (path) => deniedRule("hncb", "netbank.hncb.com.tw", "POST", path, "x");
-  for (const path of ["/netbank/servlet/TrxDispatcher", "/netbank/pages/jsp/Login/html/Login.json/x", "/netbank/servlet/Other"])
-    assert.equal(post(path), "hncb-netbank-post", `${path} is denied`);
-  assert.equal(post("/netbank/pages/jsp/Login/html/Login.json"), null, "the login page's Login.json lookup is allowed");
-  assert.equal(deniedRule("hncb", "netbank.hncb.com.tw", "GET", "/netbank/servlet/TrxDispatcher"), null, "the login page itself is a GET");
-});
-
 test("post: the sign-in transaction is denied while the home page's own transactions are allowed", () => {
   const post = (path, body) => deniedRule("post", "ipost.post.gov.tw", "POST", path, body);
   for (const [txn, biz] of [["I18N", "inquireAll"], ["LOGIN", "getPublicKey"], ["LOGIN", "getHomeAnnouncement"], ["SITEMAP", "inquireInfoConfList"],
@@ -505,7 +476,6 @@ test("cathay: the CAPTCHA check and the sign-in post are denied while the login 
 for (const { bank: id, site, size } of [
   { bank: "fubon", site: fubonSite, size: [160, 30] },
   { bank: "sinopac", site: sinopacSite, size: [120, 41] },
-  { bank: "hncb", site: hncbSite, size: [80, 30] },
   { bank: "post", site: postSite, size: [200, 45] },
   { bank: "cathay", site: cathaySite, size: [80, 32] },
 ]) {

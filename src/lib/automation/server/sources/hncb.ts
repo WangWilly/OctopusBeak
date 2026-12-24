@@ -1,4 +1,4 @@
-import { browser, field, link, localized, type VerifiedSource, verifiedWorkflow } from "./verified-source.ts";
+import { field, link, localized, signedInBrowser, type VerifiedSource, verifiedWorkflow } from "./verified-source.ts";
 import { ATTACHED_PREVIEW_PRODUCTS } from "../../../preview-sources/attached-products.ts";
 
 /** ADR 0097: the HNCB workflow types its credentials and selection from these lists. */
@@ -29,6 +29,9 @@ export const HNCB_PRODUCTS = [
   // Two years and one day, both ends inclusive, in one request.
   { id: "deposit", stream: "domestic-deposit", collectionPeriod: { lookBack: { years: 2, days: 1 } } },
 ] as const;
+
+/** Only a signed-in page shows this link. */
+export const HNCB_SIGNED_IN = { selector: 'a[href*="Logout"]', text: "登出" } as const;
 
 export const HNCB_SOURCE: VerifiedSource = {
   id: "hncb",
@@ -94,9 +97,19 @@ export const HNCB_SOURCE: VerifiedSource = {
     requiresFinancialCommit: true,
     requiresProductCollection: true,
     attachedPreviewProducts: ATTACHED_PREVIEW_PRODUCTS.hncb,
-    runtime: browser("https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private"),
-    verification: {},
-    input: { credentials: true, statementTypes: true },
+    // Since 2026-12-22 the form carries Cloudflare Turnstile, which does not accept the collecting browser.
+    runtime: signedInBrowser({
+      url: "https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private",
+      fields: [
+        { selector: "#USERIDTEXT", key: "LIBRETTO_CLOUD_HNCB_USER_ID" },
+        { selector: "#NICKNAME", key: "LIBRETTO_CLOUD_HNCB_ACCOUNT" },
+        { selector: "#password", key: "LIBRETTO_CLOUD_HNCB_PASSWORD" },
+      ],
+      checkAnswer: '[name="verifyResponse"]',
+      submit: "li#WannaLogin a",
+      signedIn: HNCB_SIGNED_IN,
+    }),
+    input: { statementTypes: true },
     async load() {
       return (await import("../../../../workflows/hncb-statements.ts")).hncbWorkflow;
     },

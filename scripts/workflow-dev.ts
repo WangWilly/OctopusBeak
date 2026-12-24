@@ -84,7 +84,7 @@ const AUTOMATION_ROOT = resolve(ROOT, "src", "lib", "automation");
 const SAFE_WORKFLOW_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 
 export class WorkflowDevCliError extends Error {
-  readonly code: "usage" | "module-invalid" | "input-invalid" | "live-source-confirmation-required" | "unsupported-persistence";
+  readonly code: "usage" | "module-invalid" | "input-invalid" | "live-source-confirmation-required" | "unsupported-persistence" | "app-sign-in-required";
 
   constructor(code: WorkflowDevCliError["code"]) {
     super(code);
@@ -109,6 +109,7 @@ function helpText() {
     "  npm run workflow:dev -- run-app <workflow-id> [--headless] [--browser-profile PROFILE] [--now INSTANT] --allow-live-source",
     "",
     "--now fixes the workflow clock at one UTC instant (e.g. 2028-02-28T16:30:00Z, which is 2028-02-29 in Taipei) to probe a source's date boundaries.",
+    "run-app cannot run a source that the App signs in for, such as hncb-statements; it ends with app-sign-in-required.",
     "Production collection starts in the desktop App. CLI runs use an ephemeral browser and a dry-run financial commit port; they never write to the financial database or save workflow files.",
   ].join("\n");
 }
@@ -552,6 +553,7 @@ async function main(args = process.argv.slice(2)) {
     if (command === "run-app") {
       if (!workflowId || !SAFE_WORKFLOW_ID.test(workflowId)) fail("usage");
       const registration = appWorkflowRegistration(workflowId);
+      if (registration?.appSignInFromConfiguration) fail("app-sign-in-required");
       definition = registration?.definition ?? null;
       input = registration?.inputFromConfiguration(runConfigurationFromEnvironment(process.env, registration.credentialKeys));
       startUrl = safeUrl(startUrl ?? workflowStartUrlForWorkflow(workflowId));
