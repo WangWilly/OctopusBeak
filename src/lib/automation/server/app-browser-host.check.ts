@@ -537,7 +537,7 @@ test("a session opened elsewhere reaches the page without asking for its documen
         return {
           cookies: [{ name: "SID", value: "signed-in", domain: "127.0.0.1", path: "/", httpOnly: true }],
           document: {
-            url: `${origin}/personal`,
+            url: `${origin}/personal#top`,
             html: `<html><frameset cols="20%,*"><frame name="menu" src="/menu"><frame name="main" src="/home"></frameset></html>`,
           },
         };
@@ -545,7 +545,7 @@ test("a session opened elsewhere reaches the page without asking for its documen
     }, async ({ connection }) => {
       assert.ok(connection);
       await withAppWorkflowBrowserPage(connection, async (page) => {
-        assert.equal(page.url(), `${origin}/personal`);
+        assert.equal(page.url(), `${origin}/personal#top`);
         assert.equal(await page.frame({ name: "menu" })?.locator("a").innerText(), "登出");
         assert.equal(await page.frame({ name: "main" })?.locator("body").innerText(), "home");
       });

@@ -4,6 +4,7 @@ import { type Browser, type Page } from "playwright";
 import { launchCheckBrowser } from "../lib/automation/check-browser.fixtures.ts";
 import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import { HNCB_SOURCE } from "../lib/automation/server/sources/hncb.ts";
+import { FrameScopeTimeoutError, type FrameScope } from "./frame-scope.ts";
 import { dialogListeners, DONE, failure, givesUp, recordedRun, STARTED } from "./sign-in-check-harness.ts";
 import { HNCB_SIGN_IN_PLAN } from "./hncb-statements.ts";
 import { signIn } from "./sign-in.ts";
@@ -56,6 +57,13 @@ for (const [menuDelayMs, settles] of [[0, "at once"], [4_000, "late"]] as const)
       assert.equal(lost.errorCode, "authentication-failed");
     }));
 }
+
+test("HNCB blames the wait, not the sign-in details the bank has accepted, when the handed-over page never shows as signed in", async () => {
+  const scope = { scopeWith: async () => { throw new FrameScopeTimeoutError("no logout link"); } } as unknown as FrameScope;
+  const error = await failure(HNCB_SIGN_IN_PLAN.own(scope));
+  assert.ok(error instanceof FailureCodeError);
+  assert.equal(error.errorCode, "authentication-timeout");
+});
 
 test("cancelling HNCB while it waits for the handed-over page ends the sign-in at once", () =>
   withHandedOverPage(null, async (page) => {

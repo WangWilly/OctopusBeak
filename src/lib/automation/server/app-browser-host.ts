@@ -367,12 +367,13 @@ export async function withAppWorkflowHostPage<T>(
 
 /** Shows the signed-in page at its own address without asking for it again. Its frames load from the provider. */
 async function openHandedOverDocument(page: Page, { url, html }: HandedOverSession["document"]) {
+  const [address] = url.split("#", 1);
   const dismiss = (dialog: Dialog) => void dialog.dismiss().catch(() => {});
   // The worker attaches after this and never learns of a dialog that is already open.
   page.on("dialog", dismiss);
   try {
     await page.route(
-      (requested) => requested.href === url,
+      (requested) => requested.href === address,
       (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
       { times: 1 },
     );

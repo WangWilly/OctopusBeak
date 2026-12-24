@@ -32,6 +32,7 @@ import type {
   ProductCollectOptions,
 } from "../lib/automation/product-collection.ts";
 import type { CollectionPeriod } from "../lib/automation/collection-period.ts";
+import { FailureCodeError } from "../lib/automation/workflow-failures.ts";
 import { ifFound, type FrameScope } from "./frame-scope.ts";
 import {
   HNCB_NETBANK_ORIGIN,
@@ -264,7 +265,8 @@ async function isSignedIn(scope: FrameScope): Promise<boolean> {
 /** The App has signed in already, so all that is left is to wait for the page it handed over (ADR 0183). */
 export const HNCB_SIGN_IN_PLAN: ShellPlan = {
   own: async (scope) => {
-    await signedInScope(scope);
+    // The bank has accepted the Sign-in details by now, so the person must not be told to check them.
+    if (await ifFound(signedInScope(scope)) === null) throw new FailureCodeError("authentication-timeout");
   },
   signedIn: isSignedIn,
   dialogs: "dismiss",

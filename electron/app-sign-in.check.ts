@@ -39,12 +39,13 @@ const loginPage = (kind: string, action: string) => `<!doctype html><title>login
     <input type="hidden" id="USERID" name="USERID">
     <input id="NICKNAME" name="NICKNAME"><input id="password" name="PASSWORD" type="password">
     <input type="hidden" name="verifyResponse" value="">
-    ${kind === "accepted" ? `<img src="/accepted/stalled">` : ""}
+    ${kind === "accepted" ? `<img src="/accepted/stalled"><iframe src="${otherOrigin}/frame"></iframe>` : ""}
     <li id="WannaLogin"><a href="javascript:void( 0 )" onclick="doSubmit();">確定登入</a></li>
   </form>
   <script>
     document.addEventListener("input", () => navigator.sendBeacon("/${kind}/typed"));
-    ${kind === "unanswered" ? "" : `setTimeout(() => { document.querySelector('[name="verifyResponse"]').value = "answer"; }, 700);`}
+    ${kind === "withdrawn" ? `let reads = 0; Object.defineProperty(document.querySelector('[name="verifyResponse"]'), "value", { get: () => reads++ ? "" : "answer" });` : ""}
+    ${kind === "unanswered" || kind === "withdrawn" ? "" : `setTimeout(() => { document.querySelector('[name="verifyResponse"]').value = "answer"; }, 700);`}
     function doSubmit() {
       if (!document.querySelector('[name="verifyResponse"]').value) return alert("請完成 Cloudflare 驗證!");
       document.LoginForm.submit();
@@ -75,6 +76,10 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       response.writeHead(403, { "content-type": "text/html" });
       return void response.end("Just a moment...");
     }
+    if (kind === "moving") {
+      response.writeHead(403, { "content-type": "text/html" });
+      return void response.end(`Just a moment...<img src="/moving/stalled"><script>setTimeout(() => { location = "/moving/form"; }, 50);</script>`);
+    }
     return page(loginPage(kind, kind === "astray" ? `${otherOrigin}/steal` : `/${kind}/login`));
   }
   if (path === "login") {
@@ -82,6 +87,10 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (kind === "forwarded") {
       response.writeHead(307, { location: `${otherOrigin}/steal` });
       return void response.end();
+    }
+    if (kind === "denied") {
+      response.writeHead(403, { "content-type": "text/html" });
+      return void response.end("Just a moment...");
     }
     if (kind === "framed") return page(`<iframe src="${otherOrigin}/frame"></iframe>`);
     if (kind === "refused") return page(`<script>alert("密碼錯誤")</script>${loginPage(kind, `/${kind}/login`)}`);
@@ -92,6 +101,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     return page(`<html><frameset cols="20%,*" onunload="navigator.sendBeacon('/${kind}/signed-out')">
       <frame name="menu" src="/${kind}/menu"><frame name="main" src="/${kind}/home"></frameset></html>`);
   }
+  if (path === "form") return void setTimeout(() => page(loginPage(kind, `/${kind}/login`)), 1_500);
   if (path === "stalled") return;
   if (path === "menu" && cookie.includes("SID=signed-in")) return page(`<a target="_top" href="/${kind}/Logout">登出</a>`);
   return page("");
@@ -125,21 +135,26 @@ before(async () => {
   origin = await listen(bankServer);
   otherOrigin = await listen(otherServer);
   const directory = await mkdtemp(join(tmpdir(), "app-sign-in-"));
-  const scenarios = [
+  // Each lane is one Electron, so two sign-ins that must share a session stay in one lane.
+  const lanes = [[
     { name: "accepted", request: request("accepted"), limits: PATIENT },
     { name: "accepted again", request: request("accepted"), limits: PATIENT },
     { name: "refused", request: request("refused"), limits: PATIENT },
+    { name: "moving", request: request("moving"), limits: PATIENT },
+    { name: "framed", request: request("framed"), limits: { ...PATIENT, signInMs: 1_500 } },
+    { name: "denied", request: request("denied"), limits: { ...PATIENT, signInMs: 1_000 } },
+  ], [
     { name: "unanswered", request: request("unanswered"), limits: { ...PATIENT, checkMs: 1_500 } },
     { name: "stopped", request: request("unanswered"), limits: PATIENT, abortAfterMs: 1_500 },
     { name: "crashed", request: request("unanswered"), limits: PATIENT, crashAfterMs: 1_500 },
     { name: "silent", request: request("silent"), limits: { ...PATIENT, formMs: 1_000 } },
     { name: "unreachable", request: { ...request("silent"), url: "http://127.0.0.1:1/login" }, limits: PATIENT },
     { name: "blocked", request: request("blocked"), limits: { ...PATIENT, formMs: 1_000 } },
-    { name: "framed", request: request("framed"), limits: { ...PATIENT, signInMs: 1_500 } },
+    { name: "withdrawn", request: request("withdrawn"), limits: PATIENT },
     { name: "maintenance", request: request("maintenance"), limits: { ...PATIENT, formMs: 1_000 } },
     { name: "astray", request: request("astray"), limits: { ...PATIENT, signInMs: 1_500 } },
     { name: "forwarded", request: request("forwarded"), limits: { ...PATIENT, signInMs: 1_500 } },
-  ];
+  ]];
   try {
     // Bundled like the App: the bundler rewrites the code that keeps the page alive.
     await build({
@@ -152,12 +167,12 @@ before(async () => {
         lib: { entry: fileURLToPath(new URL("./app-sign-in.ts", import.meta.url)), formats: ["cjs"], fileName: () => "app-sign-in.cjs" },
       },
     });
-    const { status, output, error } = await new Promise<{ status: number | null; output: string; error: string }>((resolve, reject) => {
+    const runs = await Promise.all(lanes.map((scenarios, lane) => new Promise<{ status: number | null; output: string; error: string }>((resolve, reject) => {
       const child = spawn(createRequire(import.meta.url)("electron") as string, [
         "--js-flags=--expose-gc",
         "--no-sandbox",
         "--disable-gpu",
-        `--user-data-dir=${join(directory, "user-data")}`,
+        `--user-data-dir=${join(directory, `user-data-${lane}`)}`,
         fileURLToPath(new URL("./app-sign-in-probe.mjs", import.meta.url)),
       ], {
         cwd: directory,
@@ -179,12 +194,16 @@ before(async () => {
         clearTimeout(timeout);
         resolve({ status, output, error });
       });
-    });
-    results = new Map(output.split("\n").filter((line) => line.startsWith("{")).map((line) => {
+    })));
+    results = new Map(runs.flatMap(({ output }) => output.split("\n")).filter((line) => line.startsWith("{")).map((line) => {
       const result = JSON.parse(line) as Result;
       return [result.name, result];
     }));
-    assert.equal(results.size, scenarios.length, `Electron exited with ${status}: ${error.slice(-1200)}`);
+    assert.equal(
+      results.size,
+      lanes.flat().length,
+      runs.map(({ status, error }) => `Electron exited with ${status}: ${error.slice(-1200)}`).join("\n"),
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -228,11 +247,20 @@ test("the App's page names itself to the bank as Electron", () => {
   for (const userAgent of banks.get("accepted")!.userAgents) assert.match(userAgent, /Electron\/\d/u);
 });
 
-test("without the check's answer nothing is typed or submitted", () => {
-  assert.equal(results.get("unanswered")!.error, "SourceAccessChallengeError");
-  const { requests, submitted } = banks.get("unanswered")!;
-  assert.deepEqual(submitted, []);
-  assert.ok(!requests.includes("POST typed"));
+for (const kind of ["unanswered", "withdrawn"]) {
+  test(`nothing is typed or submitted while the check's answer is ${kind}`, () => {
+    assert.equal(results.get(kind)!.error, "SourceAccessChallengeError");
+    const { requests, submitted } = banks.get(kind)!;
+    assert.deepEqual(submitted, []);
+    assert.ok(!requests.includes("POST typed"));
+  });
+}
+
+test("a page that moves on to the form before it has loaded still signs in", () => {
+  const { session, error } = results.get("moving")!;
+  assert.equal(error, undefined);
+  assert.ok(session);
+  assert.equal(banks.get("moving")!.submitted.length, 1);
 });
 
 test("a form that comes back is a refused sign-in, tried once", () => {
@@ -240,10 +268,12 @@ test("a form that comes back is a refused sign-in, tried once", () => {
   assert.equal(banks.get("refused")!.submitted.length, 1);
 });
 
-test("a page without the form ends the sign-in in time, and a 403 names the site's check", () => {
+test("a page without the form ends the sign-in in time, and a 403 before or after it names the site's check", () => {
   assert.equal(results.get("maintenance")!.error, "authentication-timeout");
   assert.equal(results.get("silent")!.error, "authentication-timeout");
   assert.equal(results.get("blocked")!.error, "SourceAccessChallengeError");
+  assert.equal(results.get("denied")!.error, "SourceAccessChallengeError");
+  assert.equal(banks.get("denied")!.submitted.length, 1);
 });
 
 test("a bank that cannot be reached ends the sign-in at once", () => {

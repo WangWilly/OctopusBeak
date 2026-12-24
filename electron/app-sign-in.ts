@@ -81,9 +81,10 @@ export async function signInOnAppPage(
     `Boolean(document.querySelector(${js(request.checkAnswer)})?.value)`,
   );
   const isSignedIn = async () => {
-    for (const frame of contents.mainFrame.framesInSubtree) {
-      // The provider's own frames only: another site's says nothing about the sign-in, and Turnstile's is not the App's to read.
-      if (frame.origin === origin && await evaluate<boolean>(
+    // The provider's own frames only: another site's says nothing about the sign-in, and Turnstile's is not the App's to read.
+    // Picked before anything is awaited: a frame that is gone by then throws when its origin is read.
+    for (const frame of contents.mainFrame.framesInSubtree.filter((candidate) => candidate.origin === origin)) {
+      if (await evaluate<boolean>(
         frame,
         `[...document.querySelectorAll(${js(request.signedIn.selector)})].some((element) => element.textContent.includes(${js(request.signedIn.text)}))`,
       )) return true;
@@ -102,15 +103,20 @@ export async function signInOnAppPage(
 
     let status = 0;
     contents.on("did-navigate", (_event, _url, httpStatus) => { status = httpStatus; });
+    const overdue = () => status === 403 ? new SourceAccessChallengeError() : new FailureCodeError("authentication-timeout");
     let loadFailure: unknown;
+    // A request still in flight when the last page closed can store its cookie after that page was cleared.
+    await withAbort(session.clearStorageData(), live);
     // Not awaited: it settles only once every image and script has, which one stalled request can prevent.
-    contents.loadURL(request.url).catch((error: unknown) => { loadFailure = error; });
+    contents.loadURL(request.url).catch((error: NodeJS.ErrnoException) => {
+      // The page moved on by itself before it had loaded, so the form may still come.
+      if (error.code !== "ERR_ABORTED") loadFailure = error;
+    });
     await until(async () => {
       if (await showsForm()) return true;
       if (loadFailure) throw loadFailure;
       return false;
-    }, limits.formMs, () =>
-      status === 403 ? new SourceAccessChallengeError() : new FailureCodeError("authentication-timeout"));
+    }, limits.formMs, overdue);
     await until(checkAnswered, limits.checkMs, () => new SourceAccessChallengeError());
 
     let answered = false;
@@ -131,7 +137,7 @@ export async function signInOnAppPage(
       if (await isSignedIn()) return true;
       if (answered && await showsForm()) throw new FailureCodeError("authentication-failed");
       return false;
-    }, limits.signInMs, () => new FailureCodeError("authentication-timeout"));
+    }, limits.signInMs, overdue);
 
     const html = await evaluate<string>(contents.mainFrame, "document.documentElement.outerHTML");
     if (html === undefined) throw new FailureCodeError("authentication-timeout");

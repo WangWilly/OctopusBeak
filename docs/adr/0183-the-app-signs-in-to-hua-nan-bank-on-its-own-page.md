@@ -28,7 +28,7 @@ Hua Nan Bank's CAPTCHA stage, its image source owner and its calibration entry a
 ## Consequences
 
 - Cloudflare decides whether the page passes and can change its mind. The run then says that site verification blocked it, and the person can still use the bank's site.
-- The bank could tie a session to the browser that opened it. It did not when this was written. If it does, the collecting page shows no signed-in page and the run ends as a failed sign-in.
+- The bank could tie a session to the browser that opened it. It did not when this was written. If it does, the collecting page shows no signed-in page and the run ends as `authentication-timeout`.
 - `npm run workflow:dev -- run-app hncb-statements` ends with `app-sign-in-required`, because only the Electron main process can sign in.
 - Another source whose check refuses the collecting browser can declare the same sign-in. None does now.
 - The page's `WebContentsView` must stay referenced until it closes, because Electron ends the page of a collected view. The bundler inlines a variable that is read once, so the check runs the bundled code and forces garbage collection.
