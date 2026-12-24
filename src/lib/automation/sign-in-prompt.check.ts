@@ -54,7 +54,7 @@ test("the sources that prove their own CAPTCHA rejection are the ones the round 
   const probed = VERIFIED_SOURCES
     .filter((source) => source.workflow.verification !== undefined && source.workflow.verification.rejection === undefined)
     .map((source) => source.task.id);
-  assert.deepEqual(probed.sort(), ["hncb-statements", "yuanta-trade-statements"]);
+  assert.deepEqual(probed.sort(), ["yuanta-trade-statements"]);
 });
 
 test("the eight sources that sign the person out elsewhere disclose it, and a prompt never stands alone", () => {

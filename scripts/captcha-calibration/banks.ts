@@ -10,11 +10,6 @@ import {
   FUBON_CAPTCHA_NATURAL_HEIGHT,
   FUBON_CAPTCHA_NATURAL_WIDTH,
 } from "../../src/lib/automation/fubon-captcha.ts";
-import {
-  HNCB_CAPTCHA_IMAGE_SELECTOR,
-  HNCB_CAPTCHA_NATURAL_HEIGHT,
-  HNCB_CAPTCHA_NATURAL_WIDTH,
-} from "../../src/lib/automation/hncb-captcha.ts";
 import type { ChallengeCharacterSet } from "../../src/lib/automation/human-assistance.ts";
 import {
   POST_CAPTCHA_IMAGE_SELECTOR,
@@ -49,12 +44,11 @@ import type { PreviewWorkflowContext } from "../../src/lib/preview-sources/workf
 import { CATHAY_BANK_ENTRY_URL } from "../../src/workflows/cathay-login.ts";
 import { frameScope } from "../../src/workflows/frame-scope.ts";
 import { openFubonLoginForm, prepareFubonLoginDocument } from "../../src/workflows/fubon-auth.ts";
-import { HNCB_ENTRY_URL } from "../../src/workflows/hncb-statements.ts";
 import { POST_HOME_URL } from "../../src/workflows/post-statements.ts";
 import { SINOPAC_LOGIN_URL } from "../../src/workflows/sinopac-statements.ts";
 import { YUANTA_ENTRY_URL } from "../../src/workflows/yuanta-auth.ts";
 
-export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "hncb", "post", "cathay"] as const;
+export const CALIBRATION_BANKS = ["mega", "taishin", "rakuten", "kgibank", "firstbank", "obank", "feib", "yuantabank", "fubon", "sinopac", "post", "cathay"] as const;
 export type CalibrationBank = typeof CALIBRATION_BANKS[number];
 
 export function isCalibrationBank(value: string): value is CalibrationBank {
@@ -229,14 +223,6 @@ async function captureSinopac(browser: WorkflowBrowserPort, signal: AbortSignal)
   });
 }
 
-async function captureHncb(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
-  return browser.withPage(async (page) => {
-    await page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal });
-    const size = { width: HNCB_CAPTCHA_NATURAL_WIDTH, height: HNCB_CAPTCHA_NATURAL_HEIGHT };
-    return { image: await naturalSizePng(page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR), "HNCB", signal, size) };
-  });
-}
-
 /** The notice the workflow closes before typing covers the image on screen only, so the capture leaves it open. */
 async function capturePost(browser: WorkflowBrowserPort, signal: AbortSignal): Promise<CapturedChallenge> {
   return browser.withPage(async (page) => {
@@ -394,17 +380,6 @@ export const CALIBRATION_BANK_SPECS: Readonly<Record<CalibrationBank, Calibratio
     // ASP.NET matches paths case-insensitively, so the rule does too.
     denyRules: [{ name: "sinopac-mma-post", method: "POST", path: /^\/(?:MemberPortal|ws|Share)\//iu }],
     capture: captureSinopac,
-  },
-  hncb: {
-    id: "hncb",
-    displayName: "Hua Nan Commercial Bank",
-    charset: "digits",
-    // hncbCaptchaAssistanceStage expectedAnswerLength.
-    declaredLength: { value: 4, authority: "source" },
-    method: "calibration-reader",
-    // The page's only POST before sign-in is its Login.json lookup; sign-in posts LoginForm to /netbank/servlet/TrxDispatcher.
-    denyRules: [{ name: "hncb-netbank-post", method: "POST", path: /^\/netbank\/(?!pages\/jsp\/Login\/html\/Login\.json$)/u }],
-    capture: captureHncb,
   },
   post: {
     id: "post",

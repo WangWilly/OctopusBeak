@@ -19,7 +19,8 @@ import {
 } from "./packaged-browser-fixture.ts";
 import { statementSelectionGroup, VERIFIED_SOURCES } from "./sources/index.ts";
 import { automationCredentialKeyIsSecret } from "./tasks.ts";
-import { credentialInputKey, runVerifiedEntry } from "./verified-entry.ts";
+import type { AppSignInPage, AppSignInRequest } from "./app-sign-in.ts";
+import { credentialInputKey, filledSignInDetail, runVerifiedEntry } from "./verified-entry.ts";
 import { browser, NONBROWSER, type AppWorkflowRuntime, type VerifiedSource } from "./sources/verified-source.ts";
 
 export type { AppWorkflowRuntime } from "./sources/verified-source.ts";
@@ -32,9 +33,11 @@ export function workflowNeedsPgliteRpc(definition: WorkflowDefinition): boolean 
 export type AppWorkflowRegistration = Readonly<{
   definition: WorkflowDefinition;
   runtime: AppWorkflowRuntime;
-  /** The stored credentials a run's configuration holds: the ones its input reads, and no other. */
+  /** The stored credentials a run's configuration holds: the ones its input or its App sign-in reads, and no other. */
   credentialKeys: readonly string[];
   inputFromConfiguration(configuration: RunConfiguration): unknown;
+  /** Present when the App signs in for the workflow. Throws when a sign-in detail is empty. */
+  appSignInFromConfiguration?(configuration: RunConfiguration): AppSignInRequest;
 }>;
 
 /**
@@ -58,14 +61,20 @@ function selectedStatementTypeIds(
   ).selectedIds.filter((id) => !attached.some((type) => type.id === id));
 }
 
+/** The App sign-in a source declares, or undefined when its workflow signs in itself. */
+function declaredAppSignIn({ workflow: { runtime } }: VerifiedSource): AppSignInPage | undefined {
+  return runtime.kind === "browser" ? runtime.appSignIn : undefined;
+}
+
 /**
- * The secrets a verified workflow's input reads: its secret sign-in fields
- * when the input takes them, as `credentials` or through `extra`, and the
- * card identity secret when it declares one.
+ * The secrets a verified workflow's run reads: its secret sign-in fields
+ * when its input takes them, as `credentials` or through `extra`, or its App
+ * sign-in fills them, and the card identity secret when it declares one.
  */
-function verifiedCredentialKeys({ credentialFields, workflow: { input } }: VerifiedSource): readonly string[] {
+function verifiedCredentialKeys(source: VerifiedSource): readonly string[] {
+  const { credentialFields, workflow: { input } } = source;
   return [
-    ...input.credentials || input.extra
+    ...input.credentials || input.extra || declaredAppSignIn(source)
       ? credentialFields.map(({ key }) => key).filter(automationCredentialKeyIsSecret)
       : [],
     ...input.managedIdentitySecret ? [CREDIT_CARD_IDENTITY_FINGERPRINT_SECRET_KEY] : [],
@@ -95,6 +104,17 @@ function verifiedWorkflowInput(source: VerifiedSource, configuration: RunConfigu
   };
 }
 
+function verifiedAppSignIn(source: VerifiedSource, page: AppSignInPage, { credentials }: RunConfiguration): AppSignInRequest {
+  return {
+    ...page,
+    fields: page.fields.map(({ selector, key }) => {
+      const field = source.credentialFields.find((candidate) => candidate.key === key);
+      if (!field) throw new Error(`${source.label} signs in with a detail it does not declare.`);
+      return { selector, value: filledSignInDetail(source, field, credentials[key]) };
+    }),
+  };
+}
+
 /** ADR 0071: the source facts its Product collection run is bound to. */
 export function productCollectionFacts(source: VerifiedSource): WorkflowDefinition["productCollection"] {
   if (!source.workflow.requiresProductCollection) return undefined;
@@ -110,6 +130,7 @@ export function productCollectionFacts(source: VerifiedSource): WorkflowDefiniti
 function verifiedWorkflowRegistration(source: VerifiedSource): AppWorkflowRegistration {
   const { runtime, verification: _verification, input: _input, load, ...flags } = source.workflow;
   const productCollection = productCollectionFacts(source);
+  const appSignIn = declaredAppSignIn(source);
   return {
     definition: {
       id: source.task.id,
@@ -125,6 +146,9 @@ function verifiedWorkflowRegistration(source: VerifiedSource): AppWorkflowRegist
     runtime,
     credentialKeys: verifiedCredentialKeys(source),
     inputFromConfiguration: (configuration) => verifiedWorkflowInput(source, configuration),
+    ...(appSignIn
+      ? { appSignInFromConfiguration: (configuration) => verifiedAppSignIn(source, appSignIn, configuration) }
+      : {}),
   };
 }
 

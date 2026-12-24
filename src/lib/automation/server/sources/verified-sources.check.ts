@@ -100,7 +100,6 @@ test("workflow input is derived from the sign-in fields and selections", () => {
     LIBRETTO_CLOUD_HNCB_STATEMENT_TYPES: "deposit,credit_card",
     PREVIEW_FEATURES_ENABLED: "true",
   }), {
-    credentials: { hncb_user_id: "example-id", hncb_account: "example-code", hncb_password: "" },
     statementTypes: ["deposit"],
     attachedPreviewProducts: ["credit_card"],
   });

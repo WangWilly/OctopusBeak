@@ -1,6 +1,5 @@
 import type { PGliteWorkflowRpc } from "../../pglite-rpc/pglite-child-rpc-client.ts";
-import type { WorkflowDefinition } from "../workflow-executor.ts";
-import { appWorkflowRegistration, type AppWorkflowRuntime } from "./app-workflow-registry.ts";
+import { appWorkflowRegistration, type AppWorkflowRegistration } from "./app-workflow-registry.ts";
 import {
   runConfiguration,
   type AutomationCredentialsFile,
@@ -20,17 +19,13 @@ import { sourceVerificationFacts, type SourceVerificationFacts } from "./verific
 export type TaskRunPlan = Readonly<{
   task: AutomationTask;
   workflowId: string;
-  registration: Readonly<{
-    definition: WorkflowDefinition;
-    runtime: AppWorkflowRuntime;
-    /**
-     * Builds the workflow input from `launchConfiguration`. Execution calls it inside
-     * its failure handling, so an input that cannot be built (a Statement
-     * Selection cleared while the run queued) is classified and recorded
-     * like any other execution failure.
-     */
-    inputFromConfiguration(configuration: RunConfiguration): unknown;
-  }>;
+  /**
+   * Execution builds the workflow input and the App sign-in from
+   * `launchConfiguration` inside its failure handling, so one that cannot be
+   * built (a Statement Selection cleared while the run queued) is classified
+   * and recorded like any other execution failure.
+   */
+  registration: Omit<AppWorkflowRegistration, "credentialKeys">;
   /** Null for a task without a Verified source: exchange rates, preview sources, fixtures. */
   verification: SourceVerificationFacts | null;
   /** The settings and credentials as the run launched with them. */
@@ -76,11 +71,7 @@ export function resolveTaskRunPlan(
   return {
     task,
     workflowId,
-    registration: {
-      definition: registration.definition,
-      runtime: registration.runtime,
-      inputFromConfiguration: registration.inputFromConfiguration,
-    },
+    registration,
     verification: sourceVerificationFacts(task.id),
     launchConfiguration,
     launchVerificationSettings: dependencies.launchVerificationSettings ?? { ...launchSettings() },

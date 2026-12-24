@@ -21,7 +21,6 @@ import {
 import { SINOPAC_CAPTCHA_IMAGE_SEMANTIC_ID, SINOPAC_CAPTCHA_INPUT_SEMANTIC_ID } from "../sinopac-captcha.ts";
 import { POST_CAPTCHA_IMAGE_SEMANTIC_ID, POST_CAPTCHA_INPUT_SEMANTIC_ID, POST_CAPTCHA_STAGE_ID } from "../post-captcha.ts";
 import { CATHAY_CAPTCHA_IMAGE_SEMANTIC_ID, CATHAY_CAPTCHA_INPUT_SEMANTIC_ID } from "../cathay-captcha.ts";
-import { HNCB_CAPTCHA_IMAGE_SEMANTIC_ID, HNCB_CAPTCHA_INPUT_SEMANTIC_ID } from "../hncb-captcha.ts";
 import {
   FUBON_CAPTCHA_IMAGE_SEMANTIC_ID,
   FUBON_CAPTCHA_INPUT_SEMANTIC_ID,
@@ -367,35 +366,6 @@ test("Fubon freshness rejects changed CAPTCHA pixels", () =>
     assert.equal(await host.isChallengeImageCurrent(RUN, fubonContract()), false);
   }));
 
-const HNCB_IMAGE_RECT = { x: 200, y: 20, width: 80, height: 30 };
-
-const hncbPage = (naturalWidth = 100) => loginForm(`
-  <img id="code_Cap" src="${pngDataUrl(naturalWidth, 50)}" style="${at(HNCB_IMAGE_RECT)}">
-  <input id="TrxCaptchaKey" name="TrxCaptchaKey" style="${at(inputRect)}">`);
-
-const hncbContract = () =>
-  captchaContract(HNCB_CAPTCHA_INPUT_SEMANTIC_ID, HNCB_CAPTCHA_IMAGE_SEMANTIC_ID, HNCB_IMAGE_RECT, {
-    stageId: "hncb-login-captcha",
-    expectedAnswerLength: 4,
-  });
-
-test("HNCB captures its CAPTCHA at the 100 by 50 natural size, not its CSS box, and submits the answer", () =>
-  withProviderPage(hncbPage(), [], async ({ page }) => {
-    const result = await solveAndSubmit(page, hncbContract(), "4321");
-    assert.deepEqual(result.outcome, { kind: "resumed" });
-    assert.deepEqual(pngSize(result.solver.inputs[0]!.image!), { width: 100, height: 50 }, "never the 80x30 CSS box");
-    assert.equal(result.submitted?.get("TrxCaptchaKey"), "4321");
-  }));
-
-test("HNCB refuses a CAPTCHA of any other natural size without a screenshot fallback", () =>
-  withProviderPage(hncbPage(80), [], async ({ page }) => {
-    const result = await solveAndSubmit(page, hncbContract(), "4321");
-    assert.deepEqual(result.outcome, { kind: "failed" });
-    assert.deepEqual(result.failures, ["Verification challenge image capture failed."]);
-    assert.equal(result.solver.inputs.length, 0);
-    assert.equal(result.submitted, undefined);
-  }));
-
 const CATHAY_IMAGE_RECT = { x: 200, y: 20, width: 80, height: 32 };
 
 const cathayPage = (naturalWidth = 70) => loginForm(`
@@ -554,7 +524,6 @@ test("only adapters with calibrated source capture own challenge images", () => 
   assert.equal(host.handlesChallengeImage(sinopacContract()), true);
   assert.equal(host.handlesChallengeImage(yuantaBankContract()), true);
   assert.equal(host.handlesChallengeImage(fubonContract()), true);
-  assert.equal(host.handlesChallengeImage(hncbContract()), true);
   assert.equal(host.handlesChallengeImage(postCaptchaContract()), true);
   assert.equal(host.handlesChallengeImage(cathayContract()), true);
   assert.equal(host.handlesChallengeImage(contract(YUANTA_BANK_CAPTCHA_INPUT_SEMANTIC_ID)), false);
@@ -566,7 +535,6 @@ test("only Cathay declares an in-page CAPTCHA refresh control", async () => {
     fubon: fubonContract(),
     sinopac: sinopacContract(),
     "yuanta-bank": yuantaBankContract(),
-    hncb: hncbContract(),
     post: postCaptchaContract(),
   };
   const host = createProviderVerificationHost({ pageForRun: () => null });

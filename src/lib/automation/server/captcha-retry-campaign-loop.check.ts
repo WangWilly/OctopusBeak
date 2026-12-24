@@ -102,7 +102,6 @@ const exhaustedRound = (report = WORKFLOW_FAILED): FakeRoundStep => ({
 for (const taskId of [
   "fubon-all-statements",
   "yuanta-all-statements",
-  "hncb-statements",
   "post-statements",
   "cathay-all-statements",
   "einvoice-personal-invoices",

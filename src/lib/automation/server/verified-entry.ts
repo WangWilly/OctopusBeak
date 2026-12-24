@@ -53,6 +53,13 @@ function strings(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+/** The sign-in detail as the provider's form receives it; an empty one ends the run. */
+export function filledSignInDetail(source: VerifiedSource, field: AutomationCredentialField, value: unknown): string {
+  const kept = typeof value !== "string" ? "" : field.trim === false ? value : value.trim();
+  if (kept === "") throw new Error(`${source.label} sign-in detail is missing: ${field.label.en}.`);
+  return kept;
+}
+
 /** The shared checks: every sign-in field filled, and a non-empty Statement Selection. */
 export function verifiedRunInput(source: VerifiedSource, rawInput: unknown): VerifiedRunInput {
   const raw = record(rawInput);
@@ -60,10 +67,8 @@ export function verifiedRunInput(source: VerifiedSource, rawInput: unknown): Ver
   if (source.workflow.input.credentials) {
     const supplied = record(raw.credentials);
     for (const field of source.credentialFields) {
-      const value = supplied[credentialInputKey(field.key)];
-      const kept = typeof value !== "string" ? "" : field.trim === false ? value : value.trim();
-      if (kept === "") throw new Error(`${source.label} sign-in detail is missing: ${field.label.en}.`);
-      credentials[credentialInputKey(field.key)] = kept;
+      const key = credentialInputKey(field.key);
+      credentials[key] = filledSignInDetail(source, field, supplied[key]);
     }
   }
   const statementTypes = strings(raw.statementTypes);

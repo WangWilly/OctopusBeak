@@ -5,6 +5,7 @@ import {
   type AppWorkflowBrowserConnection,
   type AppWorkflowBrowserHostInput,
 } from "./app-browser-host.ts";
+import type { AppSignIn, AppSignInRequest } from "./app-sign-in.ts";
 import type { AppWorkflowWorkerInboundFrame, AppWorkflowWorkerStart } from "./app-workflow-worker-protocol.ts";
 import type { PGliteWorkflowRpc } from "../../pglite-rpc/pglite-child-rpc-client.ts";
 
@@ -35,8 +36,11 @@ export type WorkerLaunch = Readonly<{
 /** Starts a round's worker; a throw is a worker start failure. */
 export type StartWorker = (launch: WorkerLaunch) => AppWorkflowWorkerHandle;
 
-/** What one round asks its host for: a browser workflow's page; a nonbrowser round asks for none. */
-export type ExecutionHostRound = Readonly<{ page?: AppWorkflowBrowserHostInput }>;
+/**
+ * What one round asks its host for: a browser workflow's page, and the sign-in
+ * the App makes for it first. A nonbrowser round asks for neither.
+ */
+export type ExecutionHostRound = Readonly<{ page?: AppWorkflowBrowserHostInput; appSignIn?: AppSignInRequest }>;
 
 /** Where a Workflow execution's page and worker come from (ADR 0129, ADR 0135). */
 export type ExecutionHost = Readonly<{
@@ -86,15 +90,24 @@ function startThread({ start, pgliteRpc }: WorkerLaunch, browserConnection?: App
  * The App's host: a browser round's page is a headless Chromium page the
  * worker thread attaches to through that page's loopback DevTools
  * descriptor, and the thread reaches PGlite through the launch's child RPC
- * descriptor.
+ * descriptor. Only the Electron main process can sign in for a source, so it
+ * supplies `signIn`; elsewhere a round that needs one fails.
  */
-export const chromiumThreadHost: ExecutionHost = {
-  async hostRound(round, supervise) {
-    if (!round.page) return await supervise(oneWorkerPerRound((launch) => startThread(launch)));
-    return await withAppWorkflowHostPage(round.page, async ({ connection }) =>
-      await supervise(oneWorkerPerRound((launch) => {
-        if (!connection) throw new Error("The App browser worker connection is unavailable for this active run.");
-        return startThread(launch, connection);
-      })));
-  },
-};
+export function createChromiumThreadHost(signIn?: AppSignIn): ExecutionHost {
+  return {
+    async hostRound({ page, appSignIn }, supervise) {
+      if (!page) return await supervise(oneWorkerPerRound((launch) => startThread(launch)));
+      const openSession = appSignIn && (async () => {
+        if (!signIn) throw new Error("This process cannot sign in for a source.");
+        return await signIn(appSignIn, page.signal);
+      });
+      return await withAppWorkflowHostPage({ ...page, ...(openSession ? { openSession } : {}) }, async ({ connection }) =>
+        await supervise(oneWorkerPerRound((launch) => {
+          if (!connection) throw new Error("The App browser worker connection is unavailable for this active run.");
+          return startThread(launch, connection);
+        })));
+    },
+  };
+}
+
+export const chromiumThreadHost = createChromiumThreadHost();

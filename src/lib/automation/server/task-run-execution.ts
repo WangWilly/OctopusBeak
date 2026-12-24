@@ -173,6 +173,7 @@ async function executeSupervisedAppWorkflow(context: ExecutionContext): Promise<
   const browserRuntimeIdentity = createBrowserRuntimeIdentityRecorder(context);
   try {
     const input = plan.registration.inputFromConfiguration(plan.launchConfiguration);
+    const appSignIn = plan.registration.appSignInFromConfiguration?.(plan.launchConfiguration);
     const progressReporter = createWorkflowProgressReporter(context, input);
     const pgliteRpc = workflowNeedsPgliteRpc(definition) ? plan.pgliteRpc : undefined;
     const page = runtime.kind === "nonbrowser"
@@ -218,7 +219,7 @@ async function executeSupervisedAppWorkflow(context: ExecutionContext): Promise<
         startWorker,
       });
     };
-    const outcome = await host.hostRound({ ...(page ? { page } : {}) }, async (startWorker) => {
+    const outcome = await host.hostRound({ ...(page ? { page } : {}), ...(appSignIn ? { appSignIn } : {}) }, async (startWorker) => {
       if (page) await browserRuntimeIdentity.flush();
       return await runWorker(startWorker);
     });

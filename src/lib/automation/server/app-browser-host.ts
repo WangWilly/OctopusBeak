@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, readdir, rename, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, type BrowserContext, type Dialog, type Page } from "playwright";
 import type { WorkflowExecution } from "./active-task-run.ts";
 import type { AutomationCredentialCodec } from "./config-files.ts";
 import {
@@ -13,6 +13,7 @@ import {
   type BrowserRuntimeProfileId,
 } from "./browser-runtime.ts";
 import { FailureCodeError } from "../workflow-failures.ts";
+import type { HandedOverSession } from "./app-sign-in.ts";
 import { findFullBrowser } from "./full-browser-location.ts";
 
 export type {
@@ -46,6 +47,8 @@ export type AppWorkflowBrowserHostInput = Readonly<{
   /** Null keeps no retained cookies. */
   credentialCodec: AutomationCredentialCodec | null;
   startUrl?: string;
+  /** Signs in elsewhere once the browser is up; the page then opens on that session instead of `startUrl`. */
+  openSession?: () => Promise<HandedOverSession>;
   browserProfile?: AppWorkflowBrowserProfile;
   browserRuntime?: BrowserRuntime;
   findFullBrowser?: (userDataDirectory: string) => string | null;
@@ -63,6 +66,7 @@ export type AppWorkflowBrowserHostInput = Readonly<{
 const COOKIE_STATE_FORMAT = "octopusbeak.browser-auth.cookies.safeStorage.v1";
 const COOKIE_STATE_MAX_BYTES = 1_048_576;
 const COOKIE_STATE_MAX_COUNT = 512;
+const FRAMES_LOAD_MS = 10_000;
 type AppBrowserCookie = Parameters<BrowserContext["addCookies"]>[0][number];
 
 export function cookiesForAppWorkflowBrowserProfile(
@@ -361,6 +365,18 @@ export async function withAppWorkflowHostPage<T>(
   }
 }
 
+/** Opens a page whose dialogs the worker, which attaches afterwards, would never learn of. */
+async function openSignedInPage(page: Page, url: string) {
+  const dismiss = (dialog: Dialog) => void dialog.dismiss().catch(() => {});
+  page.on("dialog", dismiss);
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("load", { timeout: FRAMES_LOAD_MS }).catch(() => {});
+  } finally {
+    page.off("dialog", dismiss);
+  }
+}
+
 const hostedTaskPages = new Map<string, number>();
 
 /**
@@ -390,7 +406,8 @@ async function hostPage<T>(
   const browserRuntimeRoot = join(input.userDataDirectory, "data", "automation", "browser-runtime");
   const browserRuntimeTaskDirectory = join(browserRuntimeRoot, input.taskId);
   const browserRuntimeDirectory = join(browserRuntimeTaskDirectory, input.taskRunId);
-  const { credentialCodec } = input;
+  // A session opened elsewhere arrives whole, so its page keeps no cookies and drops any that were kept before.
+  const credentialCodec = input.openSession ? null : input.credentialCodec;
   const launch = input.launchPersistentContext ?? defaultPersistentContext;
   const runtime = input.browserRuntime ?? browserRuntime;
 
@@ -412,6 +429,7 @@ async function hostPage<T>(
     await removeDirectoryEntriesExcept(browserStateDirectory, "authentication");
     await ensureDirectory(authenticationDirectory);
     await removeDirectoryEntriesExcept(authenticationDirectory, "cookies.safeStorage.json");
+    if (input.openSession) await rm(cookieStatePath, { force: true });
     const retainedCookies = await readRetainedCookies(cookieStatePath, credentialCodec);
     await ensureDirectory(browserRuntimeRoot);
     await ensureDirectory(browserRuntimeTaskDirectory);
@@ -459,7 +477,13 @@ async function hostPage<T>(
     if (input.execution) releasePage = input.execution.hostPage({ page });
     input.signal.addEventListener("abort", closeOnAbort, { once: true });
     input.signal.throwIfAborted();
-    if (input.startUrl) {
+    if (input.openSession) {
+      const session = await input.openSession();
+      input.signal.throwIfAborted();
+      await context.addCookies(session.cookies);
+      await openSignedInPage(page, session.url);
+      input.signal.throwIfAborted();
+    } else if (input.startUrl) {
       await page.goto(input.startUrl, { waitUntil: "domcontentloaded" });
       input.signal.throwIfAborted();
     }

@@ -484,11 +484,10 @@ test("the input accepts a card-only selection and refuses an empty one", async (
     event: async () => undefined,
     browser: { withPage: async () => { throw new Error("page opened"); } },
   } as unknown as WorkflowContextWith<"financialCommit">;
-  const credentials = { hncb_user_id: "synthetic-user", hncb_account: "synthetic-account", hncb_password: "synthetic-password" };
   const run = (input: unknown) => runVerifiedEntry(HNCB_SOURCE, hncbWorkflow, withBoundProducts(context, HNCB_SOURCE, input), input);
-  await assert.rejects(run({ credentials, statementTypes: [], attachedPreviewProducts: ["credit_card"] }), /page opened/u);
+  await assert.rejects(run({ statementTypes: [], attachedPreviewProducts: ["credit_card"] }), /page opened/u);
   await assert.rejects(
-    run({ credentials, statementTypes: [], attachedPreviewProducts: [] }),
+    run({ statementTypes: [], attachedPreviewProducts: [] }),
     (error: unknown) => error instanceof FailureCodeError && error.errorCode === "collection-scope-changed",
   );
 });

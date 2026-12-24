@@ -15,9 +15,8 @@ import {
 import {
   HNCB_HUMAN_ATTESTED_V1_MANIFEST,
 } from "../ledger/canonical/hncb-human-attestation-contract.ts";
-import { HNCB_CREDENTIAL_FIELDS, HNCB_PRODUCTS, HNCB_SOURCE } from "../lib/automation/server/sources/hncb.ts";
+import { HNCB_PRODUCTS, HNCB_SIGNED_IN, HNCB_SOURCE } from "../lib/automation/server/sources/hncb.ts";
 import type { VerifiedRunInput, VerifiedWorkflowEntry } from "../lib/automation/server/verified-entry.ts";
-import type { VerificationStage } from "../lib/automation/verification-stage.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
 import { productRunResult, type WorkflowRunResult } from "../lib/automation/workflow-run-result.ts";
 import {
@@ -44,24 +43,15 @@ import {
 } from "./hncb-netbank-site.ts";
 import type { ProviderResponseDeclaration } from "./provider-response.ts";
 import { collectHncbCreditCards, playwrightHncbCardPages } from "./hncb-credit-card.ts";
-import { signIn, type FormPlan } from "./sign-in.ts";
-import {
-  HNCB_CAPTCHA_IMAGE_SELECTOR,
-  HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
-  HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
-} from "../lib/automation/hncb-captcha.ts";
+import { signIn, type ShellPlan } from "./sign-in.ts";
 import { admitDeposit, stageCanonicalDeposits, type DepositAdmission } from "./canonical-deposit-staging.ts";
 import { isCalendarDay } from "../lib/time/calendar-date.ts";
-
-export const HNCB_ENTRY_URL =
-  "https://netbank.hncb.com.tw/netbank/servlet/TrxDispatcher?trx=com.lb.wibc.trx.Login&state=prompt&Recognition=private";
 
 const hncbInputSchema = z.object({
   accountFilters: z.array(z.string()).default([]),
 });
 
-type HncbVerifiedInput = VerifiedRunInput<typeof HNCB_CREDENTIAL_FIELDS, typeof HNCB_PRODUCTS>;
-type HncbCredentials = HncbVerifiedInput["credentials"];
+type HncbVerifiedInput = VerifiedRunInput<readonly [], typeof HNCB_PRODUCTS>;
 export type HncbWorkflowInput = HncbVerifiedInput & z.infer<typeof hncbInputSchema>;
 export type HncbDepositInput = Pick<HncbWorkflowInput, "accountFilters">;
 export type HncbDateRange = Readonly<{ startDate: string; endDate: string }>;
@@ -261,112 +251,25 @@ function matchesAccountFilter(
   });
 }
 
+const signedInScope = (scope: FrameScope, options?: Readonly<{ timeoutMs?: number }>) => scope.scopeWith(
+  (candidate) => candidate.locator(HNCB_SIGNED_IN.selector).filter({ hasText: HNCB_SIGNED_IN.text }),
+  "the HNCB logout link",
+  options,
+);
+
 async function isSignedIn(scope: FrameScope): Promise<boolean> {
-  const found = await ifFound(scope.scopeWith(
-    (candidate) => candidate.locator('a[href*="Logout"]').filter({ hasText: "登出" }),
-    "the HNCB logout link",
-    { timeoutMs: 3_000 },
-  ));
-  return found !== null;
+  return await ifFound(signedInScope(scope, { timeoutMs: 3_000 })) !== null;
 }
 
-function normalizedPathname(pathname: string): string {
-  const normalized = pathname.replace(/\/+$/, "");
-  return normalized || "/";
-}
-
-/**
- * Libretto preloads a workflow's `startUrl`. Query strings and fragments can
- * differ across bank shells, but a different origin or normalized path is a
- * different login document and must be opened explicitly.
- */
-export function isHncbLoginEntryUrl(url: string): boolean {
-  try {
-    const expected = new URL(HNCB_ENTRY_URL);
-    const actual = new URL(url);
-    return (
-      actual.origin === expected.origin &&
-      normalizedPathname(actual.pathname) ===
-        normalizedPathname(expected.pathname)
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function fillLoginForm(
-  scope: FrameScope,
-  credentials: HncbCredentials,
-): Promise<void> {
-  const { page } = scope;
-  if (!isHncbLoginEntryUrl(page.url()))
-    await scope.withSignal((signal) => page.goto(HNCB_ENTRY_URL, { waitUntil: "domcontentloaded", signal }));
-  await scope.withSignal((signal) => page.locator("#USERIDTEXT").fill(credentials.hncb_user_id, { signal }));
-  await scope.withSignal((signal) => page.locator("#NICKNAME").fill(credentials.hncb_account, { signal }));
-  await scope.withSignal((signal) => page.locator("#password").fill(credentials.hncb_password, { signal }));
-  await scope.withSignal((signal) => page.locator("#TrxCaptchaKey").focus({ signal }));
-}
-
-export function hncbCaptchaAssistanceStage(
-  page: Page,
-): VerificationStage {
-  return {
-    stageId: "hncb-login-captcha",
-    title: "Enter the HNCB CAPTCHA",
-    targets: [
-      {
-        id: "captcha-input",
-        label: "CAPTCHA input",
-        semanticId: HNCB_CAPTCHA_INPUT_SEMANTIC_ID,
-        modes: ["click", "type"],
-        locator: page.locator("#TrxCaptchaKey"),
-      },
-    ],
-    contextRegions: [
-      {
-        id: "captcha-challenge",
-        label: "CAPTCHA challenge and instructions",
-        semanticId: "hncb.login.captcha-challenge",
-      },
-    ],
-    challengeKind: "text-captcha",
-    charset: "digits",
-    ocrAttemptPlan: [{ recognizer: "ddddocr" }],
-    solverConfidenceThreshold: 0.5,
-    expectedAnswerLength: 4,
-    challengeImageRegion: {
-      id: "captcha-image",
-      label: "CAPTCHA image",
-      semanticId: HNCB_CAPTCHA_IMAGE_SEMANTIC_ID,
-      locator: page.locator(HNCB_CAPTCHA_IMAGE_SELECTOR),
-    },
-    completion: { mode: "inline", targetIds: ["captcha-input"] },
-    focus: {
-      targetId: "captcha-input",
-      contextRegionIds: ["captcha-challenge"],
-      initialZoom: 1.15,
-    },
-  };
-}
-
-export function hncbSignInPlan(credentials: HncbCredentials): FormPlan {
-  return {
-    signedIn: isSignedIn,
-    fill: (scope) => fillLoginForm(scope, credentials),
-    captcha: {
-      stage: hncbCaptchaAssistanceStage,
-      answer: (page) => page.locator("#TrxCaptchaKey"),
-    },
-    submit: async (scope) => {
-      const accountField = scope.page.locator("#NICKNAME");
-      if (!(await scope.withSignal((signal) => accountField.inputValue({ signal }))).trim())
-        await scope.withSignal((signal) => accountField.fill(credentials.hncb_account, { signal }));
-      await scope.withSignal((signal) => scope.page.locator("li#WannaLogin a").click({ signal }));
-    },
-    dialogs: "dismiss",
-    session: isSignedIn,
-  };
-}
+/** The App has signed in already, so all that is left is to wait for the page it handed over (ADR 0183). */
+export const HNCB_SIGN_IN_PLAN: ShellPlan = {
+  own: async (scope) => {
+    await signedInScope(scope);
+  },
+  signedIn: isSignedIn,
+  dialogs: "dismiss",
+  session: isSignedIn,
+};
 
 const STATEMENT_DETAIL_LINK = 'a[href*="trx=com.lb.wibc.trx.InqMain"][href*="acct="]';
 
@@ -953,7 +856,7 @@ async function runHncbWorkflow(
   input: HncbWorkflowInput,
 ): Promise<WorkflowRunResult> {
   return await context.browser.withPage(async (page) => {
-    const { assertSession } = await signIn(context, page, HNCB_SOURCE, hncbSignInPlan(input.credentials));
+    const { assertSession } = await signIn(context, page, HNCB_SOURCE, HNCB_SIGN_IN_PLAN);
     const site = hncbNetbankSite(page, context);
     return await runHncbStatements(page, input, context, {
       collectDeposit: hncbDepositRunner(site),

@@ -20,6 +20,7 @@ import type {
 } from "../../workflow-executor.ts";
 import type { VerifiedWorkflowEntry } from "../verified-entry.ts";
 import type { AppWorkflowBrowserProfile } from "../app-browser-host.ts";
+import type { AppSignInPage } from "../app-sign-in.ts";
 import type { RejectionEvidence } from "../../sign-in-prompt.ts";
 import type { AppWorkflowHumanAssistanceRequest } from "../app-workflow-human-assistance.ts";
 import type { AutomationSettingsFile, RunConfiguration } from "../config-files.ts";
@@ -28,12 +29,13 @@ import type { PageForRun } from "../automation-viewer.ts";
 import type { AutomationTask } from "../tasks.ts";
 
 /**
- * How the App hosts a workflow. A browser workflow gets a run-scoped page; a
- * nonbrowser workflow gets no page and always reaches the store through the
+ * How the App hosts a workflow. A browser workflow gets a run-scoped page,
+ * already signed in when it declares an App sign-in (ADR 0183). A nonbrowser
+ * workflow gets no page and always reaches the store through the
  * authenticated PGlite RPC.
  */
 export type AppWorkflowRuntime =
-  | Readonly<{ kind: "browser"; startUrl?: string; browserProfile?: AppWorkflowBrowserProfile }>
+  | Readonly<{ kind: "browser"; startUrl?: string; browserProfile?: AppWorkflowBrowserProfile; appSignIn?: AppSignInPage }>
   | Readonly<{ kind: "nonbrowser" }>;
 
 export const NONBROWSER: AppWorkflowRuntime = { kind: "nonbrowser" };
@@ -43,6 +45,8 @@ export const browser = (startUrl?: string, browserProfile?: AppWorkflowBrowserPr
   ...(startUrl === undefined ? {} : { startUrl }),
   ...(browserProfile === undefined ? {} : { browserProfile }),
 });
+
+export const signedInBrowser = (appSignIn: AppSignInPage): AppWorkflowRuntime => ({ kind: "browser", appSignIn });
 
 export type InstitutionProductCoverage = Readonly<{ institution: InstitutionKey; product: CoveredProduct }>;
 
