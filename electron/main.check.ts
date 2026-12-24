@@ -28,7 +28,7 @@ assert.match(
 );
 assert.match(
   source,
-  /const runtime = createAutomationRuntime\(operationalRuntime\.provider, \{\s*credentials,\s*settings: automationSettings,\s*userDataDirectory: userData,\s*\}\)/,
+  /const runtime = createAutomationRuntime\(operationalRuntime\.provider, \{\s*credentials,\s*settings: automationSettings,\s*userDataDirectory: userData,\s*executionHost: createChromiumThreadHost\(signInOnAppPage\),\s*\}\)/,
 );
 assert.match(source, /runtime\.recover\(\)[\s\S]*?\.then\(\(\) => resolve\(\)\)/);
 assert.match(

@@ -12,7 +12,7 @@ Turnstile looks at the browser, not at an answer. The Chromium that Playwright d
 - **The page hides nothing about itself.** It keeps Electron's default User-Agent, which names OctopusBeak and Electron, and changes no browser property. No window shows it.
 - **Without Turnstile's answer nothing is filled in.** The App does not click the widget. If no answer comes within a minute, or the bank answers 403 instead of its form, the run ends as `source-access-challenged` and the bank has received no Sign-in details.
 - **One submission per run.** A form that comes back after it is `authentication-failed`. The App does not try again, because a bank may lock an account after repeated wrong passwords.
-- **The hand-over is the cookies and the address the bank showed after sign-in.** The App signs in only when the collecting browser is up, adds the cookies to it, opens that address, and closes its own page. Closing it runs no unload handler, so the page cannot sign out. From there the workflow collects as before, and Source sign-in waits for the signed-in page instead of filling a form.
+- **The hand-over is the cookies and the page the bank showed after sign-in.** The App signs in only when the collecting browser is up. It adds the cookies to that browser, shows the kept page there at the bank's address, and closes its own page. Only the frames of the kept page load from the bank. Closing it runs no unload handler, so the page cannot sign out. From there the workflow collects as before, and Source sign-in waits for the signed-in page instead of filling a form.
 - **The Sign-in details stay in the main process.** The collecting worker no longer receives them. The App's page cannot navigate to another site, so a form or a redirect that leaves the bank does not carry them there. What the bank's own scripts do with them stays the bank's concern, as in any browser. The page's cookies live in memory and are cleared after each use, and the collecting page of this source keeps none between runs.
 
 Hua Nan Bank's CAPTCHA stage, its image source owner and its calibration entry are removed.
@@ -23,6 +23,7 @@ Hua Nan Bank's CAPTCHA stage, its image source owner and its calibration entry a
 - **Show the page and let the person sign in or press the button.** Rejected. The person has already authorised the sync and saved the details, and Turnstile passes without them. A click would add a step to every sync and stop scheduled collection.
 - **Collect on the Electron page as well.** Rejected. The workflow drives its page through Playwright, which would need a debugging port on the App itself.
 - **Use the Full browser of [ADR 0182](0182-the-app-downloads-the-full-browser-when-the-person-agrees.md).** Rejected. It did not pass Turnstile either.
+- **Hand over the address instead of the page.** Rejected. The run that opened the signed-in address again found no signed-in page there. Why the bank answered so was not established.
 
 ## Consequences
 

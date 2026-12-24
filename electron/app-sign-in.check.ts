@@ -209,7 +209,8 @@ test("the App fills the form once the bank's check has answered, though an image
   assert.deepEqual(session.cookies.map(({ name, value, domain, httpOnly }) => ({ name, value, domain, httpOnly })), [
     { name: "SID", value: "signed-in", domain: "127.0.0.1", httpOnly: true },
   ]);
-  assert.equal(session.url, `${origin}/accepted/personal`);
+  assert.equal(session.document.url, `${origin}/accepted/personal`);
+  assert.match(session.document.html, /<frame name="menu" src="\/accepted\/menu">/u);
 });
 
 test("each App sign-in starts without the last one's session and submits once", () => {

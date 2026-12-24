@@ -365,11 +365,17 @@ export async function withAppWorkflowHostPage<T>(
   }
 }
 
-/** Opens a page whose dialogs the worker, which attaches afterwards, would never learn of. */
-async function openSignedInPage(page: Page, url: string) {
+/** Shows the signed-in page at its own address without asking for it again. Its frames load from the provider. */
+async function openHandedOverDocument(page: Page, { url, html }: HandedOverSession["document"]) {
   const dismiss = (dialog: Dialog) => void dialog.dismiss().catch(() => {});
+  // The worker attaches after this and never learns of a dialog that is already open.
   page.on("dialog", dismiss);
   try {
+    await page.route(
+      (requested) => requested.href === url,
+      (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }),
+      { times: 1 },
+    );
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("load", { timeout: FRAMES_LOAD_MS }).catch(() => {});
   } finally {
@@ -481,7 +487,7 @@ async function hostPage<T>(
       const session = await input.openSession();
       input.signal.throwIfAborted();
       await context.addCookies(session.cookies);
-      await openSignedInPage(page, session.url);
+      await openHandedOverDocument(page, session.document);
       input.signal.throwIfAborted();
     } else if (input.startUrl) {
       await page.goto(input.startUrl, { waitUntil: "domcontentloaded" });

@@ -133,8 +133,10 @@ export async function signInOnAppPage(
       return false;
     }, limits.signInMs, () => new FailureCodeError("authentication-timeout"));
 
+    const html = await evaluate<string>(contents.mainFrame, "document.documentElement.outerHTML");
+    if (html === undefined) throw new FailureCodeError("authentication-timeout");
     const cookies = await withAbort(session.cookies.get({}), live);
-    return { cookies: cookies.map(handedOver), url: contents.getURL() };
+    return { cookies: cookies.map(handedOver), document: { url: contents.getURL(), html } };
   } finally {
     // Closing through the view keeps it referenced until here: Electron ends the page of a view that is collected.
     // No unload handler runs, so the page cannot sign out of the session handed over.

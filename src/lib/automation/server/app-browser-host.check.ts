@@ -508,7 +508,7 @@ test("App connection leaves native dialogs to the attached worker", async () => 
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-test("a session opened elsewhere reaches the page, whose dialogs do not block the worker", async () => {
+test("a session opened elsewhere reaches the page without asking for its document again, and dialogs do not block the worker", async () => {
   const root = await mkdtemp(join(tmpdir(), "app-handed-over-"));
   const { execution, taskRunId } = await openHostedExecution("hncb-statements");
   const requests: string[] = [];
@@ -517,7 +517,7 @@ test("a session opened elsewhere reaches the page, whose dialogs do not block th
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     if (request.headers.cookie !== "SID=signed-in") return void response.end("signed out");
     response.end({
-      "/personal": `<html><frameset cols="20%,*"><frame name="menu" src="/menu"><frame name="main" src="/home"></frameset></html>`,
+      "/personal": "shown once already",
       "/menu": `<script>alert("上次登入時間")</script><a href="/Logout">登出</a>`,
     }[request.url ?? ""] ?? "home");
   });
@@ -536,7 +536,10 @@ test("a session opened elsewhere reaches the page, whose dialogs do not block th
         browserWasUp = execution.page() !== null;
         return {
           cookies: [{ name: "SID", value: "signed-in", domain: "127.0.0.1", path: "/", httpOnly: true }],
-          url: `${origin}/personal`,
+          document: {
+            url: `${origin}/personal`,
+            html: `<html><frameset cols="20%,*"><frame name="menu" src="/menu"><frame name="main" src="/home"></frameset></html>`,
+          },
         };
       },
     }, async ({ connection }) => {
@@ -548,7 +551,7 @@ test("a session opened elsewhere reaches the page, whose dialogs do not block th
       });
     });
     assert.equal(browserWasUp, true, "the App signs in only once the browser that will collect is up");
-    assert.ok(!requests.includes("/never-opened"), "the session's page replaces the start page");
+    assert.deepEqual(requests.filter((url) => url !== "/favicon.ico").sort(), ["/home", "/menu"], "the provider serves the frames only");
     await assert.rejects(stat(keptCookies), { code: "ENOENT" }, "no cookies stay for the next run");
   } finally {
     provider.close();
