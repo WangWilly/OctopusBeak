@@ -122,6 +122,21 @@ export function esunCardTabs() {
   };
 }
 
+/** The card page's timeline: its reply arrives when the past-year option is picked, and only a listener added before then hears it. */
+export function esunTimelineTab(reply: Response | null) {
+  const listeners = new Set<(response: Response) => void>();
+  return {
+    on: (_event: "response", listener: (response: Response) => void) => { listeners.add(listener); },
+    off: (_event: "response", listener: (response: Response) => void) => { listeners.delete(listener); },
+    getByText: (text: string | RegExp) => ({
+      click: async () => {
+        if (reply && text === "近一年刷卡明細") for (const listener of listeners) listener(reply);
+      },
+      isVisible: async () => true,
+    }),
+  };
+}
+
 export function createPage(options: {
   timelineBytes?: Uint8Array;
   timelineTimeout?: boolean;
@@ -144,19 +159,19 @@ export function createPage(options: {
     `${oldestPeriod.year}/${oldestPeriod.month}`,
   ];
   const summaryUrl = summaryEndpoint.replace("ebank.esunbank.com.tw", options.popupHost ?? "ebank.esunbank.com.tw");
+  const timeline = options.timelineBytes
+    ? fakeProviderReply({
+      url: options.timelineUrl ?? ESUN_TIMELINE_URL,
+      status: options.timelineStatus,
+      method: "POST",
+      body: options.timelineBytes,
+    })
+    : jsonResponse(
+      timelineValue(now, options.monthCount, options.cursor),
+      options.timelineUrl ?? ESUN_TIMELINE_URL,
+      options.timelineStatus,
+    );
   const responses = [
-    ...options.timelineTimeout ? [] : [options.timelineBytes
-      ? fakeProviderReply({
-        url: options.timelineUrl ?? ESUN_TIMELINE_URL,
-        status: options.timelineStatus,
-        method: "POST",
-        body: options.timelineBytes,
-      })
-      : jsonResponse(
-        timelineValue(now, options.monthCount, options.cursor),
-        options.timelineUrl ?? ESUN_TIMELINE_URL,
-        options.timelineStatus,
-      )],
     jsonResponse(issuerSummary(periods[1]!), summaryUrl),
     jsonResponse(issuerSummary(periods[0]!), summaryUrl),
   ];
@@ -181,12 +196,12 @@ export function createPage(options: {
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const index = responses.findIndex((response) => predicate(response));
       if (index < 0 && options.timelineTimeout)
-        throw Object.assign(new Error("page.waitForResponse: Timeout 30000ms exceeded."), { name: "TimeoutError" });
+        throw timeoutError("page.waitForResponse: Timeout 30000ms exceeded.");
       if (index < 0) throw new Error("Unexpected E.SUN response waiter.");
       return responses.splice(index, 1)[0]!;
     },
+    ...esunTimelineTab(options.timelineTimeout ? null : timeline),
     locator: (selector: string) => makeLocator(selector),
-    getByText: () => ({ click: async () => undefined, isVisible: async () => true }),
     close: async () => undefined,
   };
   const page = {

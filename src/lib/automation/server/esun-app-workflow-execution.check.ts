@@ -18,7 +18,7 @@ import { fixedCapabilities } from "./app-workflow-worker-runtime.ts";
 import { workflowStartUrlForWorkflow } from "./app-workflow-registry.ts";
 import { createTestPGlite } from "../../../ledger/pglite/baseline-test-template.ts";
 import { fakeProviderReply } from "../../../workflows/provider-response-reader.fixtures.ts";
-import { esunCardTabs, neverClickable } from "../esun-credit-card-workflow.fixtures.ts";
+import { esunCardTabs, esunTimelineTab, neverClickable } from "../esun-credit-card-workflow.fixtures.ts";
 
 const BANK_ENTRY_URL = "https://ebank.esunbank.com.tw/index.jsp";
 const TIMELINE_URL = "https://ebank.esunbank.com.tw/GW/creditLastYear/getFilterResult";
@@ -115,13 +115,12 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
     url: () => `https://ebank.esunbank.com.tw${path}`,
     waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (candidate: Response) => boolean) => {
-      const candidates = path === "/IESC/cardBill" ? summaryResponses : [timeline];
-      const index = candidates.findIndex(predicate);
+      const index = summaryResponses.findIndex(predicate);
       if (index < 0) throw new Error("Unexpected E.SUN App workflow response waiter.");
-      return candidates.splice(index, 1)[0]!;
+      return summaryResponses.splice(index, 1)[0]!;
     },
+    ...esunTimelineTab(path === "/IESC/cardTrans" ? timeline : null),
     locator: makeLocator,
-    getByText: () => ({ click: async () => undefined, isVisible: async () => true }),
     close: async () => undefined,
   });
   const page = {

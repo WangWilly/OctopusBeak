@@ -18,8 +18,10 @@ epoch prevents records derived under different completeness evidence from
 silently sharing source identity. The workflow observes the site's own POST
 responses while using its UI for filters and pagination. It opens the two card
 pages in new tabs at the addresses the site's own shortcuts open, because a
-notice shown after sign-in can cover those shortcuts. It does not
-create extra banking requests. The signed-in dashboard's
+notice shown after sign-in can cover those shortcuts. It keeps every timeline
+response from before the first request, because the page asks for its next part
+on its own scroll event, which can come while the workflow still reads the part
+before. It does not create extra banking requests. The signed-in dashboard's
 `/esb/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary` response carries
 `usedCreditLimit` and `resultTime` together. A separate current-used-credit v2
 route treats `resultTime` as Asia/Taipei provider query time and requires the
