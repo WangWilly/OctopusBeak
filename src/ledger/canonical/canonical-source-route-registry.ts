@@ -458,6 +458,7 @@ const registrations: readonly CanonicalSourceRouteRegistration[] = ([
     completenessRuleVersions: [TDCC_SETTLEMENT_DEPOSIT_ROUTE],
     ruleCombinations: [sameRuleTuple(TDCC_SETTLEMENT_DEPOSIT_CONTRACT, TDCC_SETTLEMENT_DEPOSIT_ROUTE)],
     occurrenceGroups: "required",
+    revisablePayloadFields: ["summary", "memo"],
   },
   currentBalanceRoute(TDCC_SETTLEMENT_BALANCE_ROUTE),
 
