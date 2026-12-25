@@ -341,6 +341,79 @@ test("identical TSP007 rows keep their multiplicity and a later STAN does not ch
   });
 });
 
+async function salaryRevisions(store: PGliteStore) {
+  const rows = await store.query<{ description: string; current: boolean }>(
+    `SELECT revision.description, current.revision_id IS NOT NULL AS current
+       FROM transaction_revisions revision
+       LEFT JOIN current_transactions current ON current.revision_id = revision.revision_id
+      WHERE revision.amount_coefficient = '167000'
+      ORDER BY revision.revision_number`,
+  );
+  return rows.rows;
+}
+
+test("a summary or memo TDCC rewrites after commit revises the committed transaction", async () => {
+  const [salary, purchase] = twdRows as [ReturnType<typeof detail>, ReturnType<typeof detail>];
+  for (const rewrite of [{ summary: "薪資" }, { memo: "八月" }, { summary: "薪資", memo: "八月" }]) {
+    await withStore(async (store) => {
+      const rewritten = { ...salary, ...rewrite };
+      const description = [rewritten.summary, rewritten.memo].filter(Boolean).join(" · ");
+      const later = detail("20260803120000", "0.0", "15.0", "15185.0", "手續費");
+      await commitSettlement(store, "run-1");
+
+      await commitSettlement(store, "run-2", [rewritten, purchase, later]);
+      assert.equal((await ledgerState(store)).transactions, 3, "the rewritten row stays one transaction and the new row is saved");
+      assert.deepEqual(await salaryRevisions(store), [
+        { description: "交割款", current: false },
+        { description, current: true },
+      ]);
+
+      await commitSettlement(store, "run-3", [rewritten, purchase, later]);
+      assert.equal((await salaryRevisions(store)).length, 2, "an unchanged recollection adds no revision");
+      assert.equal((await ledgerState(store)).transactions, 3);
+
+      await commitSettlement(store, "run-4", [salary, purchase, later]);
+      assert.deepEqual((await salaryRevisions(store)).at(-1), { description: "交割款", current: true }, "the text may change back");
+      assert.equal((await ledgerState(store)).transactions, 3);
+    });
+  }
+});
+
+test("a rewrite that leaves the description alone is saved without a revision", async () => {
+  await withStore(async (store) => {
+    const [salary, purchase] = twdRows as [ReturnType<typeof detail>, ReturnType<typeof detail>];
+    await commitSettlement(store, "run-1");
+    await commitSettlement(store, "run-2", [{ ...salary, memo: salary.summary }, purchase]);
+    assert.deepEqual(await salaryRevisions(store), [{ description: "交割款", current: true }]);
+    assert.equal((await ledgerState(store)).transactions, 2);
+  });
+});
+
+test("identical TSP007 rows that TDCC rewrites together stay as many transactions", async () => {
+  await withStore(async (store) => {
+    const fee = detail("20260803120000", "0.0", "15.0", "15185.0", "手續費");
+    await commitSettlement(store, "run-1", [...twdRows, fee, fee]);
+    const rewritten = { ...fee, memo: "跨行" };
+    await commitSettlement(store, "run-2", [...twdRows, rewritten, rewritten]);
+    assert.equal((await ledgerState(store)).transactions, 4);
+  });
+});
+
+test("a TSP007 row whose time, amount, or balance changes after commit still conflicts", async () => {
+  const [salary, purchase] = twdRows as [ReturnType<typeof detail>, ReturnType<typeof detail>];
+  for (const change of [{ txnDateTime: "20260801090001" }, { transferInAmount: "16701.0" }, { balance: "16701.0" }]) {
+    await withStore(async (store) => {
+      await commitSettlement(store, "run-1");
+      await assert.rejects(
+        commitSettlement(store, "run-2", [{ ...salary, ...change, memo: "八月" }, purchase]),
+        (error: unknown) => (error as { code?: string }).code === "occurrence-conflict",
+        JSON.stringify(change),
+      );
+      assert.deepEqual(await salaryRevisions(store), [{ description: "交割款", current: true }]);
+    });
+  }
+});
+
 test("a settlement account without its catalog Institution cannot be committed", async () => {
   await withStore(async (store) => {
     const twd = settlementAccount(readTdccSettlementSnapshot(tsp006()), "TWD");
