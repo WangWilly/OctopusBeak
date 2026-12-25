@@ -118,6 +118,18 @@ export type ProviderWatchOptions<Kind extends ProviderBodyKind> = ProviderWaitOp
   absentStatus?: number;
 }>;
 
+/** The responses a provider's page keeps requesting by itself, in the order they arrive. */
+export type ProviderFollow<Kind extends ProviderBodyKind, DateRule extends ProviderDateRule> = Readonly<{
+  /**
+   * Read and accept the next response. The trigger runs only when none has
+   * arrived yet, and `timeoutMs` is how long one may then take.
+   */
+  next(
+    options: Readonly<{ trigger: (replied: AbortSignal) => Promise<void>; timeoutMs?: number }>,
+  ): Promise<AcceptedProviderResponse<ProviderBodyAcquisition<Kind>, DateRule>>;
+  stop(): void;
+}>;
+
 /**
  * Waits for the response that ends a redirect chain that reached the
  * endpoint: the chain either started with a `method` request to a URL
@@ -201,6 +213,17 @@ export type ProviderResponseReader = Readonly<{
     options: ProviderWatchOptions<Kind>,
   ): ProviderWatch<Kind>;
   /**
+   * Start keeping every response now, for a page that requests its next one
+   * by itself, such as a timeline that loads as it scrolls. That one can
+   * arrive while the source still reads the one before, between two captures,
+   * where neither would see it.
+   */
+  follow<Kind extends ProviderBodyKind, DateRule extends ProviderDateRule>(
+    scope: FrameScope,
+    declaration: ProviderResponseDeclaration<DateRule>,
+    options: Omit<ProviderWaitOptions, "timeoutMs"> & Readonly<{ evidence: Kind }>,
+  ): ProviderFollow<Kind, DateRule>;
+  /**
    * Read a response the source already holds: one a navigation returned, a
    * routed request's `route.fetch()`, or an `APIRequestContext` reply, which
    * has no request, so its method is passed.
@@ -270,19 +293,25 @@ export function providerResponseReader(ports: ProviderResponsePorts): ProviderRe
     return { response, evidence: { kind, bytes } as ProviderBodyEvidence<Kind> };
   };
 
+  const isWaited = (
+    declaration: ProviderResponseDeclaration,
+    options: ProviderWaitOptions,
+    response: Response,
+  ): boolean => {
+    const reply = replyFacts(response);
+    const waited = options.waitFor
+      ? options.waitFor(reply)
+      : isDeclaredProviderResponse(declaration, reply.url, reply.request.method);
+    return waited && (options.request?.(reply.request) ?? true);
+  };
+
   const waitFor = (
     scope: FrameScope,
     declaration: ProviderResponseDeclaration,
     options: ProviderWaitOptions,
     stop: AbortSignal,
   ): Promise<Response> => scope.withSignal((signal) => scope.page.waitForResponse(
-    (response) => {
-      const reply = replyFacts(response);
-      const waited = options.waitFor
-        ? options.waitFor(reply)
-        : isDeclaredProviderResponse(declaration, reply.url, reply.request.method);
-      return waited && (options.request?.(reply.request) ?? true);
-    },
+    (response) => isWaited(declaration, options, response),
     { timeout: options.timeoutMs ?? FRAME_SCOPE_TIMEOUT_MS, signal: AbortSignal.any([signal, stop]) },
   ));
 
@@ -374,6 +403,26 @@ export function providerResponseReader(ports: ProviderResponsePorts): ProviderRe
             stop.abort();
           }
         },
+      });
+    },
+    follow: (scope, declaration, options) => {
+      const unread: Response[] = [];
+      const keep = (response: Response) => {
+        if (isWaited(declaration, options, response)) unread.push(response);
+      };
+      scope.page.on("response", keep);
+      const read = () => readCaptured(scope, declaration, unread.shift()!, options.evidence);
+      // `keep` listens first, so it has kept a response before this wait hears it.
+      const waitFor = () => unread.length > 0;
+      return Object.freeze({
+        next: async ({ trigger, timeoutMs }) => {
+          scope.signal.throwIfAborted();
+          const { response, evidence } = unread.length
+            ? await read()
+            : (await triggered(scope, declaration, { trigger, timeoutMs, waitFor }, read))[1];
+          return await accept(declaration, { response, evidence });
+        },
+        stop: () => { scope.page.off("response", keep); },
       });
     },
     acquireFrom: async (scope, declaration, held, evidence) => {

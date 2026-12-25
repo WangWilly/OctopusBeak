@@ -52,7 +52,8 @@ test("E.SUN timeline still loads the next page when content grows after the firs
         });
       </script>
     `);
-    const next = await loadNextEsunTimelinePage(frameScope(page, new AbortController().signal), reader, TIMELINE, 1_000);
+    const popup = frameScope(page, new AbortController().signal);
+    const next = await loadNextEsunTimelinePage(popup, reader.follow(popup, TIMELINE, { evidence: "json" }), 1_000);
     assert.deepEqual(next, { page: 2 });
     assert.equal(requests, 1);
   } finally {
@@ -68,8 +69,9 @@ test("cancelling the run stops a timeline scroll still waiting for its container
     const controller = new AbortController();
     setTimeout(() => controller.abort(CANCELLED), 300);
     const started = Date.now();
+    const popup = frameScope(page, controller.signal);
     await assert.rejects(
-      loadNextEsunTimelinePage(frameScope(page, controller.signal), reader, TIMELINE),
+      loadNextEsunTimelinePage(popup, reader.follow(popup, TIMELINE, { evidence: "json" })),
       (error: unknown) => error === CANCELLED,
     );
     assert.ok(Date.now() - started < 2_000);

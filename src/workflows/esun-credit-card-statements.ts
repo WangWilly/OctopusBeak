@@ -33,6 +33,7 @@ import { admitCreditCards, stageCanonicalCreditCards, type CurrentUsedCreditCapt
 import type { ProviderResponseDeclaration } from "./provider-response.ts";
 import {
   type ProviderBodyAcquisition,
+  type ProviderFollow,
   type ProviderReply,
   type ProviderResponseReader,
 } from "./provider-response-reader.ts";
@@ -571,12 +572,26 @@ function isEsunCardPopupHost(hostname: string): boolean {
   return /(?:^|\.)esunbank\.com(?:\.tw)?$/u.test(hostname);
 }
 
-async function openCardPopup(scope: FrameScope, label: string, path: string): Promise<FrameScope> {
+/** E.SUN's card pages, with the single sign-on names its own home page opens them by. */
+const ESUN_CARD_PAGES = {
+  transactions: { sso: "IESC-CARDTRANS", taskId: "CCM01008", path: "/IESC/cardTrans" },
+  bills: { sso: "IESC-CARDBILL", taskId: "CCM01007", path: "/IESC/cardBill" },
+} as const;
+
+/**
+ * Opens a card page in a new tab by the address the bank's own shortcut opens.
+ * The shortcut itself is not clicked: a notice the bank shows after sign-in can cover it.
+ */
+async function openCardPopup(scope: FrameScope, card: keyof typeof ESUN_CARD_PAGES): Promise<FrameScope> {
   const { page } = scope;
-  const popupPromise = scope.withSignal((signal) => page.waitForEvent("popup", { timeout: 30_000, signal }));
-  popupPromise.catch(() => undefined);
-  await scope.withSignal((signal) => page.getByText(label, { exact: true }).click({ signal }));
-  const popup = await popupPromise;
+  const { sso, taskId, path } = ESUN_CARD_PAGES[card];
+  // The new tab signs in with the home page's session, which the page can still be setting up.
+  await waitForEsunPortalSession(page, 30_000, scope.signal);
+  const [popup] = await Promise.all([
+    scope.withSignal((signal) => page.waitForEvent("popup", { timeout: 30_000, signal })),
+    scope.withSignal(() =>
+      page.evaluate((url) => { window.open(url, "_blank"); }, `/esb/?sso=${sso}&taskId=${taskId}`)),
+  ]);
   await scope.withSignal((signal) =>
     popup.waitForURL((url) => url.pathname === path, { timeout: 60_000, signal }));
   // The popup's host names the host its history replies must come from, so it must be E.SUN's own.
@@ -637,14 +652,11 @@ export function rowsFromTimelineResponse(raw: unknown): {
 /** Scroll the popup's timeline until the bank answers with its next page, and read that page's JSON. */
 export async function loadNextEsunTimelinePage(
   popup: FrameScope,
-  reader: ProviderResponseReader,
-  timeline: ProviderResponseDeclaration<"optional">,
+  timeline: ProviderFollow<"json", "optional">,
   timeoutMs = 15_000,
 ): Promise<unknown> {
-  const captured = await reader.capture(popup, timeline, {
-    evidence: "json",
+  const { evidence } = await timeline.next({
     timeoutMs,
-    waitFor: isEsunHistoryReply(ESUN_TIMELINE_PATH),
     trigger: async (replied) => {
       // Timeline content can grow after the response but before layout settles.
       // Follow the current bottom until the bank emits the next page response.
@@ -658,7 +670,7 @@ export async function loadNextEsunTimelinePage(
       }
     },
   });
-  return captured.evidence.value;
+  return evidence.value;
 }
 
 async function queryStatements(
@@ -668,13 +680,15 @@ async function queryStatements(
 ): Promise<{ rows: StatementRow[]; timeline: CreditCardMonthTimeline; startDate: string; endDate: string }> {
   const { startDate, endDate } = input;
   if (startDate > endDate) throw new Error("E.SUN start date must not exceed end date.");
-  const popup = await openCardPopup(scope, "刷卡明細", "/IESC/cardTrans");
-  const timeline = esunHistoryResponse("E.SUN timeline", ESUN_TIMELINE_PATH, popup);
+  const popup = await openCardPopup(scope, "transactions");
+  // The page requests each later part on its own scroll event, whether or not this has read the part before.
+  const timeline = reader.follow(popup, esunHistoryResponse("E.SUN timeline", ESUN_TIMELINE_PATH, popup), {
+    evidence: "json",
+    waitFor: isEsunHistoryReply(ESUN_TIMELINE_PATH),
+  });
   try {
-    const first = await reader.capture(popup, timeline, {
-      evidence: "json",
+    const first = await timeline.next({
       timeoutMs: 30_000,
-      waitFor: isEsunHistoryReply(ESUN_TIMELINE_PATH),
       trigger: async () => {
         await popup.withSignal((signal) => popup.page.locator('input[name="comboFilter"]').click({ signal }));
         await popup.withSignal((signal) => popup.page.getByText("近一年刷卡明細", { exact: true }).click({ signal }));
@@ -703,7 +717,7 @@ async function queryStatements(
       rows.push(...parsed.rows);
       pageCount += 1;
       if (lastCursor === 4) break;
-      raw = await loadNextEsunTimelinePage(popup, reader, timeline);
+      raw = await loadNextEsunTimelinePage(popup, timeline);
     }
     const oldestMonth = months.at(-1);
     const anniversaryMonth = startDate.slice(0, 7);
@@ -731,6 +745,7 @@ async function queryStatements(
       endDate,
     };
   } finally {
+    timeline.stop();
     await popup.page.close();
   }
 }
@@ -965,7 +980,7 @@ async function readIssuerStatementSummaries(
   reader: ProviderResponseReader,
   validate: ProductCollectionHandle["validate"],
 ): Promise<EsunIssuerStatementSummary[]> {
-  const popup = await openCardPopup(scope, "帳單明細", "/IESC/cardBill");
+  const popup = await openCardPopup(scope, "bills");
   const billSummary = esunHistoryResponse("E.SUN bill summary", ESUN_BILL_SUMMARY_PATH, popup);
   const { page } = popup;
   try {

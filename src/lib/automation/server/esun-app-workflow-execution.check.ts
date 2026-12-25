@@ -18,6 +18,7 @@ import { fixedCapabilities } from "./app-workflow-worker-runtime.ts";
 import { workflowStartUrlForWorkflow } from "./app-workflow-registry.ts";
 import { createTestPGlite } from "../../../ledger/pglite/baseline-test-template.ts";
 import { fakeProviderReply } from "../../../workflows/provider-response-reader.fixtures.ts";
+import { esunCardTabs, esunTimelineTab, neverClickable } from "../esun-credit-card-workflow.fixtures.ts";
 
 const BANK_ENTRY_URL = "https://ebank.esunbank.com.tw/index.jsp";
 const TIMELINE_URL = "https://ebank.esunbank.com.tw/GW/creditLastYear/getFilterResult";
@@ -93,7 +94,7 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
   const summaryResponses = summaries.map((period) => response(statementSummary(period), SUMMARY_URL));
   const inputValues = new Map<string, string>();
   let signedIn = false;
-  let popupRequestCount = 0;
+  const tabs = esunCardTabs();
   const makeLocator = (selector: string) => ({
     waitFor: async () => undefined,
     click: async () => undefined,
@@ -110,17 +111,17 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
     evaluate: async () => undefined,
     boundingBox: async () => ({ x: 0, y: 0, width: 900, height: 700 }),
   });
-  const popup = (bill: boolean) => ({
-    url: () => `https://ebank.esunbank.com.tw/IESC/${bill ? "cardBill" : "cardTrans"}`,
-    waitForURL: async () => undefined,
+  const popup = (path: string) => ({
+    url: () => `https://ebank.esunbank.com.tw${path}`,
+    waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (candidate: Response) => boolean) => {
-      const candidates = bill ? summaryResponses : [timeline];
-      const index = candidates.findIndex(predicate);
+      const index = summaryResponses.findIndex(predicate);
       if (index < 0) throw new Error("Unexpected E.SUN App workflow response waiter.");
-      return candidates.splice(index, 1)[0]!;
+      return summaryResponses.splice(index, 1)[0]!;
     },
-    locator: makeLocator,
     getByText: () => ({ click: async () => undefined, isVisible: async () => true }),
+    ...path === "/IESC/cardTrans" ? esunTimelineTab([timeline]) : {},
+    locator: makeLocator,
     close: async () => undefined,
   });
   const page = {
@@ -131,13 +132,15 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
     getByText: (text: string | RegExp) => {
       // Only the 信用卡 menu waits for sign-in; the pattern-matched takeover prompt never shows.
       const visible = async () => (text === "信用卡" ? signedIn : typeof text === "string");
-      const textLocator = { first: () => textLocator, isVisible: visible, click: async () => undefined };
+      const textLocator = { first: () => textLocator, isVisible: visible, click: neverClickable };
       return textLocator;
     },
     waitForEvent: async () => {
-      popupRequestCount += 1;
-      return popup(popupRequestCount === 2);
+      await tabs.opened();
+      return popup(tabs.path());
     },
+    waitForFunction: async () => undefined,
+    evaluate: async (inPage: (url: string) => unknown, url: string) => tabs.run(inPage, url),
     waitForResponse: async (predicate: (candidate: Response) => boolean) => {
       const optionalResponse = fakeProviderReply({
         url: "https://ebank.esunbank.com.tw/esb/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary",

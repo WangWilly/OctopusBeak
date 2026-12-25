@@ -78,8 +78,10 @@ test("E.SUN typed workflow commits a complete in-memory source through the injec
   const previousSecret = process.env[CREDIT_CARD_IDENTITY_FINGERPRINT_SECRET_KEY];
   process.env[CREDIT_CARD_IDENTITY_FINGERPRINT_SECRET_KEY] = "synthetic-esun-managed-secret";
   try {
-    for (const monthCount of [12, 13]) {
-      const harness = createContext(createPage({ monthCount }));
+    for (const { monthCount, timelineInParts } of [
+      { monthCount: 12 }, { monthCount: 13 }, { monthCount: 13, timelineInParts: true },
+    ]) {
+      const harness = createContext(createPage({ monthCount, timelineInParts }));
       const output = await runEsun(harness.context, {
         managedIdentitySecret: "synthetic-esun-managed-secret",
         credentials: {

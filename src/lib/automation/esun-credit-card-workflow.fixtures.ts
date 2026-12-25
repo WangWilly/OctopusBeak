@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import type { Page, Response } from "playwright";
 import type { WorkflowContextWith } from "./workflow-executor.ts";
 import { fakeProviderReply } from "../../workflows/provider-response-reader.fixtures.ts";
@@ -32,12 +33,14 @@ function jsonResponse(value: unknown, url: string, status = 200): Response {
   return fakeProviderReply({ url, status, method: "POST", body: JSON.stringify(value) });
 }
 
-function timelineValue(now: Date, monthCount = 13, cursor = 4): unknown {
+/** One part of the timeline: `cursor` and the months from `newest` up to `end`, counted back from now. */
+function timelineValue(now: Date, { cursor, newest = 0, end }: { cursor: number; newest?: number; end: number }): unknown {
   return {
     body: {
       rtnCode: "S",
       cursor,
-      transList: Array.from({ length: monthCount }, (_, offset) => {
+      transList: Array.from({ length: end - newest }, (_, index) => {
+        const offset = newest + index;
         const month = monthAtOffset(now, offset);
         return {
           year: month.year,
@@ -75,9 +78,86 @@ function issuerSummary(period: string): unknown {
   };
 }
 
+/** A notice can cover the shortcuts on the bank's signed-in page, so in these checks none can be clicked. */
+export async function neverClickable(): Promise<void> {
+  throw timeoutError("locator.click: Timeout 30000ms exceeded.");
+}
+
+function timeoutError(message: string): Error {
+  return Object.assign(new Error(message), { name: "TimeoutError" });
+}
+
+/** The tabs E.SUN's single sign-on opens: each address leads to one card page, any other to none. */
+export function esunCardTabs() {
+  const paths: Readonly<Record<string, string>> = {
+    "/esb/?sso=IESC-CARDTRANS&taskId=CCM01008": "/IESC/cardTrans",
+    "/esb/?sso=IESC-CARDBILL&taskId=CCM01007": "/IESC/cardBill",
+  };
+  let current = "";
+  let opened = Promise.withResolvers<void>();
+  const open = (url: string) => {
+    const path = paths[url];
+    if (!path) throw new Error(`E.SUN opens no card page at ${url}.`);
+    current = path;
+    opened.resolve();
+  };
+  return {
+    /** Runs the function the workflow sends into the page, with a `window` that can only open tabs; without a tab the wait for one times out. */
+    run(inPage: (url: string) => unknown, url: string) {
+      const before = Object.getOwnPropertyDescriptor(globalThis, "window");
+      Object.defineProperty(globalThis, "window", { configurable: true, value: { open } });
+      try {
+        inPage(url);
+      } finally {
+        if (before) Object.defineProperty(globalThis, "window", before);
+        else Reflect.deleteProperty(globalThis, "window");
+      }
+      opened.reject(timeoutError("page.waitForEvent: Timeout 30000ms exceeded."));
+      opened = Promise.withResolvers<void>();
+    },
+    opened: () => opened.promise,
+    path: () => current,
+    /** The tab never reaches another address, so waiting for one times out. */
+    async waitForURL(matches: (url: URL) => boolean) {
+      if (matches(new URL(current, "https://ebank.esunbank.com.tw"))) return;
+      throw timeoutError("page.waitForURL: Timeout 60000ms exceeded.");
+    },
+  };
+}
+
+/**
+ * The card page's timeline. Picking the past-year option sends every part at once, as the page may
+ * before the App asks for one, and then nothing more: a wait still open then, or started later, times out.
+ */
+export function esunTimelineTab(parts: readonly Response[]) {
+  const sent = new EventEmitter();
+  const timedOut = () => timeoutError("page.waitForResponse: Timeout 30000ms exceeded.");
+  let ended = false;
+  return {
+    on: (event: string, listener: (response: Response) => void) => { sent.on(event, listener); },
+    off: (event: string, listener: (response: Response) => void) => { sent.off(event, listener); },
+    waitForResponse: (predicate: (response: Response) => boolean) => new Promise<Response>((resolve, reject) => {
+      if (ended) reject(timedOut());
+      sent.on("response", (response: Response) => { if (predicate(response)) resolve(response); });
+      sent.once("ended", () => reject(timedOut()));
+    }),
+    getByText: (text: string | RegExp) => ({
+      click: async () => {
+        if (text !== "近一年刷卡明細") return;
+        for (const part of parts) sent.emit("response", part);
+        ended = true;
+        sent.emit("ended");
+      },
+      isVisible: async () => true,
+    }),
+  };
+}
+
 export function createPage(options: {
   timelineBytes?: Uint8Array;
   timelineTimeout?: boolean;
+  /** Sends the timeline as the bank does, in three parts with cursors 1, 2 and 4. */
+  timelineInParts?: boolean;
   monthCount?: number;
   cursor?: number;
   /** Serves the first timeline page at this URL and status instead of a 200 from ESUN_TIMELINE_URL. */
@@ -97,19 +177,16 @@ export function createPage(options: {
     `${oldestPeriod.year}/${oldestPeriod.month}`,
   ];
   const summaryUrl = summaryEndpoint.replace("ebank.esunbank.com.tw", options.popupHost ?? "ebank.esunbank.com.tw");
+  const timelineUrl = options.timelineUrl ?? ESUN_TIMELINE_URL;
+  const end = options.monthCount ?? 13;
+  const timelineParts = options.timelineTimeout ? [] : options.timelineBytes
+    ? [fakeProviderReply({ url: timelineUrl, status: options.timelineStatus, method: "POST", body: options.timelineBytes })]
+    : (options.timelineInParts
+      ? [{ cursor: 1, end: 3 }, { cursor: 2, newest: 3, end: 6 }, { cursor: 4, newest: 6, end }]
+      : [{ cursor: options.cursor ?? 4, end }]
+    ).map((part) => jsonResponse(timelineValue(now, part), timelineUrl, options.timelineStatus));
+  const timelineTab = esunTimelineTab(timelineParts);
   const responses = [
-    ...options.timelineTimeout ? [] : [options.timelineBytes
-      ? fakeProviderReply({
-        url: options.timelineUrl ?? ESUN_TIMELINE_URL,
-        status: options.timelineStatus,
-        method: "POST",
-        body: options.timelineBytes,
-      })
-      : jsonResponse(
-        timelineValue(now, options.monthCount, options.cursor),
-        options.timelineUrl ?? ESUN_TIMELINE_URL,
-        options.timelineStatus,
-      )],
     jsonResponse(issuerSummary(periods[1]!), summaryUrl),
     jsonResponse(issuerSummary(periods[0]!), summaryUrl),
   ];
@@ -127,18 +204,16 @@ export function createPage(options: {
     evaluate: async () => undefined,
     boundingBox: async () => ({ x: 1, y: 1, width: 640, height: 480 }),
   });
+  const tabs = esunCardTabs();
   const popup = {
-    url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}/IESC/cardTrans`,
-    waitForURL: async () => undefined,
+    ...timelineTab,
+    url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}${tabs.path()}`,
+    waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const index = responses.findIndex((response) => predicate(response));
-      if (index < 0 && options.timelineTimeout)
-        throw Object.assign(new Error("page.waitForResponse: Timeout 30000ms exceeded."), { name: "TimeoutError" });
-      if (index < 0) throw new Error("Unexpected E.SUN response waiter.");
-      return responses.splice(index, 1)[0]!;
+      return index < 0 ? await timelineTab.waitForResponse(predicate) : responses.splice(index, 1)[0]!;
     },
     locator: (selector: string) => makeLocator(selector),
-    getByText: () => ({ click: async () => undefined, isVisible: async () => true }),
     close: async () => undefined,
   };
   const page = {
@@ -146,9 +221,12 @@ export function createPage(options: {
     getByText: () => ({
       isVisible: async () => true,
       waitFor: async () => undefined,
-      click: async () => undefined,
+      click: neverClickable,
     }),
-    waitForEvent: async () => popup,
+    waitForEvent: async () => {
+      await tabs.opened();
+      return popup;
+    },
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const response = options.cardSummary
         ? fakeProviderReply({
@@ -169,7 +247,11 @@ export function createPage(options: {
     goto: async () => undefined,
     on: () => undefined,
     waitForFunction: async () => undefined,
-    evaluate: async (_inPage: unknown, call: { path: string; requestBody: Readonly<Record<string, unknown>> }) => {
+    evaluate: async (
+      inPage: (url: string) => unknown,
+      call: string | { path: string; requestBody: Readonly<Record<string, unknown>> },
+    ) => {
+      if (typeof call === "string") return tabs.run(inPage, call);
       if (!options.portal) throw new Error("The E.SUN portal was called without an attached product.");
       return pageReply(options.portal(call.path, call.requestBody));
     },

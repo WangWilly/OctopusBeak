@@ -328,6 +328,36 @@ test("a watched response is read when it arrived, and absent when it never did o
   });
 });
 
+test("followed responses are read in order, those that arrive between two reads included", async () => {
+  await withBank((postData) => ({ body: `{"part":${postData}}` }), async (page) => {
+    const scope = frameScope(page, new AbortController().signal);
+    const { validate, refused } = recordingValidation();
+    const following = readerWith(validate).follow(scope, RESPONSE, { evidence: "json" });
+    const triggered: string[] = [];
+    const next = async (part: string) => (await following.next({
+      timeoutMs: 1_000,
+      trigger: async () => {
+        triggered.push(part);
+        await post(page, part);
+      },
+    })).evidence.value;
+
+    assert.deepEqual(await next("1"), { part: 1 });
+    // The page asks for two more by itself before the source reads again.
+    await post(page, "2");
+    await post(page, "3");
+    assert.deepEqual([await next("2"), await next("3"), await next("4")], [{ part: 2 }, { part: 3 }, { part: 4 }]);
+    assert.deepEqual(triggered, ["1", "4"], "a response that has arrived needs no trigger");
+
+    await assert.rejects(following.next({ timeoutMs: 200, trigger: async () => undefined }), { name: "TimeoutError" });
+    assert.deepEqual(refused, [], "a response that never arrives is not a validation failure");
+
+    following.stop();
+    await post(page, "5");
+    await assert.rejects(following.next({ timeoutMs: 200, trigger: async () => undefined }), { name: "TimeoutError" });
+  });
+});
+
 test("a redirect chain ends at the response that does not redirect onward", () => {
   const request = (url: string, method: string) => ({ url, method, postData: null });
   const endpointPath = "/B2C/cccqu/cccqu002/CCCQU002_Home.faces";
