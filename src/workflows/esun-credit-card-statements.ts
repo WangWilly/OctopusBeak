@@ -571,11 +571,22 @@ function isEsunCardPopupHost(hostname: string): boolean {
   return /(?:^|\.)esunbank\.com(?:\.tw)?$/u.test(hostname);
 }
 
-async function openCardPopup(scope: FrameScope, label: string, path: string): Promise<FrameScope> {
+/** E.SUN's card pages, with the single sign-on names its own home page opens them by. */
+const ESUN_CARD_PAGES = {
+  transactions: { sso: "IESC-CARDTRANS", taskId: "CCM01008", path: "/IESC/cardTrans" },
+  bills: { sso: "IESC-CARDBILL", taskId: "CCM01007", path: "/IESC/cardBill" },
+} as const;
+
+/**
+ * Opens a card page in a new tab by the address the bank's own shortcut opens.
+ * The shortcut itself is not clicked: a notice the bank shows after sign-in can cover it.
+ */
+async function openCardPopup(scope: FrameScope, card: keyof typeof ESUN_CARD_PAGES): Promise<FrameScope> {
   const { page } = scope;
+  const { sso, taskId, path } = ESUN_CARD_PAGES[card];
   const popupPromise = scope.withSignal((signal) => page.waitForEvent("popup", { timeout: 30_000, signal }));
   popupPromise.catch(() => undefined);
-  await scope.withSignal((signal) => page.getByText(label, { exact: true }).click({ signal }));
+  await scope.race(page.evaluate((url) => { window.open(url, "_blank"); }, `/esb/?sso=${sso}&taskId=${taskId}`));
   const popup = await popupPromise;
   await scope.withSignal((signal) =>
     popup.waitForURL((url) => url.pathname === path, { timeout: 60_000, signal }));
@@ -668,7 +679,7 @@ async function queryStatements(
 ): Promise<{ rows: StatementRow[]; timeline: CreditCardMonthTimeline; startDate: string; endDate: string }> {
   const { startDate, endDate } = input;
   if (startDate > endDate) throw new Error("E.SUN start date must not exceed end date.");
-  const popup = await openCardPopup(scope, "刷卡明細", "/IESC/cardTrans");
+  const popup = await openCardPopup(scope, "transactions");
   const timeline = esunHistoryResponse("E.SUN timeline", ESUN_TIMELINE_PATH, popup);
   try {
     const first = await reader.capture(popup, timeline, {
@@ -965,7 +976,7 @@ async function readIssuerStatementSummaries(
   reader: ProviderResponseReader,
   validate: ProductCollectionHandle["validate"],
 ): Promise<EsunIssuerStatementSummary[]> {
-  const popup = await openCardPopup(scope, "帳單明細", "/IESC/cardBill");
+  const popup = await openCardPopup(scope, "bills");
   const billSummary = esunHistoryResponse("E.SUN bill summary", ESUN_BILL_SUMMARY_PATH, popup);
   const { page } = popup;
   try {

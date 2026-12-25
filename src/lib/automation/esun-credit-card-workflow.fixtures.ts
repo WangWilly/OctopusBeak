@@ -75,6 +75,32 @@ function issuerSummary(period: string): unknown {
   };
 }
 
+/** A notice can cover the shortcuts on the bank's signed-in page, so in these checks none can be clicked. */
+export async function neverClickable(): Promise<void> {
+  throw Object.assign(new Error("locator.click: Timeout 30000ms exceeded."), { name: "TimeoutError" });
+}
+
+/** The tabs E.SUN's single sign-on opens: each address leads to one card page, any other to none. */
+export function esunCardTabs() {
+  const paths: Readonly<Record<string, string>> = {
+    "/esb/?sso=IESC-CARDTRANS&taskId=CCM01008": "/IESC/cardTrans",
+    "/esb/?sso=IESC-CARDBILL&taskId=CCM01007": "/IESC/cardBill",
+  };
+  let current = "";
+  let opened = Promise.withResolvers<void>();
+  return {
+    open(url: string) {
+      const path = paths[url];
+      if (!path) throw new Error(`E.SUN opens no card page at ${url}.`);
+      current = path;
+      opened.resolve();
+      opened = Promise.withResolvers<void>();
+    },
+    opened: () => opened.promise,
+    path: () => current,
+  };
+}
+
 export function createPage(options: {
   timelineBytes?: Uint8Array;
   timelineTimeout?: boolean;
@@ -127,8 +153,9 @@ export function createPage(options: {
     evaluate: async () => undefined,
     boundingBox: async () => ({ x: 1, y: 1, width: 640, height: 480 }),
   });
+  const tabs = esunCardTabs();
   const popup = {
-    url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}/IESC/cardTrans`,
+    url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}${tabs.path()}`,
     waitForURL: async () => undefined,
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const index = responses.findIndex((response) => predicate(response));
@@ -146,9 +173,12 @@ export function createPage(options: {
     getByText: () => ({
       isVisible: async () => true,
       waitFor: async () => undefined,
-      click: async () => undefined,
+      click: neverClickable,
     }),
-    waitForEvent: async () => popup,
+    waitForEvent: async () => {
+      await tabs.opened();
+      return popup;
+    },
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const response = options.cardSummary
         ? fakeProviderReply({
@@ -169,7 +199,11 @@ export function createPage(options: {
     goto: async () => undefined,
     on: () => undefined,
     waitForFunction: async () => undefined,
-    evaluate: async (_inPage: unknown, call: { path: string; requestBody: Readonly<Record<string, unknown>> }) => {
+    evaluate: async (
+      _inPage: unknown,
+      call: string | { path: string; requestBody: Readonly<Record<string, unknown>> },
+    ) => {
+      if (typeof call === "string") return tabs.open(call);
       if (!options.portal) throw new Error("The E.SUN portal was called without an attached product.");
       return pageReply(options.portal(call.path, call.requestBody));
     },
