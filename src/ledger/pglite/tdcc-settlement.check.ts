@@ -371,8 +371,32 @@ test("a summary or memo TDCC rewrites after commit revises the committed transac
       await commitSettlement(store, "run-3", [rewritten, purchase, later]);
       assert.equal((await salaryRevisions(store)).length, 2, "an unchanged recollection adds no revision");
       assert.equal((await ledgerState(store)).transactions, 3);
+
+      await commitSettlement(store, "run-4", [salary, purchase, later]);
+      assert.deepEqual((await salaryRevisions(store)).at(-1), { description: "交割款", current: true }, "the text may change back");
+      assert.equal((await ledgerState(store)).transactions, 3);
     });
   }
+});
+
+test("a rewrite that leaves the description alone is saved without a revision", async () => {
+  await withStore(async (store) => {
+    const [salary, purchase] = twdRows as [ReturnType<typeof detail>, ReturnType<typeof detail>];
+    await commitSettlement(store, "run-1");
+    await commitSettlement(store, "run-2", [{ ...salary, memo: salary.summary }, purchase]);
+    assert.deepEqual(await salaryRevisions(store), [{ description: "交割款", current: true }]);
+    assert.equal((await ledgerState(store)).transactions, 2);
+  });
+});
+
+test("identical TSP007 rows that TDCC rewrites together stay as many transactions", async () => {
+  await withStore(async (store) => {
+    const fee = detail("20260803120000", "0.0", "15.0", "15185.0", "手續費");
+    await commitSettlement(store, "run-1", [...twdRows, fee, fee]);
+    const rewritten = { ...fee, memo: "跨行" };
+    await commitSettlement(store, "run-2", [...twdRows, rewritten, rewritten]);
+    assert.equal((await ledgerState(store)).transactions, 4);
+  });
 });
 
 test("a TSP007 row whose time, amount, or balance changes after commit still conflicts", async () => {
