@@ -16,7 +16,9 @@ v1 and v2 routes for historical captures. v3 permits the earlier complete
 combined-grid proof and the redesigned bounded timeline proof. A new identity
 epoch prevents records derived under different completeness evidence from
 silently sharing source identity. The workflow observes the site's own POST
-responses while using its UI for navigation and pagination. It does not
+responses while using its UI for filters and pagination. It opens the two card
+pages in new tabs at the addresses the site's own shortcuts open, because a
+notice shown after sign-in can cover those shortcuts. It does not
 create extra banking requests. The signed-in dashboard's
 `/esb/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary` response carries
 `usedCreditLimit` and `resultTime` together. A separate current-used-credit v2

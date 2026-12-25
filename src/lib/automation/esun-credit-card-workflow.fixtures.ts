@@ -77,7 +77,11 @@ function issuerSummary(period: string): unknown {
 
 /** A notice can cover the shortcuts on the bank's signed-in page, so in these checks none can be clicked. */
 export async function neverClickable(): Promise<void> {
-  throw Object.assign(new Error("locator.click: Timeout 30000ms exceeded."), { name: "TimeoutError" });
+  throw timeoutError("locator.click: Timeout 30000ms exceeded.");
+}
+
+function timeoutError(message: string): Error {
+  return Object.assign(new Error(message), { name: "TimeoutError" });
 }
 
 /** The tabs E.SUN's single sign-on opens: each address leads to one card page, any other to none. */
@@ -88,16 +92,33 @@ export function esunCardTabs() {
   };
   let current = "";
   let opened = Promise.withResolvers<void>();
+  const open = (url: string) => {
+    const path = paths[url];
+    if (!path) throw new Error(`E.SUN opens no card page at ${url}.`);
+    current = path;
+    opened.resolve();
+  };
   return {
-    open(url: string) {
-      const path = paths[url];
-      if (!path) throw new Error(`E.SUN opens no card page at ${url}.`);
-      current = path;
-      opened.resolve();
+    /** Runs the function the workflow sends into the page, with a `window` that can only open tabs; without a tab the wait for one times out. */
+    run(inPage: (url: string) => unknown, url: string) {
+      const before = Object.getOwnPropertyDescriptor(globalThis, "window");
+      Object.defineProperty(globalThis, "window", { configurable: true, value: { open } });
+      try {
+        inPage(url);
+      } finally {
+        if (before) Object.defineProperty(globalThis, "window", before);
+        else Reflect.deleteProperty(globalThis, "window");
+      }
+      opened.reject(timeoutError("page.waitForEvent: Timeout 30000ms exceeded."));
       opened = Promise.withResolvers<void>();
     },
     opened: () => opened.promise,
     path: () => current,
+    /** The tab never reaches another address, so waiting for one times out. */
+    async waitForURL(matches: (url: URL) => boolean) {
+      if (matches(new URL(current, "https://ebank.esunbank.com.tw"))) return;
+      throw timeoutError("page.waitForURL: Timeout 60000ms exceeded.");
+    },
   };
 }
 
@@ -156,7 +177,7 @@ export function createPage(options: {
   const tabs = esunCardTabs();
   const popup = {
     url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}${tabs.path()}`,
-    waitForURL: async () => undefined,
+    waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const index = responses.findIndex((response) => predicate(response));
       if (index < 0 && options.timelineTimeout)
@@ -200,10 +221,10 @@ export function createPage(options: {
     on: () => undefined,
     waitForFunction: async () => undefined,
     evaluate: async (
-      _inPage: unknown,
+      inPage: (url: string) => unknown,
       call: string | { path: string; requestBody: Readonly<Record<string, unknown>> },
     ) => {
-      if (typeof call === "string") return tabs.open(call);
+      if (typeof call === "string") return tabs.run(inPage, call);
       if (!options.portal) throw new Error("The E.SUN portal was called without an attached product.");
       return pageReply(options.portal(call.path, call.requestBody));
     },

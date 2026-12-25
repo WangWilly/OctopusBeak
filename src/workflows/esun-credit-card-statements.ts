@@ -584,10 +584,13 @@ const ESUN_CARD_PAGES = {
 async function openCardPopup(scope: FrameScope, card: keyof typeof ESUN_CARD_PAGES): Promise<FrameScope> {
   const { page } = scope;
   const { sso, taskId, path } = ESUN_CARD_PAGES[card];
-  const popupPromise = scope.withSignal((signal) => page.waitForEvent("popup", { timeout: 30_000, signal }));
-  popupPromise.catch(() => undefined);
-  await scope.race(page.evaluate((url) => { window.open(url, "_blank"); }, `/esb/?sso=${sso}&taskId=${taskId}`));
-  const popup = await popupPromise;
+  // The new tab signs in with the home page's session, which the page can still be setting up.
+  await waitForEsunPortalSession(page, 30_000, scope.signal);
+  const [popup] = await Promise.all([
+    scope.withSignal((signal) => page.waitForEvent("popup", { timeout: 30_000, signal })),
+    scope.withSignal(() =>
+      page.evaluate((url) => { window.open(url, "_blank"); }, `/esb/?sso=${sso}&taskId=${taskId}`)),
+  ]);
   await scope.withSignal((signal) =>
     popup.waitForURL((url) => url.pathname === path, { timeout: 60_000, signal }));
   // The popup's host names the host its history replies must come from, so it must be E.SUN's own.

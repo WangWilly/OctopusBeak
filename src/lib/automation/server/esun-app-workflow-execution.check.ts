@@ -113,7 +113,7 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
   });
   const popup = (path: string) => ({
     url: () => `https://ebank.esunbank.com.tw${path}`,
-    waitForURL: async () => undefined,
+    waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (candidate: Response) => boolean) => {
       const candidates = path === "/IESC/cardBill" ? summaryResponses : [timeline];
       const index = candidates.findIndex(predicate);
@@ -139,7 +139,8 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
       await tabs.opened();
       return popup(tabs.path());
     },
-    evaluate: async (_inPage: unknown, url: string) => tabs.open(url),
+    waitForFunction: async () => undefined,
+    evaluate: async (inPage: (url: string) => unknown, url: string) => tabs.run(inPage, url),
     waitForResponse: async (predicate: (candidate: Response) => boolean) => {
       const optionalResponse = fakeProviderReply({
         url: "https://ebank.esunbank.com.tw/esb/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary",
