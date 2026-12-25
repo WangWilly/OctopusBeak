@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import type { Page, Response } from "playwright";
+import type { Page } from "playwright";
 import { z } from "zod";
 import { creditCardCommandRequestFromCanonicalCapture } from "../ledger/pglite/credit-card-adapters.ts";
 import {
@@ -33,6 +33,8 @@ import { admitCreditCards, stageCanonicalCreditCards, type CurrentUsedCreditCapt
 import type { ProviderResponseDeclaration } from "./provider-response.ts";
 import {
   type ProviderBodyAcquisition,
+  type ProviderFollow,
+  type ProviderReply,
   type ProviderResponseReader,
 } from "./provider-response-reader.ts";
 import type { WorkflowContext, WorkflowContextWith } from "../lib/automation/workflow-executor.ts";
@@ -75,9 +77,7 @@ const esunHistoryResponse = (label: string, path: string, popup: FrameScope): Pr
  * A POST to a history path from any host. The declaration then refuses a reply
  * from another host by name, where a host-bound wait would only time out.
  */
-const isEsunHistoryReply = (path: string) => (
-  reply: Readonly<{ url: string; request: Readonly<{ method: string }> }>,
-): boolean => {
+const isEsunHistoryReply = (path: string) => (reply: ProviderReply): boolean => {
   if (reply.request.method !== "POST") return false;
   try {
     return new URL(reply.url).pathname === path;
@@ -649,75 +649,28 @@ export function rowsFromTimelineResponse(raw: unknown): {
   return { rows, months, cursor: response.body.cursor };
 }
 
-/**
- * The card page's timeline replies, kept in the order they arrive. The page asks for its next part
- * on its own scroll event, which can come while the App still reads the part before, so a wait
- * started for one part at a time can miss a reply.
- */
-export type EsunTimelineReplies = Readonly<{
-  /** The next part's JSON. While none has arrived, `ask` runs to make the page request it, until `replied` aborts. */
-  next(timeoutMs: number, ask?: (replied: AbortSignal) => Promise<void>): Promise<unknown>;
-  stop(): void;
-}>;
-
-export function keepEsunTimelineReplies(
-  popup: FrameScope,
-  reader: ProviderResponseReader,
-  timeline: ProviderResponseDeclaration<"optional">,
-): EsunTimelineReplies {
-  const { page } = popup;
-  const isTimelineReply = isEsunHistoryReply(ESUN_TIMELINE_PATH);
-  const unread: Response[] = [];
-  const keep = (response: Response) => {
-    if (isTimelineReply({ url: response.url(), request: { method: response.request().method() } })) unread.push(response);
-  };
-  page.on("response", keep);
-
-  const arrival = async (timeoutMs: number, ask: (replied: AbortSignal) => Promise<void>) => {
-    const replied = new AbortController();
-    try {
-      await Promise.all([
-        // `keep` was added first, so it has stored a reply before this wait sees it.
-        popup.withSignal((signal) => page.waitForResponse(() => unread.length > 0, {
-          timeout: timeoutMs,
-          signal: AbortSignal.any([signal, replied.signal]),
-        })).then(() => replied.abort()),
-        ask(replied.signal),
-      ]);
-    } finally {
-      // A wait that ran out of time also ends an `ask` that repeats until the reply.
-      replied.abort();
-    }
-  };
-
-  return Object.freeze({
-    next: async (timeoutMs, ask = async () => undefined) => {
-      if (!unread.length) await arrival(timeoutMs, ask);
-      const acquired = await reader.acquireFrom(popup, timeline, unread.shift()!, "json");
-      return (await reader.accept(timeline, acquired)).evidence.value;
-    },
-    stop: () => { page.off("response", keep); },
-  });
-}
-
 /** Scroll the popup's timeline until the bank answers with its next page, and read that page's JSON. */
 export async function loadNextEsunTimelinePage(
   popup: FrameScope,
-  replies: EsunTimelineReplies,
+  timeline: ProviderFollow<"json", "optional">,
   timeoutMs = 15_000,
 ): Promise<unknown> {
-  return await replies.next(timeoutMs, async (replied) => {
-    // Timeline content can grow after the response but before layout settles.
-    // Follow the current bottom until the bank emits the next page response.
-    while (!replied.aborted) {
-      await popup.withSignal((signal) => popup.page.locator(".timeline-query-continer").evaluate(
-        (element) => { element.scrollTop = element.scrollHeight; },
-        undefined,
-        { signal },
-      ));
-      await popup.pause(150);
-    }
+  const { evidence } = await timeline.next({
+    timeoutMs,
+    trigger: async (replied) => {
+      // Timeline content can grow after the response but before layout settles.
+      // Follow the current bottom until the bank emits the next page response.
+      while (!replied.aborted) {
+        await popup.withSignal((signal) => popup.page.locator(".timeline-query-continer").evaluate(
+          (element) => { element.scrollTop = element.scrollHeight; },
+          undefined,
+          { signal },
+        ));
+        await popup.pause(150);
+      }
+    },
   });
+  return evidence.value;
 }
 
 async function queryStatements(
@@ -728,12 +681,20 @@ async function queryStatements(
   const { startDate, endDate } = input;
   if (startDate > endDate) throw new Error("E.SUN start date must not exceed end date.");
   const popup = await openCardPopup(scope, "transactions");
-  const timeline = esunHistoryResponse("E.SUN timeline", ESUN_TIMELINE_PATH, popup);
-  const replies = keepEsunTimelineReplies(popup, reader, timeline);
+  // The page requests each later part on its own scroll event, whether or not this has read the part before.
+  const timeline = reader.follow(popup, esunHistoryResponse("E.SUN timeline", ESUN_TIMELINE_PATH, popup), {
+    evidence: "json",
+    waitFor: isEsunHistoryReply(ESUN_TIMELINE_PATH),
+  });
   try {
-    await popup.withSignal((signal) => popup.page.locator('input[name="comboFilter"]').click({ signal }));
-    await popup.withSignal((signal) => popup.page.getByText("近一年刷卡明細", { exact: true }).click({ signal }));
-    let raw = await replies.next(30_000);
+    const first = await timeline.next({
+      timeoutMs: 30_000,
+      trigger: async () => {
+        await popup.withSignal((signal) => popup.page.locator('input[name="comboFilter"]').click({ signal }));
+        await popup.withSignal((signal) => popup.page.getByText("近一年刷卡明細", { exact: true }).click({ signal }));
+      },
+    });
+    let raw = first.evidence.value;
     const rows: StatementRow[] = [];
     const months: string[] = [];
     let pageCount = 0;
@@ -756,7 +717,7 @@ async function queryStatements(
       rows.push(...parsed.rows);
       pageCount += 1;
       if (lastCursor === 4) break;
-      raw = await loadNextEsunTimelinePage(popup, replies);
+      raw = await loadNextEsunTimelinePage(popup, timeline);
     }
     const oldestMonth = months.at(-1);
     const anniversaryMonth = startDate.slice(0, 7);
@@ -784,7 +745,7 @@ async function queryStatements(
       endDate,
     };
   } finally {
-    replies.stop();
+    timeline.stop();
     await popup.page.close();
   }
 }

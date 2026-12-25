@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { launchCheckBrowser } from "../check-browser.fixtures.ts";
 import { strictSourceText } from "../source-text.ts";
-import { keepEsunTimelineReplies, loadNextEsunTimelinePage } from "../../../workflows/esun-credit-card-statements.ts";
+import { loadNextEsunTimelinePage } from "../../../workflows/esun-credit-card-statements.ts";
 import { frameScope } from "../../../workflows/frame-scope.ts";
 import type { ProviderResponseDeclaration } from "../../../workflows/provider-response.ts";
 import { sourceReader } from "../../../workflows/provider-response-reader.ts";
@@ -53,40 +53,9 @@ test("E.SUN timeline still loads the next page when content grows after the firs
       </script>
     `);
     const popup = frameScope(page, new AbortController().signal);
-    const next = await loadNextEsunTimelinePage(popup, keepEsunTimelineReplies(popup, reader, TIMELINE), 1_000);
+    const next = await loadNextEsunTimelinePage(popup, reader.follow(popup, TIMELINE, { evidence: "json" }), 1_000);
     assert.deepEqual(next, { page: 2 });
     assert.equal(requests, 1);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("E.SUN timeline parts the page asks for by itself are read in order, not missed", async () => {
-  const browser = await launchCheckBrowser();
-  try {
-    const page = await browser.newPage();
-    await page.route("https://ebank.esunbank.com.tw/GW/**", async (route) => {
-      await route.fulfill({ contentType: "application/json", body: route.request().postData()! });
-    });
-    await page.setContent(`
-      <div class="timeline-query-continer" style="height:100px;overflow:auto">
-        <div style="height:500px"></div>
-      </div>
-      <script>
-        const ask = (cursor) => fetch('https://ebank.esunbank.com.tw/GW/creditLastYear/getFilterResult', {
-          method: 'POST',
-          body: JSON.stringify({cursor}),
-        });
-        async function open() { for (const cursor of [1, 2, 3]) await (await ask(cursor)).text(); }
-        document.querySelector('.timeline-query-continer').addEventListener('scroll', () => ask(4), {once: true});
-      </script>
-    `);
-    const popup = frameScope(page, new AbortController().signal);
-    const replies = keepEsunTimelineReplies(popup, reader, TIMELINE);
-    await page.evaluate("open()");
-    const parts = [await replies.next(1_000)];
-    while (parts.length < 4) parts.push(await loadNextEsunTimelinePage(popup, replies, 1_000));
-    assert.deepEqual(parts, [{ cursor: 1 }, { cursor: 2 }, { cursor: 3 }, { cursor: 4 }]);
   } finally {
     await browser.close();
   }
@@ -102,7 +71,7 @@ test("cancelling the run stops a timeline scroll still waiting for its container
     const started = Date.now();
     const popup = frameScope(page, controller.signal);
     await assert.rejects(
-      loadNextEsunTimelinePage(popup, keepEsunTimelineReplies(popup, reader, TIMELINE)),
+      loadNextEsunTimelinePage(popup, reader.follow(popup, TIMELINE, { evidence: "json" })),
       (error: unknown) => error === CANCELLED,
     );
     assert.ok(Date.now() - started < 2_000);

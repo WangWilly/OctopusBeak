@@ -119,7 +119,8 @@ function fakePage(now: Date, options: { signInWithCredentials?: boolean } = {}) 
       if (index < 0) throw new Error("Unexpected E.SUN App workflow response waiter.");
       return summaryResponses.splice(index, 1)[0]!;
     },
-    ...esunTimelineTab(path === "/IESC/cardTrans" ? timeline : null),
+    getByText: () => ({ click: async () => undefined, isVisible: async () => true }),
+    ...path === "/IESC/cardTrans" ? esunTimelineTab([timeline]) : {},
     locator: makeLocator,
     close: async () => undefined,
   });

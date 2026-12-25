@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import type { Page, Response } from "playwright";
 import type { WorkflowContextWith } from "./workflow-executor.ts";
 import { fakeProviderReply } from "../../workflows/provider-response-reader.fixtures.ts";
@@ -32,12 +33,14 @@ function jsonResponse(value: unknown, url: string, status = 200): Response {
   return fakeProviderReply({ url, status, method: "POST", body: JSON.stringify(value) });
 }
 
-function timelineValue(now: Date, monthCount = 13, cursor = 4): unknown {
+/** One part of the timeline: `cursor` and the months from `newest` up to `end`, counted back from now. */
+function timelineValue(now: Date, { cursor, newest = 0, end }: { cursor: number; newest?: number; end: number }): unknown {
   return {
     body: {
       rtnCode: "S",
       cursor,
-      transList: Array.from({ length: monthCount }, (_, offset) => {
+      transList: Array.from({ length: end - newest }, (_, index) => {
+        const offset = newest + index;
         const month = monthAtOffset(now, offset);
         return {
           year: month.year,
@@ -122,15 +125,28 @@ export function esunCardTabs() {
   };
 }
 
-/** The card page's timeline: its reply arrives when the past-year option is picked, and only a listener added before then hears it. */
-export function esunTimelineTab(reply: Response | null) {
-  const listeners = new Set<(response: Response) => void>();
+/**
+ * The card page's timeline. Picking the past-year option sends every part at once, as the page may
+ * before the App asks for one, and then nothing more: a wait still open then, or started later, times out.
+ */
+export function esunTimelineTab(parts: readonly Response[]) {
+  const sent = new EventEmitter();
+  const timedOut = () => timeoutError("page.waitForResponse: Timeout 30000ms exceeded.");
+  let ended = false;
   return {
-    on: (_event: "response", listener: (response: Response) => void) => { listeners.add(listener); },
-    off: (_event: "response", listener: (response: Response) => void) => { listeners.delete(listener); },
+    on: (event: string, listener: (response: Response) => void) => { sent.on(event, listener); },
+    off: (event: string, listener: (response: Response) => void) => { sent.off(event, listener); },
+    waitForResponse: (predicate: (response: Response) => boolean) => new Promise<Response>((resolve, reject) => {
+      if (ended) reject(timedOut());
+      sent.on("response", (response: Response) => { if (predicate(response)) resolve(response); });
+      sent.once("ended", () => reject(timedOut()));
+    }),
     getByText: (text: string | RegExp) => ({
       click: async () => {
-        if (reply && text === "近一年刷卡明細") for (const listener of listeners) listener(reply);
+        if (text !== "近一年刷卡明細") return;
+        for (const part of parts) sent.emit("response", part);
+        ended = true;
+        sent.emit("ended");
       },
       isVisible: async () => true,
     }),
@@ -140,6 +156,8 @@ export function esunTimelineTab(reply: Response | null) {
 export function createPage(options: {
   timelineBytes?: Uint8Array;
   timelineTimeout?: boolean;
+  /** Sends the timeline as the bank does, in three parts with cursors 1, 2 and 4. */
+  timelineInParts?: boolean;
   monthCount?: number;
   cursor?: number;
   /** Serves the first timeline page at this URL and status instead of a 200 from ESUN_TIMELINE_URL. */
@@ -159,18 +177,15 @@ export function createPage(options: {
     `${oldestPeriod.year}/${oldestPeriod.month}`,
   ];
   const summaryUrl = summaryEndpoint.replace("ebank.esunbank.com.tw", options.popupHost ?? "ebank.esunbank.com.tw");
-  const timeline = options.timelineBytes
-    ? fakeProviderReply({
-      url: options.timelineUrl ?? ESUN_TIMELINE_URL,
-      status: options.timelineStatus,
-      method: "POST",
-      body: options.timelineBytes,
-    })
-    : jsonResponse(
-      timelineValue(now, options.monthCount, options.cursor),
-      options.timelineUrl ?? ESUN_TIMELINE_URL,
-      options.timelineStatus,
-    );
+  const timelineUrl = options.timelineUrl ?? ESUN_TIMELINE_URL;
+  const end = options.monthCount ?? 13;
+  const timelineParts = options.timelineTimeout ? [] : options.timelineBytes
+    ? [fakeProviderReply({ url: timelineUrl, status: options.timelineStatus, method: "POST", body: options.timelineBytes })]
+    : (options.timelineInParts
+      ? [{ cursor: 1, end: 3 }, { cursor: 2, newest: 3, end: 6 }, { cursor: 4, newest: 6, end }]
+      : [{ cursor: options.cursor ?? 4, end }]
+    ).map((part) => jsonResponse(timelineValue(now, part), timelineUrl, options.timelineStatus));
+  const timelineTab = esunTimelineTab(timelineParts);
   const responses = [
     jsonResponse(issuerSummary(periods[1]!), summaryUrl),
     jsonResponse(issuerSummary(periods[0]!), summaryUrl),
@@ -191,16 +206,13 @@ export function createPage(options: {
   });
   const tabs = esunCardTabs();
   const popup = {
+    ...timelineTab,
     url: () => `https://${options.popupHost ?? "ebank.esunbank.com.tw"}${tabs.path()}`,
     waitForURL: tabs.waitForURL,
     waitForResponse: async (predicate: (response: Response) => boolean) => {
       const index = responses.findIndex((response) => predicate(response));
-      if (index < 0 && options.timelineTimeout)
-        throw timeoutError("page.waitForResponse: Timeout 30000ms exceeded.");
-      if (index < 0) throw new Error("Unexpected E.SUN response waiter.");
-      return responses.splice(index, 1)[0]!;
+      return index < 0 ? await timelineTab.waitForResponse(predicate) : responses.splice(index, 1)[0]!;
     },
-    ...esunTimelineTab(options.timelineTimeout ? null : timeline),
     locator: (selector: string) => makeLocator(selector),
     close: async () => undefined,
   };
